@@ -1,0 +1,3932 @@
+/* NeyhraMusic: shared shell, real HTML5 audio player (simpel-ytapi), search suggestions, lyrics, and dialogs */
+(function () {
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const esc = (str) =>
+    String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  const fmt = (sec) => {
+    const s = Math.max(0, Math.floor(sec || 0));
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  };
+
+  const I = {
+    home: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z"/></svg>',
+    artist: '<svg aria-hidden="true" viewBox="0 0 24 24"><circle class="s" cx="12" cy="8" r="4"/><path class="s" d="M5 20a7 7 0 0 1 14 0"/></svg>',
+    heart: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M20.4 5.6a5 5 0 0 0-7.1 0L12 6.9l-1.3-1.3a5 5 0 0 0-7.1 7.1l1.3 1.3L12 21l7.1-7 1.3-1.3a5 5 0 0 0 0-7.1z"/></svg>',
+    plus: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 5v14M5 12h14"/></svg>',
+    menu: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M4 7h16M4 12h16M4 17h16"/></svg>',
+    close: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M6 6l12 12M18 6 6 18"/></svg>',
+    collapse: '<svg aria-hidden="true" viewBox="0 0 24 24"><rect class="s" x="3" y="4" width="18" height="16" rx="2"/><path class="s" d="M9 4v16"/></svg>',
+    back: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M15 18l-6-6 6-6"/></svg>',
+    forward: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M9 18l6-6-6-6"/></svg>',
+    search: '<svg aria-hidden="true" viewBox="0 0 24 24"><circle class="s" cx="11" cy="11" r="7"/><path class="s" d="M20 20l-3.5-3.5"/></svg>',
+    play: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="f" d="M8 5.5v13l11-6.5z"/></svg>',
+    pause: '<svg aria-hidden="true" viewBox="0 0 24 24"><rect class="f" x="6" y="5" width="4" height="14" rx="1"/><rect class="f" x="14" y="5" width="4" height="14" rx="1"/></svg>',
+    prev: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="f" d="M6 6h2v12H6zm3.5 6L18 18V6z"/></svg>',
+    next: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="f" d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>',
+    shuffle: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>',
+    repeat: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="m17 2 4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3"/></svg>',
+    vol: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="f" d="M3 9v6h4l5 5V4L7 9z"/><path class="s" d="M16 8.5a5 5 0 0 1 0 7"/></svg>',
+    volMute: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="f" d="M3 9v6h4l5 5V4L7 9z"/><path class="s" d="M16 9l5 6M21 9l-5 6"/></svg>',
+    photo: '<svg aria-hidden="true" viewBox="0 0 24 24"><rect class="s" x="3" y="4" width="18" height="16" rx="2"/><circle class="s" cx="9" cy="10" r="1.5"/><path class="s" d="m21 16-5-5-6 6-2-2-5 5"/></svg>',
+    note: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M9 18V6l11-2v12"/><circle class="s" cx="6.5" cy="18" r="2.5"/><circle class="s" cx="17.5" cy="16" r="2.5"/></svg>',
+    lyrics: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M4 6h16M4 11h12M4 16h9"/><circle class="s" cx="18" cy="16" r="2.5"/></svg>',
+    mic: '<svg aria-hidden="true" viewBox="0 0 24 24"><rect class="s" x="9" y="3" width="6" height="11" rx="3"/><path class="s" d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7"/></svg>',
+    queue: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M4 7h16M4 12h16M4 17h10"/></svg>',
+    more: '<svg aria-hidden="true" viewBox="0 0 24 24"><circle class="f" cx="5" cy="12" r="1.7"/><circle class="f" cx="12" cy="12" r="1.7"/><circle class="f" cx="19" cy="12" r="1.7"/></svg>',
+    trash: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>',
+    expand: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',
+    down: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="m6 9 6 6 6-6"/></svg>',
+    translate: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M4 5h9M8.5 3v2M6 12c2.5-1.5 4.2-4 5-7M6 7c1 2.2 2.8 4 5 5M14 19l3.5-9L21 19M15.2 16h4.6"/></svg>',
+    settings: '<svg aria-hidden="true" viewBox="0 0 24 24"><circle class="s" cx="12" cy="12" r="3"/><path class="s" d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+    pencil: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
+    share: '<svg aria-hidden="true" viewBox="0 0 24 24"><circle class="s" cx="18" cy="5" r="2.5"/><circle class="s" cx="6" cy="12" r="2.5"/><circle class="s" cx="18" cy="19" r="2.5"/><path class="s" d="M8.3 10.8 15.7 6.2M8.3 13.2l7.4 4.6"/></svg>',
+    chevRight: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="m9 6 6 6-6 6"/></svg>',
+    disc: '<svg aria-hidden="true" viewBox="0 0 24 24"><circle class="s" cx="12" cy="12" r="9"/><circle class="s" cx="12" cy="12" r="2.5"/></svg>',
+    info: '<svg aria-hidden="true" viewBox="0 0 24 24"><circle class="s" cx="12" cy="12" r="9"/><path class="s" d="M12 11v5M12 8h.01"/></svg>',
+    link: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M10 13a5 5 0 0 0 7.1 0l2.8-2.8a5 5 0 0 0-7.1-7.1L11 4.9M14 11a5 5 0 0 0-7.1 0L4.1 13.8a5 5 0 0 0 7.1 7.1L13 19.1"/></svg>',
+    code: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="m8 18-6-6 6-6M16 6l6 6-6 6"/></svg>',
+    import: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>',
+    server: '<svg aria-hidden="true" viewBox="0 0 24 24"><rect class="s" x="3" y="4" width="18" height="6" rx="1.5"/><rect class="s" x="3" y="14" width="18" height="6" rx="1.5"/><circle class="f" cx="7" cy="7" r="1"/><circle class="f" cx="7" cy="17" r="1"/></svg>'
+  };
+
+  /* ---------- Persistent State (sessionStorage + localStorage for playlists & custom media) ---------- */
+  const KEY = 'nm-state-v2';
+  const PL_KEY = 'nm-playlists-v1';
+  const MEDIA_KEY = 'nm-playlist-media-v1';
+  const defaultPlaylists = [
+    {
+      id: 'morning-vibes',
+      name: 'Morning vibes',
+      desc: 'Pilihan lagu santai untuk memulai hari',
+      tracks: [
+        { id: '5F28ye50-Kc', t: 'Teh Hijau', a: 'Tulus', d: 213, img: 'https://yt3.googleusercontent.com/xrGDyYO3umAVFds-l0sH0eW5bO-gN1bW2c_0-default=w544-h544-l90-rj' },
+        { id: 'J7p4bzqLvCw', t: 'Blinding Lights', a: 'The Weeknd', d: 202, img: '' },
+        { id: '3_g2un5M350', t: 'Starboy (feat. Daft Punk)', a: 'The Weeknd', d: 230, img: '' },
+        { id: 'E7kHvjvU6JY', t: 'Hati-Hati di Jalan', a: 'Tulus', d: 242, img: '' }
+      ]
+    },
+    {
+      id: 'sunny-days',
+      name: 'Sunny days',
+      desc: 'Ritme cerah untuk menemani aktivitas',
+      tracks: [
+        { id: 'J7p4bzqLvCw', t: 'Blinding Lights', a: 'The Weeknd', d: 202, img: '' },
+        { id: '5F28ye50-Kc', t: 'Teh Hijau', a: 'Tulus', d: 213, img: '' }
+      ]
+    },
+    {
+      id: 'tgif',
+      name: 'TGIF',
+      desc: 'Lagu berenergi menjelang akhir pekan',
+      tracks: [
+        { id: '3_g2un5M350', t: 'Starboy (feat. Daft Punk)', a: 'The Weeknd', d: 230, img: '' },
+        { id: 'E7kHvjvU6JY', t: 'Hati-Hati di Jalan', a: 'Tulus', d: 242, img: '' }
+      ]
+    }
+  ];
+
+  /* Theme catalog (Default: Monochrome) */
+  const THEMES = [
+    { id: 'monochrome', name: 'Monochrome', desc: 'Hitam putih bersih (Default)', grad: 'linear-gradient(135deg, #2a2a2a 0%, #171717 58%, #0e0e0e 100%)', accent: '#f4f4f4' },
+    { id: 'graphite-lime', name: 'Graphite & Lime', desc: 'Abu graphite dan aksen lime', grad: 'linear-gradient(135deg, #273322 0%, #181c18 58%, #111312 100%)', accent: '#c4f235' },
+    { id: 'slate-coral', name: 'Slate & Coral', desc: 'Slate sejuk dengan aksen coral', grad: 'linear-gradient(135deg, #35252b 0%, #1c242e 58%, #111418 100%)', accent: '#ff7a6b' },
+    { id: 'tokyo-midnight', name: 'Tokyo Midnight', desc: 'Biru malam dan biru langit', grad: 'linear-gradient(135deg, #1b2f52 0%, #191d38 58%, #0e111a 100%)', accent: '#56c8ff' },
+    { id: 'kurogane-indigo', name: 'Kurogane Indigo', desc: 'Besi gelap dengan indigo halus', grad: 'linear-gradient(135deg, #292e4f 0%, #1a1d2d 58%, #111218 100%)', accent: '#8f9bff' },
+    { id: 'obsidian-pitch', name: 'Obsidian Pitch', desc: 'Hitam pekat OLED dengan aksen putih bersih', grad: 'linear-gradient(135deg, #0c0c0c 0%, #040404 58%, #000000 100%)', accent: '#ffffff' },
+    { id: 'nordic-amber', name: 'Nordic Amber', desc: 'Kayu gelap dan kuning amber', grad: 'linear-gradient(135deg, #3e2f1d 0%, #221c16 58%, #141210 100%)', accent: '#f5b841' },
+    { id: 'rosewood-dusk', name: 'Rosewood Dusk', desc: 'Plum gelap dan dusty rose', grad: 'linear-gradient(135deg, #3c2435 0%, #221920 58%, #151114 100%)', accent: '#f28fb1' }
+  ];
+
+  /* User preferences persisted in localStorage */
+  const PREF_KEY = 'nm-prefs-v1';
+  const P = {
+    theme: 'monochrome',
+    animations: true,
+    tilt3d: true,
+    autoplayNext: true,
+    transLang: 'id',
+    defaultVol: 75,
+    bannerInterval: 8
+  };
+  try {
+    Object.assign(P, JSON.parse(localStorage.getItem(PREF_KEY) || '{}'));
+  } catch (e) {}
+
+  function applyTheme(themeId) {
+    const valid = THEMES.some((t) => t.id === themeId) ? themeId : 'monochrome';
+    if (valid === 'monochrome') {
+      document.documentElement.removeAttribute('data-theme');
+    } else {
+      document.documentElement.setAttribute('data-theme', valid);
+    }
+  }
+
+  function savePrefs() {
+    try {
+      localStorage.setItem(PREF_KEY, JSON.stringify(P));
+    } catch (e) {}
+    applyTheme(P.theme);
+    document.body.classList.toggle('reduced-fx', !P.animations);
+    document.dispatchEvent(new CustomEvent('nm:prefs', { detail: { ...P } }));
+  }
+  savePrefs();
+
+  function loadStoredPlaylists() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(PL_KEY) || 'null');
+      if (Array.isArray(saved) && saved.length) return saved;
+    } catch (e) {}
+    return JSON.parse(JSON.stringify(defaultPlaylists));
+  }
+
+  function saveStoredPlaylists(list) {
+    try {
+      localStorage.setItem(PL_KEY, JSON.stringify(list));
+    } catch (e) {}
+    syncPublicPlaylistsToServer(list);
+  }
+
+  function syncPublicPlaylistsToServer(list = S.playlists) {
+    if (!window.NM_API || !Array.isArray(list)) return;
+    const prof = loadProfile();
+    const ownerName = prof.name || S.user || 'Pengguna Neyhra';
+    const ownerAvatar = prof.avatar || '';
+    const mediaMap = loadPlaylistMedia();
+    list.forEach((pl) => {
+      if (!pl || !pl.id) return;
+      if (pl.isPrivate) {
+        NM_API.unpublishPlaylist(pl.id).catch(() => {});
+      } else {
+        NM_API.publishPlaylist({
+          id: pl.id,
+          name: pl.name,
+          desc: pl.desc || '',
+          cover: mediaMap[pl.id]?.cover || '',
+          ownerName,
+          ownerAvatar,
+          tracks: pl.tracks || []
+        }).catch(() => {});
+      }
+    });
+  }
+
+  function loadPlaylistMedia() {
+    try {
+      return JSON.parse(localStorage.getItem(MEDIA_KEY) || '{}') || {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function savePlaylistMedia(map) {
+    try {
+      localStorage.setItem(MEDIA_KEY, JSON.stringify(map));
+    } catch (e) {}
+  }
+
+  /* Local TasteProfile (tracks played, liked, and followed artists to personalize Beranda) */
+  const TASTE_KEY = 'nm-taste-v1';
+  function loadTaste() {
+    try {
+      const t = JSON.parse(localStorage.getItem(TASTE_KEY) || '{}');
+      return {
+        artistScores: t.artistScores && typeof t.artistScores === 'object' ? t.artistScores : {},
+        artistIds: t.artistIds && typeof t.artistIds === 'object' ? t.artistIds : {},
+        recent: Array.isArray(t.recent) ? t.recent : []
+      };
+    } catch (e) {
+      return { artistScores: {}, artistIds: {}, recent: [] };
+    }
+  }
+
+  function saveTaste(taste) {
+    try {
+      localStorage.setItem(TASTE_KEY, JSON.stringify(taste));
+    } catch (e) {}
+  }
+
+  function recordTasteEvent(track, weight = 2) {
+    if (!track || !track.t) return;
+    const taste = loadTaste();
+    const primaryArtist = String(track.a || '').split(',')[0].trim();
+    if (primaryArtist && primaryArtist !== 'NeyhraMusic') {
+      taste.artistScores[primaryArtist] = (taste.artistScores[primaryArtist] || 0) + weight;
+      if (track.artistId) taste.artistIds[primaryArtist] = track.artistId;
+    }
+    if (track.id) {
+      taste.recent = [
+        { id: track.id, t: track.t, a: track.a, artistId: track.artistId || '', al: track.al || '', d: track.d || 0, img: track.img || '' },
+        ...taste.recent.filter((r) => r.id !== track.id)
+      ].slice(0, 16);
+    }
+    saveTaste(taste);
+  }
+
+  function getTasteProfile() {
+    const taste = loadTaste();
+    const topArtists = Object.entries(taste.artistScores)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([name, score]) => ({ name, id: taste.artistIds[name] || '', score }));
+    const seedIds = taste.recent.map((r) => r.id).filter(Boolean).slice(0, 3);
+    return {
+      hasTaste: topArtists.length > 0 || seedIds.length > 0,
+      topArtists,
+      seedIds,
+      recent: taste.recent
+    };
+  }
+
+  /* Persistent User Profile, Listening History (Recents), & Followed Artists */
+  const PROFILE_KEY = 'nm-profile-v1';
+  const HISTORY_KEY = 'nm-history-v1';
+  const FOLLOW_KEY = 'nm-following-v1';
+  const TOUR_KEY = 'nm-tour-done-v1';
+
+  function generateAccountId() {
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+    const arr = new Uint8Array(6);
+    if (window.crypto?.getRandomValues) window.crypto.getRandomValues(arr);
+    else for (let i = 0; i < 6; i++) arr[i] = Math.floor(Math.random() * 256);
+    let id = '';
+    for (let i = 0; i < 6; i++) id += chars[arr[i] % chars.length];
+    return id;
+  }
+
+  function loadProfile() {
+    try {
+      const p = JSON.parse(localStorage.getItem(PROFILE_KEY) || '{}');
+      return {
+        name: String(p.name || '').trim(),
+        handle: String(p.handle || '').trim().toLowerCase(),
+        accountId: String(p.accountId || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6),
+        avatar: String(p.avatar || ''),
+        verified: Boolean(p.verified)
+      };
+    } catch (e) {
+      return { name: '', handle: '', accountId: '', avatar: '', verified: false };
+    }
+  }
+
+  function saveProfile(patch) {
+    const curProf = loadProfile();
+    const next = { ...curProf, ...patch };
+    try {
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(next));
+    } catch (e) {}
+    return next;
+  }
+
+  function loadHistory() {
+    try {
+      const h = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+      return Array.isArray(h) ? h : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function recordPlayHistory(track, sourceName) {
+    if (!track || !track.t) return;
+    const list = loadHistory();
+    const entry = {
+      id: track.id || '',
+      t: track.t,
+      a: track.a || 'NeyhraMusic',
+      artistId: track.artistId || '',
+      d: track.d || 0,
+      img: track.img || '',
+      source: String(sourceName || 'NeyhraMusic').trim() || 'NeyhraMusic',
+      playedAt: Date.now()
+    };
+    list.unshift(entry);
+    try {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, 120)));
+    } catch (e) {}
+  }
+
+  function loadFollowedMap() {
+    try {
+      const f = JSON.parse(localStorage.getItem(FOLLOW_KEY) || '{}');
+      return f && typeof f === 'object' ? f : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveFollowedMap(map) {
+    try {
+      localStorage.setItem(FOLLOW_KEY, JSON.stringify(map));
+    } catch (e) {}
+  }
+
+  function skeletonTracks(count = 8) {
+    return Array.from({ length: count })
+      .map(
+        () => `
+      <div class="skeleton-row" aria-hidden="true">
+        <div class="skel-box skel-thumb"></div>
+        <div class="skel-lines">
+          <div class="skel-box skel-line-lg"></div>
+          <div class="skel-box skel-line-sm"></div>
+        </div>
+      </div>`
+      )
+      .join('');
+  }
+
+  function skeletonCards(count = 5) {
+    return Array.from({ length: count })
+      .map(
+        () => `
+      <div class="skeleton-card" aria-hidden="true">
+        <div class="skel-box skel-square"></div>
+        <div class="skel-box skel-line-lg" style="margin-top:0.65rem"></div>
+        <div class="skel-box skel-line-sm" style="margin-top:0.35rem"></div>
+      </div>`
+      )
+      .join('');
+  }
+
+  /* First-visit branded entrance splash (once per browser session) */
+  (function initEntranceSplash() {
+    try {
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches || !P.animations;
+      if (reduced || sessionStorage.getItem('nm-intro-shown')) return;
+      sessionStorage.setItem('nm-intro-shown', '1');
+      const splash = document.createElement('div');
+      splash.className = 'nm-splash';
+      splash.id = 'nmSplash';
+      splash.setAttribute('aria-hidden', 'true');
+      splash.innerHTML = `
+        <div class="nm-splash-inner">
+          <div class="nm-splash-mark"><img src="assets/logo.png" alt="NeyhraMusic"></div>
+          <div class="nm-splash-name">NeyhraMusic</div>
+          <div class="nm-splash-bar"><i></i></div>
+        </div>`;
+      document.body.appendChild(splash);
+      setTimeout(() => {
+        splash.classList.add('is-done');
+        setTimeout(() => splash.remove(), 420);
+      }, 480);
+    } catch (e) {}
+  })();
+
+  const S = {
+    queue: [],
+    sourceName: 'NeyhraMusic',
+    i: -1,
+    pos: 0,
+    playing: false,
+    vol: P.defaultVol ?? 75,
+    muted: false,
+    shuffle: false,
+    repeat: false,
+    liked: {},
+    likedItems: {},
+    following: {},
+    user: null,
+    playlists: loadStoredPlaylists(),
+    ts: 0
+  };
+
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(KEY) || '{}');
+    Object.assign(S, saved);
+    if (typeof S.following === 'boolean') S.following = { default: S.following };
+    if (!S.following || typeof S.following !== 'object') S.following = {};
+    if (!S.likedItems || typeof S.likedItems !== 'object') S.likedItems = {};
+    S.playlists = loadStoredPlaylists();
+  } catch (e) {}
+
+  if (S.playing && S.ts) {
+    S.pos += (Date.now() - S.ts) / 1000;
+  }
+
+  const save = () => {
+    S.ts = Date.now();
+    try {
+      sessionStorage.setItem(KEY, JSON.stringify(S));
+    } catch (e) {}
+  };
+
+  const cur = () => S.queue[S.i] || null;
+  let catalog = [];
+
+  /* Real HTML5 audio element */
+  const audio = new Audio();
+  audio.preload = 'metadata';
+  let loadedTrackId = null;
+  let loadSeq = 0;
+
+  let toastTimer = null;
+  function toast(msg) {
+    const el = $('#nmToast');
+    if (el && msg) {
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+    }
+  }
+
+  function announce(msg, showToast = false) {
+    const el = $('#nmAnnounce');
+    if (el) {
+      el.textContent = '';
+      setTimeout(() => {
+        el.textContent = msg;
+      }, 20);
+    }
+    if (showToast) toast(msg);
+  }
+
+  function setPlayerStatus(msg) {
+    const el = $('#nmStatus');
+    if (el) el.textContent = msg || '';
+  }
+
+  /* ---------- Photo-First Media Slot Helpers ---------- */
+  function mediaSlot(opts) {
+    const src = opts.src || '';
+    const alt = esc(opts.alt || '');
+    const cls = opts.cls ? ' ' + opts.cls : '';
+    const w = opts.width || 300;
+    const h = opts.height || 300;
+    const loadingAttr = opts.priority ? 'fetchpriority="high"' : 'loading="lazy"';
+    return `<div class="media-slot${cls}">
+      <img ${src ? `src="${esc(src)}"` : ''} alt="${alt}" width="${w}" height="${h}" ${loadingAttr} decoding="async" referrerpolicy="no-referrer">
+      <div class="media-placeholder" aria-hidden="true"><img class="placeholder-logo" src="assets/logo.png" alt=""></div>
+    </div>`;
+  }
+
+  function hydrateMediaSlots(root = document) {
+    root.querySelectorAll('.media-slot > img').forEach((img) => {
+      const slot = img.closest('.media-slot');
+      if (!slot) return;
+      const src = img.getAttribute('src');
+      if (!src) {
+        slot.classList.remove('has-img');
+        return;
+      }
+      if (img.complete && img.naturalWidth > 0) {
+        slot.classList.add('has-img');
+      } else {
+        img.addEventListener('load', () => slot.classList.add('has-img'), { once: true });
+        img.addEventListener('error', () => slot.classList.remove('has-img'), { once: true });
+      }
+    });
+  }
+
+  /* ---------- Track & Card Render Helpers ---------- */
+  function artistHref(artistId) {
+    return artistId ? `artis.html?id=${encodeURIComponent(artistId)}` : 'artis.html';
+  }
+
+  function trackRow(track, index, opts = {}) {
+    const wide = Boolean(opts.wide);
+    const liked = Boolean(S.liked[track.t]);
+    const current = cur() && (cur().id && track.id ? cur().id === track.id : cur().t === track.t);
+    const playIcon = current && S.playing ? I.pause : I.play;
+    return `
+      <div class="track-row${wide ? ' track-row--wide' : ''}${current ? ' is-current' : ''}" style="--stagger:${Math.min(index, 14)}" data-index="${index}" data-title="${esc(track.t)}" data-id="${esc(track.id || '')}">
+        ${wide ? `<span class="track-index">${index + 1}</span>` : ''}
+        <button type="button" class="track-cover-btn" data-action="play-track" aria-label="${current && S.playing ? 'Jeda' : 'Putar'} ${esc(track.t)}">
+          ${mediaSlot({ src: track.img, alt: `Sampul ${track.t}`, label: 'Cover', cls: 'track-cover media-slot--sm', width: 52, height: 52, icon: 'note' })}
+          <span class="track-play-badge">${playIcon}</span>
+        </button>
+        <div class="track-info">
+          <button type="button" class="track-title-btn" data-action="play-track">
+            <span class="track-title-text">${esc(track.t)}</span>
+            ${track.e ? '<span class="explicit-tag" aria-label="Konten eksplisit">E</span>' : ''}
+            ${current ? '<span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>' : ''}
+          </button>
+          <div class="track-artist-line">
+            <a class="track-artist-link" href="${artistHref(track.artistId)}">${esc(track.a)}</a>
+          </div>
+        </div>
+        ${wide ? `<div class="track-album">${esc(track.al || '')}</div>` : ''}
+        <div class="track-duration">${track.d ? fmt(track.d) : esc(track.plays || '')}</div>
+        <button type="button" class="like-btn" data-action="like-track" data-like="${esc(track.t)}" aria-pressed="${liked}" aria-label="${liked ? 'Hapus suka' : 'Sukai'} ${esc(track.t)}">${I.heart}</button>
+      </div>`;
+  }
+
+  function mediaCard(item, index, opts = {}) {
+    const featured = Boolean(opts.featured);
+    const liked = Boolean(S.liked['card:' + item.t]);
+    const isArtist = item.kind === 'artist';
+    const isPublicPl = item.kind === 'public-playlist';
+    const actionLabel = isArtist ? 'Buka Artis' : isPublicPl ? 'Buka Playlist' : item.kind === 'track' ? 'Putar' : item.id ? 'Buka & Putar' : 'Putar';
+    return `
+      <article class="media-card${featured ? ' media-card--featured' : ''}" style="--stagger:${Math.min(index, 10)}" data-card-index="${index}">
+        ${mediaSlot({
+          src: item.img,
+          alt: `Sampul ${item.t}`,
+          label: item.slotLabel || 'Slot cover',
+          cls: 'card-media',
+          width: 320,
+          height: 320,
+          icon: 'photo'
+        })}
+        <div class="card-body">
+          <div>
+            <h3 class="card-title">${esc(item.t)}</h3>
+            <p class="card-desc">${esc(item.d)}</p>
+          </div>
+          <div class="card-actions">
+            ${
+              isArtist
+                ? `<a class="card-play-btn" href="${artistHref(item.id)}">${I.artist}<span>${actionLabel}</span></a>`
+                : isPublicPl
+                ? `<a class="card-play-btn" href="playlist.html?id=${encodeURIComponent(item.id)}&public=1">${I.play}<span>${actionLabel}</span></a>`
+                : `<button type="button" class="card-play-btn" data-action="play-card" data-card-index="${index}">${I.play}<span>${actionLabel}</span></button>`
+            }
+            <button type="button" class="like-btn" data-action="like-card" data-like="card:${esc(item.t)}" aria-pressed="${liked}" aria-label="${liked ? 'Hapus dari favorit' : 'Simpan'} ${esc(item.t)}">${I.heart}</button>
+          </div>
+        </div>
+      </article>`;
+  }
+
+  /* ---------- Build Shared App Shell ---------- */
+  const page = document.body.dataset.page || '';
+
+  document.body.insertAdjacentHTML(
+    'afterbegin',
+    `<a class="skip-link" href="#main-content">Lewati ke konten utama</a>
+     <div class="drawer-backdrop" id="nmBackdrop"></div>
+     <div class="sr-only" aria-live="polite" id="nmAnnounce"></div>
+     <div class="nm-toast" id="nmToast" aria-hidden="true"></div>`
+  );
+
+  const rail = $('#nmRail');
+  if (rail) {
+    rail.innerHTML = `
+      <div class="rail-top">
+        <a class="brand" href="index.html">
+          <span class="brand-mark" aria-hidden="true"><img src="assets/logo.png" alt=""></span>
+          <span class="brand-text">NeyhraMusic</span>
+        </a>
+        <button type="button" class="rail-close-mobile" id="nmRailClose" aria-label="Tutup menu">
+          ${I.close}
+        </button>
+      </div>
+
+      <nav class="rail-group" aria-label="Navigasi utama">
+        <div class="rail-heading">Jelajah</div>
+        <ul class="nav-list">
+          <li>
+            <a class="nav-link${page === 'search' ? ' active' : ''}" href="cari.html"${page === 'search' ? ' aria-current="page"' : ''}>
+              ${I.search}<span class="nav-label">Cari</span>
+            </a>
+          </li>
+          <li>
+            <a class="nav-link${page === 'home' ? ' active' : ''}" href="index.html"${page === 'home' ? ' aria-current="page"' : ''}>
+              ${I.home}<span class="nav-label">Beranda</span>
+            </a>
+          </li>
+          <li>
+            <a class="nav-link${page === 'artist' ? ' active' : ''}" href="artis.html"${page === 'artist' ? ' aria-current="page"' : ''}>
+              ${I.artist}<span class="nav-label">Artis</span>
+            </a>
+          </li>
+          <li>
+            <a class="nav-link${page === 'playlist' && new URLSearchParams(location.search).get('id') === 'liked' ? ' active' : ''}" href="playlist.html?id=liked" id="nmOpenLiked">
+              ${I.heart}<span class="nav-label">Lagu Disukai</span><span class="nav-badge" id="nmLikedBadge">0</span>
+            </a>
+          </li>
+        </ul>
+      </nav>
+
+      <div class="rail-group">
+        <div class="rail-heading">Playlist</div>
+        <button type="button" class="btn-new-playlist" id="nmCreatePlBtn">
+          ${I.plus}<span class="nav-label">Buat playlist</span>
+        </button>
+        <ul class="playlist-list" id="nmPlaylistList"></ul>
+      </div>
+
+      <div class="rail-footer-btn">
+        <div class="live-listeners-pill" id="nmLiveListeners" title="Pendengar aktif secara langsung">
+          <span class="live-dot" aria-hidden="true"></span>
+          <span id="nmLiveText">1 aktif</span>
+        </div>
+        <a class="nav-link${page === 'settings' ? ' active' : ''}" href="pengaturan.html"${page === 'settings' ? ' aria-current="page"' : ''} id="nmSettingsBtn">
+          ${I.settings}<span class="nav-label">Pengaturan</span>
+        </a>
+      </div>
+    `;
+  }
+
+  const workspace = $('#nmWorkspace');
+  if (workspace) {
+    workspace.insertAdjacentHTML(
+      'afterbegin',
+      `<header class="topbar">
+        <button type="button" class="mobile-menu-btn" id="nmMobileMenu" aria-expanded="false" aria-controls="nmRail">
+          ${I.menu}<span>Menu</span>
+        </button>
+        <a class="brand mobile-brand" href="index.html">
+          <span class="brand-mark" aria-hidden="true"><img src="assets/logo.png" alt=""></span>
+          <span>NeyhraMusic</span>
+        </a>
+        <div class="history-nav">
+          <button type="button" class="icon-control" id="nmBackBtn" aria-label="Halaman sebelumnya">${I.back}</button>
+          <button type="button" class="icon-control" id="nmFwdBtn" aria-label="Halaman berikutnya">${I.forward}</button>
+        </div>
+        <form class="search-form" id="nmSearchForm" role="search">
+          <label class="sr-only" for="nmSearch">Cari lagu, artis, atau rilisan</label>
+          <span class="search-icon">${I.search}</span>
+          <input class="search-input" id="nmSearch" type="search" placeholder="Cari lagu, artis, atau rilisan..." autocomplete="off">
+          <button type="button" class="search-clear" id="nmSearchClear" aria-label="Hapus pencarian">${I.close}</button>
+          <div class="search-suggest" id="nmSuggestBox" role="listbox" aria-label="Saran pencarian"></div>
+        </form>
+        <div class="topbar-actions" id="nmAuthArea">
+          <button type="button" class="icon-control mobile-search-toggle" id="nmMobileSearch" aria-expanded="false" aria-controls="nmSearchForm" aria-label="Buka pencarian">${I.search}</button>
+          <button type="button" class="btn btn-ghost" data-auth-mode="login">Masuk</button>
+          <button type="button" class="btn btn-primary" data-auth-mode="register">Daftar Gratis</button>
+        </div>
+      </header>`
+    );
+
+    workspace.insertAdjacentHTML(
+      'beforeend',
+      `<footer class="site-footer">
+        <div>NeyhraMusic · Ruang dengar pribadi</div>
+        <nav class="footer-links" aria-label="Tautan bawah">
+          <a href="index.html">Beranda</a>
+          <a href="artis.html">Artis</a>
+          <a href="pengaturan.html">Pengaturan</a>
+          <a href="#main-content">Ke atas</a>
+        </nav>
+      </footer>`
+    );
+  }
+
+  /* ---------- Floating Player & Accessible Dialogs ---------- */
+  document.body.insertAdjacentHTML(
+    'beforeend',
+    `<section class="player" id="nmPlayer" aria-label="Pemutar musik">
+      <div class="player-now">
+        <button type="button" class="player-cover-btn" id="nmPlayerCoverWrap" aria-label="Buka layar penuh lagu">
+          ${mediaSlot({ src: '', alt: 'Sampul lagu diputar', label: '', cls: 'player-cover media-slot--sm', width: 48, height: 48, icon: 'note' })}
+          <span class="player-cover-expand">${I.expand}</span>
+        </button>
+        <div class="player-meta">
+          <div class="player-title" id="nmTitle">Pilih lagu untuk diputar</div>
+          <a class="player-artist" href="artis.html" id="nmArtist">NeyhraMusic</a>
+          <div class="player-status" id="nmStatus" aria-live="polite"></div>
+        </div>
+        <button type="button" class="like-btn" id="nmHeart" aria-pressed="false" aria-label="Sukai lagu yang sedang diputar">${I.heart}</button>
+      </div>
+
+      <div class="player-center">
+        <div class="player-controls">
+          <button type="button" class="p-btn" id="nmShuf" aria-pressed="false" aria-label="Putar acak">${I.shuffle}</button>
+          <button type="button" class="p-btn" id="nmPrev" aria-label="Lagu sebelumnya">${I.prev}</button>
+          <button type="button" class="p-btn p-btn--play" id="nmPP" aria-label="Putar">${I.play}</button>
+          <button type="button" class="p-btn" id="nmNext" aria-label="Lagu berikutnya">${I.next}</button>
+          <button type="button" class="p-btn" id="nmRep" aria-pressed="false" aria-label="Ulangi lagu">${I.repeat}</button>
+        </div>
+        <div class="player-seek-row">
+          <span class="time-label" id="nmCur">0:00</span>
+          <input type="range" class="range-slider" id="nmSeek" min="0" max="100" value="0" aria-label="Posisi putar lagu">
+          <span class="time-label" id="nmTot">0:00</span>
+        </div>
+      </div>
+
+      <div class="player-right">
+        <button type="button" class="p-btn" id="nmMicBtn" aria-pressed="false" aria-expanded="false" aria-controls="nmLyricsDrawer" aria-label="Buka panel lirik kanan">${I.mic}</button>
+        <button type="button" class="p-btn" id="nmQueueBtn" aria-pressed="false" aria-expanded="false" aria-controls="nmQueueDrawer" aria-label="Buka panel antrean">${I.queue}</button>
+        <button type="button" class="p-btn" id="nmMute" aria-pressed="false" aria-label="Bisukan suara">${I.vol}</button>
+        <input type="range" class="range-slider volume-slider" id="nmVol" min="0" max="100" value="75" aria-label="Volume suara">
+      </div>
+    </section>
+
+    <aside class="queue-drawer" id="nmLyricsDrawer" aria-label="Panel lirik" aria-hidden="true">
+      <div class="drawer-resize-handle" data-resize-drawer aria-hidden="true" title="Geser untuk ubah lebar panel"></div>
+      <div class="queue-head">
+        <div class="queue-source" id="nmLyrDrawerTitle">Lirik</div>
+        <div class="queue-head-actions">
+          <button type="button" class="icon-control" id="nmLyrDrawerClose" aria-label="Tutup panel lirik">${I.close}</button>
+        </div>
+      </div>
+      <div class="lyr-hero-card" id="nmLyrHeroCard">
+        <div class="lyr-hero-art" id="nmLyrHeroArt"></div>
+        <div class="lyr-hero-meta">
+          <div style="min-width:0">
+            <div class="lyr-hero-title" id="nmLyrHeroTitle">Belum ada lagu</div>
+            <div class="lyr-hero-artist" id="nmLyrHeroArtist">Pilih lagu untuk mulai</div>
+          </div>
+          <button type="button" class="like-btn" id="nmLyrHeroLike" aria-pressed="false" aria-label="Sukai lagu">${I.heart}</button>
+        </div>
+      </div>
+      <div class="lyr-body-frame">
+        <button type="button" class="lyr-frame-expand-btn" id="nmLyrCardToggle" aria-pressed="false" aria-label="Lirik penuh" title="Lirik penuh">${I.expand}</button>
+        <div class="lyrics-drawer-scroll" id="nmLyrDrawerBody"></div>
+        <button type="button" class="lyr-trans-fab" id="nmLyrDrawerTrans" aria-pressed="false" aria-label="Terjemahkan lirik" title="Terjemahkan lirik">${I.translate}</button>
+      </div>
+    </aside>
+
+    <aside class="queue-drawer" id="nmQueueDrawer" aria-label="Antrean lagu" aria-hidden="true">
+      <div class="drawer-resize-handle" data-resize-drawer aria-hidden="true" title="Geser untuk ubah lebar panel"></div>
+      <div class="queue-head">
+        <div class="queue-source" id="nmQueueSource">Memutar dari NeyhraMusic</div>
+        <div class="queue-head-actions">
+          <button type="button" class="queue-clear-btn" id="nmQueueClear">Bersihkan</button>
+          <button type="button" class="icon-control" id="nmQueueClose" aria-label="Tutup panel antrean">${I.close}</button>
+        </div>
+      </div>
+      <div class="queue-scroll" id="nmQueueBody"></div>
+    </aside>
+
+    <dialog class="nm-dialog" id="nmAuthDialog" aria-labelledby="nmAuthTitle">
+      <div class="dialog-head">
+        <h2 class="dialog-title" id="nmAuthTitle">Masuk ke NeyhraMusic</h2>
+        <button type="button" class="icon-control" data-close-dialog aria-label="Tutup dialog">${I.close}</button>
+      </div>
+      <div class="oauth-grid" id="nmOAuthGrid">
+        <a class="oauth-btn" href="/api/auth/google" data-oauth="google">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" d="M21.35 11.1H12v2.92h5.35c-.23 1.48-1.73 4.35-5.35 4.35-3.22 0-5.85-2.67-5.85-5.97S8.78 6.43 12 6.43c1.83 0 3.06.78 3.76 1.45l2.56-2.47C16.68 3.88 14.55 3 12 3 6.97 3 2.9 7.03 2.9 12s4.07 9 9.1 9c5.25 0 8.73-3.69 8.73-8.88 0-.6-.06-1.02-.18-1.02z"/></svg>
+          <span>Google</span>
+        </a>
+        <a class="oauth-btn" href="/api/auth/discord" data-oauth="discord">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" d="M20.32 4.37a19.8 19.8 0 0 0-4.89-1.52.07.07 0 0 0-.08.04c-.21.38-.45.87-.61 1.25a18.3 18.3 0 0 0-5.48 0c-.16-.39-.41-.87-.62-1.25a.08.08 0 0 0-.08-.04c-1.7.29-3.35.81-4.89 1.52a.07.07 0 0 0-.03.03C.53 9.05-.32 13.58.1 18.06a.08.08 0 0 0 .03.06 19.9 19.9 0 0 0 5.99 3.03.08.08 0 0 0 .08-.03c.46-.63.87-1.3 1.22-2a.08.08 0 0 0-.04-.11 13.1 13.1 0 0 1-1.87-.9.08.08 0 0 1-.01-.13c.13-.09.25-.19.37-.29a.07.07 0 0 1 .08-.01c3.93 1.79 8.18 1.79 12.06 0a.07.07 0 0 1 .08.01c.12.1.25.2.37.29a.08.08 0 0 1-.01.13c-.6.35-1.22.65-1.87.9a.08.08 0 0 0-.04.11c.36.7.77 1.37 1.22 2a.08.08 0 0 0 .08.03 19.8 19.8 0 0 0 6-3.03.08.08 0 0 0 .03-.06c.5-5.18-.84-9.68-3.55-13.66a.06.06 0 0 0-.03-.03zM8.02 15.33c-1.18 0-2.16-1.08-2.16-2.42 0-1.33.96-2.42 2.16-2.42 1.21 0 2.18 1.1 2.16 2.42 0 1.34-.96 2.42-2.16 2.42zm7.97 0c-1.18 0-2.16-1.08-2.16-2.42 0-1.33.96-2.42 2.16-2.42 1.21 0 2.18 1.1 2.16 2.42 0 1.34-.95 2.42-2.16 2.42z"/></svg>
+          <span>Discord</span>
+        </a>
+        <a class="oauth-btn" href="/api/auth/github" data-oauth="github">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2C6.48 2 2 6.58 2 12.26c0 4.54 2.87 8.39 6.84 9.75.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.89 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.37-2.22-.26-4.55-1.14-4.55-5.08 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.3 9.3 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.27 10.27 0 0 0 22 12.26C22 6.58 17.52 2 12 2z"/></svg>
+          <span>GitHub</span>
+        </a>
+      </div>
+      <div class="oauth-divider"><span>atau dengan username</span></div>
+      <form id="nmAuthForm" novalidate>
+        <div class="form-field">
+          <label class="form-label" for="nmAuthUsername">Username</label>
+          <input class="form-input" id="nmAuthUsername" type="text" placeholder="Contoh: neyhra" autocomplete="username" maxlength="32" required>
+        </div>
+        <div class="form-field" id="nmNameField" hidden>
+          <label class="form-label" for="nmAuthName">Nama tampilan / Nickname (opsional)</label>
+          <input class="form-input" id="nmAuthName" type="text" placeholder="Bisa diubah kapan saja" autocomplete="nickname" maxlength="40">
+        </div>
+        <div class="form-field">
+          <label class="form-label" for="nmAuthPass">Kata sandi</label>
+          <input class="form-input" id="nmAuthPass" type="password" placeholder="Minimal 6 karakter" autocomplete="current-password" required>
+        </div>
+        <p class="form-error" id="nmAuthError" role="alert"></p>
+        <div class="dialog-actions">
+          <button type="button" class="btn btn-secondary" data-close-dialog>Batal</button>
+          <button type="submit" class="btn btn-primary" id="nmAuthSubmit">Masuk</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="nm-dialog" id="nmPlaylistDialog" aria-labelledby="nmPlDialogTitle">
+      <div class="dialog-head">
+        <h2 class="dialog-title" id="nmPlDialogTitle">Buat playlist baru</h2>
+        <button type="button" class="icon-control" data-close-dialog aria-label="Tutup dialog">${I.close}</button>
+      </div>
+      <form id="nmPlForm" novalidate>
+        <div class="form-field">
+          <label class="form-label" for="nmPlName">Nama playlist</label>
+          <input class="form-input" id="nmPlName" type="text" placeholder="Contoh: Fokus Malam" maxlength="40" required>
+        </div>
+        <p class="form-error" id="nmPlError" role="alert"></p>
+        <div class="dialog-actions">
+          <button type="button" class="btn btn-secondary" data-close-dialog>Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan Playlist</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="nm-dialog nm-dialog--wide" id="nmImportDialog" aria-labelledby="nmImportTitle">
+      <div class="dialog-head">
+        <h2 class="dialog-title" id="nmImportTitle">Import Playlist</h2>
+        <button type="button" class="icon-control" data-close-dialog aria-label="Tutup dialog">${I.close}</button>
+      </div>
+      <form id="nmImportForm" novalidate>
+        <div class="form-field">
+          <label class="form-label" for="nmImportUrl">Link Playlist Spotify atau YouTube Music</label>
+          <input class="form-input" id="nmImportUrl" type="url" placeholder="https://open.spotify.com/playlist/... atau https://music.youtube.com/playlist?list=...">
+        </div>
+        <div class="form-field">
+          <label class="form-label" for="nmImportText">Atau tempel daftar lagu (opsional, 1 lagu per baris)</label>
+          <textarea class="form-input" id="nmImportText" rows="4" placeholder="Tulus - Hati-Hati di Jalan&#10;The Weeknd - Blinding Lights" style="resize:vertical;padding-top:0.65rem;padding-bottom:0.65rem;min-height:92px"></textarea>
+        </div>
+        <p class="form-error" id="nmImportError" role="alert"></p>
+        <div class="loading-banner" id="nmImportLoading" role="status" aria-live="polite" style="margin-bottom:0.75rem">
+          <span class="spinner" aria-hidden="true"></span>
+          <span>Mengambil dan mencocokkan lagu ke katalog musik...</span>
+        </div>
+        <div class="import-preview" id="nmImportPreview" hidden>
+          <div class="import-preview-head">
+            <img class="import-preview-cover" id="nmImportCover" alt="" referrerpolicy="no-referrer">
+            <div style="min-width:0;flex:1">
+              <label class="sr-only" for="nmImportPlName">Nama playlist impor</label>
+              <input class="form-input" id="nmImportPlName" type="text" maxlength="60" style="min-height:38px;font-weight:700">
+              <div class="setting-desc" id="nmImportMeta" style="margin-top:0.35rem"></div>
+            </div>
+          </div>
+          <div class="import-preview-list" id="nmImportList"></div>
+        </div>
+        <div class="dialog-actions" style="margin-top:1rem">
+          <button type="button" class="btn btn-secondary" data-close-dialog>Batal</button>
+          <button type="submit" class="btn btn-secondary" id="nmImportFetchBtn">Ambil Lagu</button>
+          <button type="button" class="btn btn-primary" id="nmImportSaveBtn" hidden>Simpan ke Playlist</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="nm-dialog" id="nmCollectionDialog" aria-labelledby="nmColTitle">
+      <div class="dialog-head">
+        <h2 class="dialog-title" id="nmColTitle">Koleksi</h2>
+        <button type="button" class="icon-control" data-close-dialog aria-label="Tutup dialog">${I.close}</button>
+      </div>
+      <div class="dialog-body" id="nmColBody"></div>
+    </dialog>
+
+    <dialog class="nm-dialog" id="nmCreditsDialog" aria-labelledby="nmCreditsTitle">
+      <div class="dialog-head">
+        <h2 class="dialog-title" id="nmCreditsTitle">Credits</h2>
+        <button type="button" class="icon-control" data-close-dialog aria-label="Tutup credits">${I.close}</button>
+      </div>
+      <div class="credits-subtitle" id="nmCreditsTrack"></div>
+      <div class="credits-body" id="nmCreditsBody"></div>
+    </dialog>
+
+    <dialog class="nm-dialog nm-dialog--wide" id="nmEmbedDialog" aria-labelledby="nmEmbedTitle">
+      <div class="dialog-head">
+        <h2 class="dialog-title" id="nmEmbedTitle">Embed track</h2>
+        <button type="button" class="icon-control" data-close-dialog aria-label="Tutup embed">${I.close}</button>
+      </div>
+      <div class="embed-controls">
+        <div class="embed-ctl-group">
+          <span>Warna</span>
+          <div class="embed-swatches" id="nmEmbedSwatches" aria-label="Pilihan warna latar">
+            <button type="button" class="swatch-btn active" data-bg="#5c5400" style="background:#5c5400" aria-label="Olive"></button>
+            <button type="button" class="swatch-btn" data-bg="#202422" style="background:#202422" aria-label="Graphite"></button>
+            <button type="button" class="swatch-btn" data-bg="#3b2820" style="background:#3b2820" aria-label="Espresso"></button>
+            <button type="button" class="swatch-btn" data-bg="#16253b" style="background:#16253b" aria-label="Midnight"></button>
+            <label class="sr-only" for="nmEmbedColor">Pilih warna kustom</label>
+            <input type="color" class="embed-color-input" id="nmEmbedColor" value="#5c5400" title="Warna kustom">
+          </div>
+        </div>
+        <div class="embed-ctl-group">
+          <label for="nmEmbedSize">Ukuran:</label>
+          <select class="setting-select" id="nmEmbedSize">
+            <option value="352">Normal (352px)</option>
+            <option value="152">Ringkas (152px)</option>
+          </select>
+        </div>
+      </div>
+      <iframe class="embed-preview-frame" id="nmEmbedFrame" title="Pratinjau embed lagu" width="580" height="352"></iframe>
+      <label class="sr-only" for="nmEmbedCode">Kode iframe embed</label>
+      <textarea class="embed-code-box" id="nmEmbedCode" readonly hidden></textarea>
+      <div class="embed-footer">
+        <label class="embed-check"><input type="checkbox" id="nmEmbedShowCode"> Tampilkan kode</label>
+        <button type="button" class="btn btn-primary" id="nmEmbedCopyBtn">Salin</button>
+      </div>
+    </dialog>
+
+    <div class="ctx-menu" id="nmContextMenu" role="menu" hidden></div>
+
+    <section class="full-overlay" id="nmFullOverlay" aria-label="Pemutar layar penuh" aria-hidden="true">
+      <div class="full-backdrop" id="nmFullBackdrop" aria-hidden="true"></div>
+      <div class="full-scrim" aria-hidden="true"></div>
+      <div class="full-topbar">
+        <button type="button" class="full-pill" id="nmFullUpNextBtn" aria-pressed="false">Lagu Serupa</button>
+        <button type="button" class="full-pill" id="nmFullLyricsBtn" aria-pressed="false">Lirik</button>
+        <button type="button" class="icon-control" id="nmFullScreenBtn" aria-label="Mode layar penuh browser">${I.expand}</button>
+        <button type="button" class="icon-control" id="nmFullCloseBtn" aria-label="Tutup tampilan penuh">${I.down}</button>
+      </div>
+      <div class="full-stage">
+        <div class="full-art-col">
+          <div id="nmFullCoverWrap">
+            ${mediaSlot({ src: '', alt: 'Sampul lagu layar penuh', label: 'Cover lagu', cls: 'full-cover', width: 400, height: 400, icon: 'note' })}
+            <div class="full-cover-glare" aria-hidden="true"></div>
+          </div>
+          <div class="full-track-meta">
+            <h2 class="full-track-title" id="nmFullTitle">Pilih lagu untuk diputar</h2>
+            <a class="full-track-artist" id="nmFullArtist" href="artis.html">NeyhraMusic</a>
+          </div>
+        </div>
+        <div class="full-panel" id="nmFullPanel">
+          <div class="full-panel-meta">
+            <span id="nmFullPanelMeta"></span>
+            <div class="full-panel-tools" id="nmFullTransTools" hidden>
+              <button type="button" class="full-trans-icon" id="nmFullTransBtn" aria-pressed="false" aria-label="Terjemahkan lirik">${I.translate}</button>
+            </div>
+          </div>
+          <div class="synced-lyrics" id="nmFullPanelBody"></div>
+        </div>
+      </div>
+    </section>`
+  );
+
+  /* ---------- Mobile Drawer ---------- */
+  const backdrop = $('#nmBackdrop');
+  const mobileMenuBtn = $('#nmMobileMenu');
+  let lastTrigger = null;
+
+  function closeDrawer() {
+    if (!rail) return;
+    rail.classList.remove('open');
+    backdrop?.classList.remove('open');
+    mobileMenuBtn?.setAttribute('aria-expanded', 'false');
+    if (lastTrigger && window.innerWidth <= 840) {
+      lastTrigger.focus();
+      lastTrigger = null;
+    }
+  }
+
+  function openDrawer(trigger) {
+    if (!rail) return;
+    lastTrigger = trigger;
+    rail.classList.add('open');
+    backdrop?.classList.add('open');
+    mobileMenuBtn?.setAttribute('aria-expanded', 'true');
+    rail.querySelector('a, button')?.focus();
+  }
+
+  mobileMenuBtn?.addEventListener('click', () => {
+    if (rail.classList.contains('open')) closeDrawer();
+    else openDrawer(mobileMenuBtn);
+  });
+  backdrop?.addEventListener('click', closeDrawer);
+  $('#nmRailClose')?.addEventListener('click', closeDrawer);
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeContextMenu();
+      if ($('#nmLyricsDrawer')?.classList.contains('open')) closeLyricsDrawer();
+      else if ($('#nmQueueDrawer')?.classList.contains('open')) closeQueueDrawer();
+      else if ($('#nmFullOverlay')?.classList.contains('open')) closeFullPlayer();
+      if (rail?.classList.contains('open')) closeDrawer();
+      $('#nmSuggestBox')?.classList.remove('open');
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    if (window.innerWidth > 840 && rail?.classList.contains('open')) closeDrawer();
+  });
+
+  $('#nmBackBtn')?.addEventListener('click', () => history.back());
+  $('#nmFwdBtn')?.addEventListener('click', () => history.forward());
+
+  /* ---------- Search & Live Suggestions (/api/music/suggestions) ---------- */
+  const searchForm = $('#nmSearchForm');
+  const searchInput = $('#nmSearch');
+  const searchClear = $('#nmSearchClear');
+  const mobileSearchBtn = $('#nmMobileSearch');
+  const suggestBox = $('#nmSuggestBox');
+  let suggestTimer = null;
+
+  function hideSuggestions() {
+    suggestBox?.classList.remove('open');
+  }
+
+  function goToSearch(q) {
+    const query = String(q || '').trim();
+    hideSuggestions();
+    if (!query) {
+      if (page === 'search') {
+        try {
+          history.replaceState(null, '', 'cari.html');
+        } catch (e) {}
+        document.dispatchEvent(new CustomEvent('nm:search', { detail: { query: '', submit: true } }));
+      }
+      return;
+    }
+    if (page === 'search') {
+      try {
+        history.replaceState(null, '', `cari.html?q=${encodeURIComponent(query)}`);
+      } catch (e) {}
+      document.dispatchEvent(new CustomEvent('nm:search', { detail: { query, submit: true } }));
+    } else {
+      softNavigate(`cari.html?q=${encodeURIComponent(query)}`);
+    }
+  }
+
+  async function loadSuggestions(q) {
+    if (!window.NM_API || q.length < 2 || !suggestBox) {
+      hideSuggestions();
+      return;
+    }
+    try {
+      const data = await NM_API.suggestions(q);
+      const list = (data.suggestions || []).slice(0, 6);
+      if ((searchInput?.value || '').trim() !== q) {
+        hideSuggestions();
+        return;
+      }
+      const itemsHtml = list
+        .map(
+          (item) =>
+            `<button type="button" class="suggest-item" role="option" data-suggest="${esc(item.query)}">${I.search}<span>${esc(item.query)}</span></button>`
+        )
+        .join('');
+      const directHtml = `<button type="button" class="suggest-item" role="option" data-suggest="${esc(q)}">${I.search}<span>Cari "<strong>${esc(q)}</strong>"</span></button>`;
+      suggestBox.innerHTML = itemsHtml || directHtml;
+      suggestBox.classList.add('open');
+      suggestBox.querySelectorAll('[data-suggest]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          searchInput.value = btn.dataset.suggest;
+          searchClear?.classList.toggle('visible', true);
+          goToSearch(btn.dataset.suggest);
+        });
+      });
+    } catch (e) {
+      hideSuggestions();
+    }
+  }
+
+  searchForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    goToSearch(searchInput?.value || '');
+  });
+
+  searchInput?.addEventListener('input', () => {
+    const q = (searchInput.value || '').trim();
+    searchClear?.classList.toggle('visible', q.length > 0);
+    clearTimeout(suggestTimer);
+    if (q.length < 2) {
+      hideSuggestions();
+      return;
+    }
+    suggestTimer = setTimeout(() => loadSuggestions(q), 220);
+  });
+
+  searchClear?.addEventListener('click', () => {
+    if (!searchInput) return;
+    searchInput.value = '';
+    searchClear.classList.remove('visible');
+    hideSuggestions();
+    if (page === 'search') goToSearch('');
+    searchInput.focus();
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#nmSearchForm')) hideSuggestions();
+  });
+
+  mobileSearchBtn?.addEventListener('click', () => {
+    const open = searchForm.classList.toggle('open');
+    mobileSearchBtn.setAttribute('aria-expanded', String(open));
+    if (open) searchInput?.focus();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    const tag = document.activeElement?.tagName || '';
+    if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(tag)) {
+      e.preventDefault();
+      if (window.innerWidth <= 600) {
+        searchForm?.classList.add('open');
+        mobileSearchBtn?.setAttribute('aria-expanded', 'true');
+      }
+      searchInput?.focus();
+    }
+    if (/INPUT|TEXTAREA|BUTTON|A|SELECT/.test(tag) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      NM.toggle();
+    } else if (e.key.toLowerCase() === 'm') {
+      $('#nmMute')?.click();
+    } else if (e.key.toLowerCase() === 'l') {
+      $('#nmMicBtn')?.click();
+    } else if (e.key.toLowerCase() === 'q') {
+      $('#nmQueueBtn')?.click();
+    } else if (e.key.toLowerCase() === 'f') {
+      $('#nmPlayerCoverWrap')?.click();
+    }
+  });
+
+  /* ---------- Dialog Utilities ---------- */
+  let dialogReturnFocus = null;
+  function openDialog(dlg, trigger) {
+    dialogReturnFocus = trigger || document.activeElement;
+    if (!dlg.open) dlg.showModal();
+  }
+
+  document.querySelectorAll('dialog.nm-dialog').forEach((dlg) => {
+    dlg.addEventListener('close', () => {
+      if (dialogReturnFocus && typeof dialogReturnFocus.focus === 'function') {
+        dialogReturnFocus.focus();
+      }
+      dialogReturnFocus = null;
+    });
+    dlg.addEventListener('click', (e) => {
+      if (e.target === dlg) dlg.close();
+    });
+    dlg.querySelectorAll('[data-close-dialog]').forEach((btn) =>
+      btn.addEventListener('click', () => dlg.close())
+    );
+  });
+
+  /* ---------- Auth Dialog ---------- */
+  const authDialog = $('#nmAuthDialog');
+  const authForm = $('#nmAuthForm');
+  const authError = $('#nmAuthError');
+  let authMode = 'login';
+
+  function renderAuthArea() {
+    const area = $('#nmAuthArea');
+    if (!area) return;
+    const searchBtn = area.querySelector('#nmMobileSearch');
+    area.innerHTML = '';
+    if (searchBtn) area.appendChild(searchBtn);
+    if (S.user) {
+      const prof = loadProfile();
+      const displayName = prof.name || S.user;
+      const initial = (displayName[0] || 'U').toUpperCase();
+      const avatarHtml = prof.avatar
+        ? `<img src="${esc(prof.avatar)}" alt="${esc(displayName)}">`
+        : `<span>${esc(initial)}</span>`;
+      area.insertAdjacentHTML(
+        'beforeend',
+        `<div class="user-menu-wrap" id="nmUserMenuWrap">
+          <button type="button" class="user-pfp-btn" id="nmUserMenuBtn" aria-label="Menu profil ${esc(displayName)}" aria-haspopup="menu" aria-expanded="false">
+            ${avatarHtml}
+          </button>
+          <div class="user-menu-dropdown" id="nmUserMenu" role="menu" aria-label="Menu akun">
+            <div class="user-menu-head">
+              <div class="user-menu-name">${esc(displayName)}</div>
+              <div class="user-menu-sub">ID: <strong>${esc(prof.accountId || '------')}</strong></div>
+            </div>
+            <a class="user-menu-item" role="menuitem" href="profil.html">
+              ${I.artist}<span>Profil</span>
+            </a>
+            <a class="user-menu-item" role="menuitem" href="terbaru.html">
+              ${I.queue}<span>Terbaru</span>
+            </a>
+            <a class="user-menu-item" role="menuitem" href="playlist.html?id=liked">
+              ${I.heart}<span>Lagu Disukai</span>
+            </a>
+            <a class="user-menu-item" role="menuitem" href="pengaturan.html">
+              ${I.settings}<span>Pengaturan</span>
+            </a>
+            <div class="user-menu-sep" role="separator"></div>
+            <button type="button" class="user-menu-item user-menu-item--danger" role="menuitem" id="nmLogoutBtn">
+              ${I.close}<span>Keluar</span>
+            </button>
+          </div>
+        </div>`
+      );
+      const uBtn = $('#nmUserMenuBtn');
+      const uMenu = $('#nmUserMenu');
+      const closeUserMenu = () => {
+        uMenu?.classList.remove('open');
+        uBtn?.setAttribute('aria-expanded', 'false');
+      };
+      uBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const open = !uMenu.classList.contains('open');
+        uMenu.classList.toggle('open', open);
+        uBtn.setAttribute('aria-expanded', String(open));
+      });
+      document.addEventListener('click', (e) => {
+        if (!e.target.closest('#nmUserMenuWrap')) closeUserMenu();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeUserMenu();
+      });
+      $('#nmLogoutBtn')?.addEventListener('click', () => {
+        S.user = null;
+        save();
+        fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+        renderAuthArea();
+        announce('Berhasil keluar dari akun.');
+      });
+    } else {
+      area.insertAdjacentHTML(
+        'beforeend',
+        `<button type="button" class="btn btn-ghost" data-auth-mode="login">Masuk</button>
+         <button type="button" class="btn btn-primary" data-auth-mode="register">Daftar Gratis</button>`
+      );
+      area.querySelectorAll('[data-auth-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          authMode = btn.dataset.authMode;
+          $('#nmAuthTitle').textContent =
+            authMode === 'register' ? 'Daftar akun NeyhraMusic' : 'Masuk ke NeyhraMusic';
+          $('#nmAuthSubmit').textContent = authMode === 'register' ? 'Buat Akun' : 'Masuk';
+          $('#nmNameField').hidden = authMode !== 'register';
+          authError.textContent = '';
+          authForm.reset();
+          openDialog(authDialog, btn);
+        });
+      });
+    }
+  }
+
+  function requireLogin(reason = 'melanjutkan aksi ini', trigger = null) {
+    if (S.user) return true;
+    authMode = 'login';
+    $('#nmAuthTitle').textContent = 'Masuk ke NeyhraMusic';
+    $('#nmAuthSubmit').textContent = 'Masuk';
+    $('#nmNameField').hidden = true;
+    authError.textContent = `Masuk atau daftar akun terlebih dahulu untuk ${reason}.`;
+    authForm?.reset();
+    openDialog(authDialog, trigger || document.activeElement);
+    return false;
+  }
+
+  authForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const username = ($('#nmAuthUsername')?.value || '').trim().replace(/\s+/g, '');
+    const nickname = ($('#nmAuthName')?.value || '').trim();
+    const pass = $('#nmAuthPass').value;
+
+    if (username.length < 3) {
+      authError.textContent = 'Username minimal 3 karakter (tanpa spasi).';
+      $('#nmAuthUsername')?.focus();
+      return;
+    }
+    if (pass.length < 6) {
+      authError.textContent = 'Kata sandi harus minimal 6 karakter.';
+      $('#nmAuthPass').focus();
+      return;
+    }
+    const existing = loadProfile();
+    const cleanHandle = username.toLowerCase();
+    const accountId =
+      existing.handle === cleanHandle && existing.accountId && existing.accountId.length === 6
+        ? existing.accountId
+        : generateAccountId();
+    const displayName = authMode === 'register' && nickname ? nickname : username;
+    S.user = displayName;
+    saveProfile({ name: displayName, handle: cleanHandle, accountId });
+    save();
+    renderAuthArea();
+    authDialog.close();
+    toast(`Masuk sebagai ${displayName} (ID: ${accountId})`);
+    announce(`Masuk sebagai ${displayName}.`);
+  });
+
+  renderAuthArea();
+
+  /* Sync OAuth session from server (/api/auth/me) + Redis Live Listeners heartbeat */
+  (function initCloudAndPresence() {
+    const authErr = new URLSearchParams(window.location.search).get('auth_error');
+    if (authErr) toast(authErr);
+
+    fetch('/api/auth/me')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data?.user) return;
+        const u = data.user;
+        S.user = u.name || u.email || 'User';
+        const curP = loadProfile();
+        saveProfile({
+          name: u.name || S.user,
+          handle: (u.name || S.user).toLowerCase().replace(/\s+/g, ''),
+          accountId: u.accountId || curP.accountId || generateAccountId(),
+          avatar: u.avatar || curP.avatar
+        });
+        if (Array.isArray(u.playlists) && u.playlists.length) {
+          S.playlists = u.playlists;
+          saveStoredPlaylists(u.playlists);
+          renderPlaylists();
+        }
+        if (u.following && typeof u.following === 'object') {
+          saveFollowedMap(u.following);
+        }
+        save();
+        renderAuthArea();
+      })
+      .catch(() => {});
+
+    let sid = '';
+    try {
+      sid = sessionStorage.getItem('nm-sid') || '';
+      if (!sid) {
+        sid = 's_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+        sessionStorage.setItem('nm-sid', sid);
+      }
+    } catch (e) {
+      sid = 's_' + Date.now();
+    }
+
+    const liveText = $('#nmLiveText');
+    const sendHeartbeat = () => {
+      fetch('/api/presence/heartbeat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: sid, playing: Boolean(S.playing) })
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((res) => {
+          if (!res || !liveText) return;
+          const lCount = Number(res.listeningCount || 0);
+          const oCount = Number(res.onlineCount || 1);
+          liveText.textContent = lCount > 0 ? `${lCount} mendengarkan` : `${oCount} online`;
+        })
+        .catch(() => {});
+    };
+
+    sendHeartbeat();
+    setInterval(sendHeartbeat, 20000);
+    setTimeout(() => syncPublicPlaylistsToServer(S.playlists), 400);
+    document.addEventListener('nm:change', () => {
+      clearTimeout(window.__nmHbDebounce);
+      window.__nmHbDebounce = setTimeout(sendHeartbeat, 800);
+    });
+  })();
+
+  /* ---------- Playlists, Remote Albums/Playlists & Lyrics ---------- */
+  const plDialog = $('#nmPlaylistDialog');
+  const plForm = $('#nmPlForm');
+  const colDialog = $('#nmCollectionDialog');
+
+  function renderPlaylists() {
+    const ul = $('#nmPlaylistList');
+    if (!ul) return;
+    const activePlId = page === 'playlist' ? new URLSearchParams(location.search).get('id') : '';
+    const mediaMap = loadPlaylistMedia();
+    ul.innerHTML = S.playlists
+      .map((pl) => {
+        const customCover = mediaMap[pl.id]?.cover || '';
+        const isActive = activePlId === pl.id;
+        return `
+      <li>
+        <a class="playlist-btn${isActive ? ' active' : ''}" href="playlist.html?id=${encodeURIComponent(pl.id)}"${isActive ? ' aria-current="page"' : ''}>
+          <span class="playlist-thumb">${customCover ? `<img src="${esc(customCover)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:2px">` : I.note}</span>
+          <span class="playlist-meta">
+            <span class="playlist-name">${esc(pl.name)}</span>
+            <span class="playlist-count">${(pl.tracks || []).length} lagu</span>
+          </span>
+        </a>
+      </li>`;
+      })
+      .join('');
+  }
+
+  function openTrackListDialog(title, tracks, trigger, emptyDesc) {
+    $('#nmColTitle').textContent = title;
+    const body = $('#nmColBody');
+    if (!tracks.length) {
+      body.innerHTML = `
+        <div class="state-box">
+          <div class="state-title">Belum ada lagu</div>
+          <p class="state-desc">${esc(emptyDesc)}</p>
+          <button type="button" class="btn btn-primary" data-close-col>Jelajahi Lagu</button>
+        </div>`;
+      body.querySelector('[data-close-col]')?.addEventListener('click', () => colDialog.close());
+    } else {
+      body.innerHTML = `
+        <div class="collection-list">
+          ${tracks
+            .map(
+              (t, idx) => `
+            <div class="collection-item">
+              <button type="button" class="collection-item-btn" data-col-play="${idx}">
+                <span class="collection-item-title">${esc(t.t)}</span>
+                <span class="collection-item-artist">${esc(t.a)}${t.d ? ' · ' + fmt(t.d) : ''}</span>
+              </button>
+              <button type="button" class="p-btn" data-col-play="${idx}" aria-label="Putar ${esc(t.t)}">${I.play}</button>
+            </div>`
+            )
+            .join('')}
+        </div>`;
+      body.querySelectorAll('[data-col-play]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          NM.play(tracks, Number(btn.dataset.colPlay), title);
+          colDialog.close();
+        });
+      });
+    }
+    openDialog(colDialog, trigger);
+  }
+
+  async function openRemoteCollection(kind, id, title, trigger) {
+    if (!window.NM_API || !id) return;
+    $('#nmColTitle').textContent = title || 'Memuat koleksi...';
+    const body = $('#nmColBody');
+    body.innerHTML = `
+      <div class="loading-banner visible" role="status">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>Mengambil daftar lagu dari server...</span>
+      </div>`;
+    openDialog(colDialog, trigger);
+    try {
+      const data = kind === 'album' ? await NM_API.album(id) : await NM_API.playlist(id);
+      const col = kind === 'album' ? data.album : data.playlist;
+      const tracks = (col?.tracks || []).map(NM_API.mapTrack).filter(Boolean);
+      NM.registerCatalog(tracks);
+      openTrackListDialog(col?.title || title, tracks, trigger, 'Koleksi ini belum memiliki lagu yang bisa diputar.');
+    } catch (err) {
+      body.innerHTML = `
+        <div class="state-box state-box--error" role="alert">
+          <div class="state-title">Gagal memuat koleksi</div>
+          <p class="state-desc">${esc(err.message)}</p>
+          <button type="button" class="btn btn-secondary" data-close-col>Tutup</button>
+        </div>`;
+      body.querySelector('[data-close-col]')?.addEventListener('click', () => colDialog.close());
+    }
+  }
+
+  /* ---------- Fullscreen Now Playing + Synced Lyrics + Translate ---------- */
+  const fullOverlay = $('#nmFullOverlay');
+  const fullBackdrop = $('#nmFullBackdrop');
+  const fullLyricsBtn = $('#nmFullLyricsBtn');
+  const fullUpNextBtn = $('#nmFullUpNextBtn');
+  const fullTransBtn = $('#nmFullTransBtn');
+  const fullPanelMeta = $('#nmFullPanelMeta');
+  const fullPanelBody = $('#nmFullPanelBody');
+
+  const F = {
+    open: false,
+    panel: 'none', /* 'none' | 'lyrics' | 'upnext' */
+    trackKey: '',
+    loading: false,
+    lyrics: null, /* { synced, provider, lines, upNext } */
+    transOn: false,
+    transLang: P.transLang || 'id',
+    transCache: {}, /* `${trackKey}|${lang}` -> { provider, translations } */
+    activeIdx: -1,
+    userScrollingUntil: 0,
+    returnFocus: null
+  };
+
+  function trackIdentity(t) {
+    return t ? (t.id || `${t.t}|${t.a}`) : '';
+  }
+
+  function syncFullCoverAndMeta() {
+    const t = cur();
+    $('#nmFullTitle').textContent = t ? t.t : 'Pilih lagu untuk diputar';
+    const artEl = $('#nmFullArtist');
+    artEl.textContent = t ? t.a : 'NeyhraMusic';
+    artEl.setAttribute('href', artistHref(t?.artistId));
+
+    const wrap = $('#nmFullCoverWrap');
+    const img = wrap?.querySelector('img');
+    const slot = wrap?.querySelector('.media-slot');
+    if (img && slot) {
+      if (t && t.img) {
+        const hdUrl = window.NM_API?.hdThumb ? NM_API.hdThumb(t.img, 1080) : t.img;
+        if (img.getAttribute('src') !== hdUrl) {
+          img.setAttribute('src', hdUrl);
+          hydrateMediaSlots(wrap);
+        }
+        fullBackdrop.style.backgroundImage = `url("${hdUrl.replace(/"/g, '\\"')}")`;
+      } else {
+        img.removeAttribute('src');
+        slot.classList.remove('has-img');
+        fullBackdrop.style.backgroundImage = 'none';
+      }
+    }
+  }
+
+  function updateFullControls() {
+    const showPanel = F.panel !== 'none';
+    fullOverlay.classList.toggle('with-panel', showPanel);
+    fullLyricsBtn.setAttribute('aria-pressed', String(F.panel === 'lyrics'));
+    fullUpNextBtn.setAttribute('aria-pressed', String(F.panel === 'upnext'));
+    const showTransControls = F.panel === 'lyrics';
+    const transTools = $('#nmFullTransTools');
+    if (transTools) transTools.hidden = !showTransControls;
+    fullTransBtn.setAttribute('aria-pressed', String(F.transOn));
+  }
+
+  function openFullPlayer(initialPanel = 'none', trigger = null) {
+    closeLyricsDrawer();
+    closeQueueDrawer();
+    closeContextMenu();
+    $('#nmUserMenu')?.classList.remove('open');
+    F.returnFocus = trigger || document.activeElement;
+    F.open = true;
+    F.panel = initialPanel;
+    document.body.classList.add('full-open');
+    fullOverlay.classList.add('open');
+    fullOverlay.setAttribute('aria-hidden', 'false');
+    syncFullCoverAndMeta();
+    updateFullControls();
+    if (F.panel !== 'none') ensureFullDataLoaded();
+    $('#nmFullCloseBtn')?.focus();
+  }
+
+  function closeFullPlayer() {
+    if (!F.open) return;
+    F.open = false;
+    document.body.classList.remove('full-open');
+    fullOverlay.classList.remove('open');
+    fullOverlay.setAttribute('aria-hidden', 'true');
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+    if (F.returnFocus && typeof F.returnFocus.focus === 'function') {
+      F.returnFocus.focus();
+    }
+    F.returnFocus = null;
+  }
+
+  async function ensureFullDataLoaded() {
+    const t = cur();
+    const key = trackIdentity(t);
+    if (!t) {
+      fullPanelMeta.textContent = '';
+      fullPanelBody.innerHTML = `
+        <div class="state-box">
+          <div class="state-title">Belum ada lagu diputar</div>
+          <p class="state-desc">Pilih lagu terlebih dahulu untuk menampilkan lirik atau antrean berikutnya.</p>
+        </div>`;
+      return;
+    }
+
+    if (F.trackKey === key && F.lyrics) {
+      renderFullPanel();
+      return;
+    }
+
+    F.trackKey = key;
+    F.lyrics = null;
+    F.activeIdx = -1;
+    F.loading = true;
+    fullPanelMeta.textContent = 'Mengambil lirik...';
+    fullPanelBody.innerHTML = `
+      <div class="loading-banner visible" role="status">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>Mencari lirik tersinkron dan lagu berikutnya...</span>
+      </div>`;
+
+    try {
+      const res = await NM_API.lyrics({
+        id: t.id || '',
+        title: t.t,
+        artist: t.a,
+        album: t.al || '',
+        duration: t.d || 0
+      });
+      if (F.trackKey !== key) return;
+      F.lyrics = res.lyrics || { synced: false, provider: '', lines: [], upNext: [], related: [] };
+      const upNextMapped = (F.lyrics.upNext || []).map(NM_API.mapTrack).filter(Boolean);
+      const relatedRaw = F.lyrics.related || [];
+      const relatedSongs = relatedRaw
+        .filter((x) => x && (x.type === 'song' || x.type === 'video'))
+        .map(NM_API.mapTrack)
+        .filter(Boolean);
+      const relatedMixes = relatedRaw
+        .filter((x) => x && ['playlist', 'album', 'ep', 'single'].includes(x.type))
+        .map(NM_API.mapCollectionCard)
+        .filter(Boolean)
+        .slice(0, 3);
+      const seenSimilar = new Set();
+      const similarSongs = [...relatedSongs, ...upNextMapped].filter((s) => {
+        const k = s.id || s.t;
+        if (seenSimilar.has(k)) return false;
+        seenSimilar.add(k);
+        return true;
+      });
+      F.lyrics.similarSongs = similarSongs;
+      F.lyrics.similarMixes = relatedMixes;
+      if (similarSongs.length) NM.registerCatalog(similarSongs);
+    } catch (err) {
+      if (F.trackKey !== key) return;
+      F.lyrics = { synced: false, provider: '', lines: [], similarSongs: [], similarMixes: [], error: err.message };
+    } finally {
+      if (F.trackKey === key) {
+        F.loading = false;
+        renderFullPanel();
+      }
+    }
+  }
+
+  async function ensureTranslationLoaded() {
+    if (!F.lyrics?.lines?.length) return;
+    const tKey = `${F.trackKey}|${F.transLang}`;
+    if (F.transCache[tKey]) {
+      renderFullPanel();
+      return;
+    }
+    fullPanelMeta.textContent = `Menerjemahkan lirik ke ${F.transLang.toUpperCase()}...`;
+    try {
+      const rawLines = F.lyrics.lines.map((l) => l.text);
+      const res = await NM_API.translate(rawLines, F.transLang);
+      F.transCache[tKey] = {
+        provider: res.provider || 'Terjemahan',
+        translations: res.translations || []
+      };
+    } catch (err) {
+      F.transOn = false;
+      updateFullControls();
+      announce(`Gagal menerjemahkan lirik: ${err.message}`);
+    }
+    renderFullPanel();
+  }
+
+  function renderFullPanel() {
+    if (!F.open || F.panel === 'none') return;
+    const data = F.lyrics;
+    if (!data) return;
+
+    if (F.panel === 'upnext') {
+      const mixes = data.similarMixes || [];
+      const list = data.similarSongs || [];
+      fullPanelMeta.textContent = '';
+      if (!mixes.length && !list.length) {
+        fullPanelBody.innerHTML = `
+          <div class="state-box">
+            <div class="state-title">Belum ada lagu serupa</div>
+            <p class="state-desc">Putar lagu dari katalog atau pencarian untuk memuat rekomendasi lagu serupa.</p>
+          </div>`;
+        return;
+      }
+
+      const mixHtml = mixes.length
+        ? `<h3 class="similar-group-title">Mix &amp; Radio</h3>
+           <div class="similar-mix-grid">
+             ${mixes
+               .map(
+                 (m, i) => `
+               <button type="button" class="similar-mix-card" data-sim-mix="${i}">
+                 ${mediaSlot({ src: m.img, alt: m.t, label: 'Mix', cls: 'similar-mix-art media-slot--sm', width: 160, height: 160, icon: 'photo' })}
+                 <span class="similar-mix-title">${esc(m.t)}</span>
+                 <span class="similar-mix-sub">${esc(m.d)}</span>
+               </button>`
+               )
+               .join('')}
+           </div>`
+        : '';
+
+      const songsHtml = list.length
+        ? `<h3 class="similar-group-title">Lagu yang Disarankan</h3>
+           <div class="similar-list">
+             ${list
+               .map(
+                 (u, idx) => `
+               <button type="button" class="similar-row" data-full-upnext="${idx}">
+                 ${mediaSlot({ src: u.img, alt: u.t, label: '', cls: 'similar-thumb media-slot--sm', width: 44, height: 44, icon: 'note' })}
+                 <span class="similar-info">
+                   <span class="similar-title"><span>${esc(u.t)}</span>${u.e ? '<span class="explicit-tag" aria-label="Eksplisit">E</span>' : ''}</span>
+                   <span class="similar-artist">${esc(u.a)}</span>
+                 </span>
+                 <span class="similar-dur">${u.d ? fmt(u.d) : esc(u.plays || '')}</span>
+               </button>`
+               )
+               .join('')}
+           </div>`
+        : '';
+
+      fullPanelBody.innerHTML = mixHtml + songsHtml;
+      hydrateMediaSlots(fullPanelBody);
+      fullPanelBody.querySelectorAll('[data-full-upnext]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          NM.play(list, Number(btn.dataset.fullUpnext));
+        });
+      });
+      fullPanelBody.querySelectorAll('[data-sim-mix]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const m = mixes[Number(btn.dataset.simMix)];
+          if (m?.id) NM.openRemoteCollection(m.kind, m.id, m.t, btn);
+        });
+      });
+      return;
+    }
+
+    /* Panel === 'lyrics' */
+    if (data.error) {
+      fullPanelMeta.textContent = '';
+      fullPanelBody.innerHTML = `
+        <div class="state-box state-box--error" role="alert">
+          <div class="state-title">Gagal memuat lirik</div>
+          <p class="state-desc">${esc(data.error)}</p>
+        </div>`;
+      return;
+    }
+
+    if (!data.lines?.length) {
+      fullPanelMeta.textContent = '';
+      fullPanelBody.innerHTML = `
+        <div class="state-box">
+          <div class="state-title">Lirik belum tersedia</div>
+          <p class="state-desc">Lirik tidak ditemukan di LRCLIB maupun YouTube Music untuk lagu ini.</p>
+        </div>`;
+      return;
+    }
+
+    const tKey = `${F.trackKey}|${F.transLang}`;
+    const transEntry = F.transOn ? F.transCache[tKey] : null;
+    const syncLabel = data.synced ? 'Tersinkron otomatis' : 'Lirik statis';
+    const provLabel = data.provider ? `Sumber: ${data.provider}` : '';
+    const transLabel = transEntry ? ` · Terjemahan: ${transEntry.provider}` : '';
+    fullPanelMeta.textContent = `${syncLabel}${provLabel ? ' · ' + provLabel : ''}${transLabel}`;
+
+    fullPanelBody.innerHTML = data.lines
+      .map((line, idx) => {
+        const transText = transEntry?.translations?.[idx];
+        const showTrans = transText && transText.toLowerCase() !== line.text.toLowerCase();
+        return `
+          <button type="button" class="lyric-line" data-lyric-idx="${idx}" data-time-ms="${line.timeMs}">
+            <span>${esc(line.text)}</span>
+            ${showTrans ? `<span class="lyric-trans">${esc(transText)}</span>` : ''}
+          </button>`;
+      })
+      .join('');
+
+    fullPanelBody.querySelectorAll('.lyric-line').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!data.synced) return;
+        const sec = Number(btn.dataset.timeMs) / 1000;
+        S.pos = sec;
+        if (loadedTrackId && Number.isFinite(audio.duration)) {
+          audio.currentTime = Math.min(sec, audio.duration);
+        }
+        tick();
+        syncActiveLyricLine(sec * 1000, true);
+      });
+    });
+
+    F.activeIdx = -1;
+    if (data.synced) syncActiveLyricLine((S.pos || 0) * 1000, true);
+  }
+
+  function syncActiveLyricLine(currentMs, forceScroll = false) {
+    if (!F.open || F.panel !== 'lyrics' || !F.lyrics?.synced || !F.lyrics.lines.length) return;
+    const lines = F.lyrics.lines;
+    let idx = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].timeMs <= currentMs + 180) idx = i;
+      else break;
+    }
+    if (idx === F.activeIdx && !forceScroll) return;
+    F.activeIdx = idx;
+
+    const nodes = fullPanelBody.querySelectorAll('.lyric-line');
+    nodes.forEach((el, i) => {
+      el.classList.toggle('is-active', i === idx);
+      el.classList.toggle('is-past', idx >= 0 && i < idx);
+    });
+
+    if (idx >= 0 && nodes[idx] && (forceScroll || Date.now() > F.userScrollingUntil)) {
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      nodes[idx].scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
+    }
+  }
+
+  fullPanelBody?.addEventListener('wheel', () => {
+    F.userScrollingUntil = Date.now() + 4500;
+  }, { passive: true });
+  fullPanelBody?.addEventListener('touchstart', () => {
+    F.userScrollingUntil = Date.now() + 4500;
+  }, { passive: true });
+
+  $('#nmPlayerCoverWrap')?.addEventListener('click', (e) => {
+    if (F.open) closeFullPlayer();
+    else openFullPlayer('none', e.currentTarget);
+  });
+
+  /* ---------- Right-Click Context Menu, Credits & Embed Studio ---------- */
+  const ctxMenu = $('#nmContextMenu');
+  const creditsDialog = $('#nmCreditsDialog');
+  const embedDialog = $('#nmEmbedDialog');
+  let embedTrack = null;
+
+  function closeContextMenu() {
+    if (!ctxMenu || ctxMenu.hidden) return;
+    ctxMenu.hidden = true;
+    ctxMenu.innerHTML = '';
+  }
+
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#nmContextMenu')) closeContextMenu();
+  });
+  window.addEventListener('scroll', closeContextMenu, true);
+
+  function findQueueIndex(track) {
+    return S.queue.findIndex((q) => (q.id && track.id ? q.id === track.id : q.t === track.t));
+  }
+
+  function parseCreditsFromDescription(desc = '') {
+    const lines = String(desc).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const composition = [];
+    const production = [];
+    const sources = [];
+    let released = '';
+
+    for (const line of lines) {
+      if (/^Provided to YouTube by\s+/i.test(line)) {
+        sources.push(line.replace(/^Provided to YouTube by\s+/i, '').trim());
+        continue;
+      }
+      if (/^℗|^©/.test(line)) {
+        sources.push(line);
+        continue;
+      }
+      if (/^Released on:/i.test(line)) {
+        released = line.replace(/^Released on:/i, '').trim();
+        continue;
+      }
+      const m = line.match(/^([^:]{2,64}):\s+(.+)$/);
+      if (!m) continue;
+      const role = m[1].trim();
+      const name = m[2].trim();
+      if (/auto-generated|http|www\./i.test(line)) continue;
+      if (/composer|lyricist|writer|author/i.test(role)) {
+        composition.push({ name, role });
+      } else if (/producer|engineer|mix|master|vocal|guitar|drum|bass|piano|synth|program|perform/i.test(role)) {
+        production.push({ name, role });
+      }
+    }
+    return { composition, production, sources, released };
+  }
+
+  async function openCreditsModal(track, trigger) {
+    $('#nmCreditsTrack').textContent = track.t;
+    const body = $('#nmCreditsBody');
+    body.innerHTML = `<div class="loading-banner visible"><span class="spinner"></span><span>Memuat credits lagu...</span></div>`;
+    openDialog(creditsDialog, trigger);
+
+    let song = null;
+    if (track.id && window.NM_API) {
+      try {
+        const res = await NM_API.song(track.id, false);
+        song = res.song || null;
+      } catch (e) {}
+    }
+
+    const parsed = parseCreditsFromDescription(song?.description || '');
+    const mainArtist = song?.artists?.[0]?.name || track.a.split(',')[0].trim();
+    const artistKey = song?.artists?.[0]?.id || track.artistId || mainArtist;
+    const isFollowing = NM.isFollowing(artistKey);
+
+    const compHtml = parsed.composition.length
+      ? `<div>
+          <h3 class="credits-group-title">Composition &amp; Lyrics</h3>
+          ${parsed.composition.map((c) => `<div class="credits-person"><div class="credits-name">${esc(c.name)}</div><div class="credits-role">${esc(c.role)}</div></div>`).join('')}
+        </div>`
+      : '';
+
+    const prodHtml = parsed.production.length
+      ? `<div>
+          <h3 class="credits-group-title">Production &amp; Credits</h3>
+          ${parsed.production.slice(0, 12).map((c) => `<div class="credits-person"><div class="credits-name">${esc(c.name)}</div><div class="credits-role">${esc(c.role)}</div></div>`).join('')}
+        </div>`
+      : '';
+
+    const srcHtml = (parsed.sources.length || parsed.released)
+      ? `<div>
+          <h3 class="credits-group-title">Sources</h3>
+          ${parsed.sources.map((s) => `<div class="credits-role">${esc(s)}</div>`).join('')}
+          ${parsed.released ? `<div class="credits-role">Dirilis: ${esc(parsed.released)}</div>` : ''}
+        </div>`
+      : '';
+
+    const noExtra = !compHtml && !prodHtml && !srcHtml
+      ? `<p class="credits-role">Detail komposer &amp; produser tidak dicantumkan oleh penerbit untuk lagu ini.</p>`
+      : '';
+
+    body.innerHTML = `
+      <div>
+        <h3 class="credits-group-title">Artist</h3>
+        <div class="credits-artist-row">
+          <div>
+            <div class="credits-name">${esc(mainArtist)}</div>
+            <div class="credits-role">Main Artist</div>
+          </div>
+          <button type="button" class="btn btn-secondary" id="nmCreditsFollow" aria-pressed="${isFollowing}">${isFollowing ? 'Mengikuti' : 'Ikuti'}</button>
+        </div>
+      </div>
+      ${compHtml}${prodHtml}${srcHtml}${noExtra}`;
+
+    const fBtn = $('#nmCreditsFollow');
+    fBtn?.addEventListener('click', () => {
+      const next = !NM.isFollowing(artistKey);
+      NM.setFollowing(artistKey, next);
+      fBtn.setAttribute('aria-pressed', String(next));
+      fBtn.textContent = next ? 'Mengikuti' : 'Ikuti';
+    });
+  }
+
+  function updateEmbedStudio() {
+    if (!embedTrack) return;
+    const bg = $('#nmEmbedColor').value || '#5c5400';
+    const h = Number($('#nmEmbedSize')?.value) || 352;
+    const u = new URL('/embed.html', window.location.origin);
+    if (embedTrack.id) u.searchParams.set('id', embedTrack.id);
+    u.searchParams.set('title', embedTrack.t);
+    u.searchParams.set('artist', embedTrack.a);
+    if (embedTrack.img) u.searchParams.set('img', embedTrack.img);
+    if (embedTrack.d) u.searchParams.set('dur', String(embedTrack.d));
+    u.searchParams.set('bg', bg);
+    u.searchParams.set('lang', P.transLang || 'id');
+
+    const src = u.toString();
+    const frame = $('#nmEmbedFrame');
+    frame.style.height = h + 'px';
+    frame.height = h;
+    frame.src = src;
+    $('#nmEmbedCode').value = `<iframe src="${src}" width="100%" height="${h}" frameborder="0" allow="autoplay; encrypted-media" style="border-radius:10px;overflow:hidden"></iframe>`;
+  }
+
+  function openEmbedStudio(track, trigger) {
+    embedTrack = track;
+    $('#nmEmbedTitle').textContent = 'Embed track';
+    $('#nmEmbedShowCode').checked = false;
+    $('#nmEmbedCode').hidden = true;
+    updateEmbedStudio();
+    openDialog(embedDialog, trigger);
+  }
+
+  $('#nmEmbedSwatches')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-bg]');
+    if (!btn) return;
+    $('#nmEmbedSwatches').querySelectorAll('.swatch-btn').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    $('#nmEmbedColor').value = btn.dataset.bg;
+    updateEmbedStudio();
+  });
+  $('#nmEmbedColor')?.addEventListener('input', updateEmbedStudio);
+  $('#nmEmbedSize')?.addEventListener('change', updateEmbedStudio);
+  $('#nmEmbedShowCode')?.addEventListener('change', (e) => {
+    $('#nmEmbedCode').hidden = !e.target.checked;
+  });
+  $('#nmEmbedCopyBtn')?.addEventListener('click', async () => {
+    const code = $('#nmEmbedCode').value;
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(code);
+      $('#nmEmbedCopyBtn').textContent = 'Tersalin';
+      announce('Kode embed berhasil disalin.');
+      setTimeout(() => {
+        $('#nmEmbedCopyBtn').textContent = 'Salin';
+      }, 2000);
+    } catch (e) {}
+  });
+
+  function openTrackContextMenu(e, track) {
+    e.preventDefault();
+    const currentPlId = page === 'playlist' ? new URLSearchParams(location.search).get('id') : '';
+    const isEditablePlaylist = page === 'playlist' && currentPlId && currentPlId !== 'liked';
+    const isLiked = Boolean(S.liked[track.t]);
+    const qIdx = findQueueIndex(track);
+    const inQueue = qIdx !== -1;
+    const playlists = S.playlists || [];
+
+    const plSubHtml = playlists.length
+      ? playlists.map((pl) => `<button type="button" class="ctx-btn" data-ctx-addpl="${esc(pl.id)}">${esc(pl.name)}</button>`).join('')
+      : `<div class="ctx-btn" style="color:var(--text-muted)">Belum ada playlist</div>`;
+
+    ctxMenu.innerHTML = `
+      <div class="ctx-item-wrap">
+        <button type="button" class="ctx-btn" data-ctx-toggle-sub>
+          <span class="ctx-btn-left">${I.plus}<span>Tambahkan ke playlist</span></span>${I.chevRight}
+        </button>
+        <div class="ctx-sub">${plSubHtml}</div>
+      </div>
+      ${isEditablePlaylist ? `<button type="button" class="ctx-btn ctx-btn--danger" data-ctx="rm-playlist"><span class="ctx-btn-left">${I.trash}<span>Hapus dari playlist</span></span></button>` : ''}
+      <button type="button" class="ctx-btn" data-ctx="toggle-like">
+        <span class="ctx-btn-left">${I.heart}<span>${isLiked ? 'Hapus dari Lagu Disukai' : 'Tambahkan ke Lagu Disukai'}</span></span>
+      </button>
+      <button type="button" class="ctx-btn" data-ctx="toggle-queue">
+        <span class="ctx-btn-left">${I.queue}<span>${inQueue ? 'Hapus dari antrean' : 'Tambahkan ke antrean'}</span></span>
+      </button>
+
+      <div class="ctx-sep" role="separator"></div>
+
+      <button type="button" class="ctx-btn" data-ctx="go-artist">
+        <span class="ctx-btn-left">${I.artist}<span>Pergi ke artis</span></span>
+      </button>
+      <button type="button" class="ctx-btn" data-ctx="go-album">
+        <span class="ctx-btn-left">${I.disc}<span>Pergi ke album</span></span>
+      </button>
+      <button type="button" class="ctx-btn" data-ctx="credits">
+        <span class="ctx-btn-left">${I.info}<span>Lihat credits</span></span>
+      </button>
+
+      <div class="ctx-sep" role="separator"></div>
+
+      <div class="ctx-item-wrap">
+        <button type="button" class="ctx-btn" data-ctx-toggle-sub>
+          <span class="ctx-btn-left">${I.share}<span>Bagikan</span></span>${I.chevRight}
+        </button>
+        <div class="ctx-sub">
+          <button type="button" class="ctx-btn" data-ctx="copy-link"><span class="ctx-btn-left">${I.link}<span>Salin link ke lagu</span></span></button>
+          <button type="button" class="ctx-btn" data-ctx="embed"><span class="ctx-btn-left">${I.code}<span>Embed track</span></span></button>
+        </div>
+      </div>
+    `;
+
+    ctxMenu.hidden = false;
+    ctxMenu.classList.remove('flip-left');
+    const mw = ctxMenu.offsetWidth || 250;
+    const mh = ctxMenu.offsetHeight || 340;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const left = Math.max(8, Math.min(e.clientX, vw - mw - 12));
+    const top = Math.max(8, Math.min(e.clientY, vh - mh - 12));
+    ctxMenu.style.left = left + 'px';
+    ctxMenu.style.top = top + 'px';
+    if (left + mw + 220 > vw) ctxMenu.classList.add('flip-left');
+
+    ctxMenu.querySelectorAll('[data-ctx-toggle-sub]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        btn.closest('.ctx-item-wrap')?.classList.toggle('sub-open');
+      });
+    });
+
+    ctxMenu.querySelectorAll('[data-ctx-addpl]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!requireLogin('menambahkan lagu ke playlist', btn)) {
+          closeContextMenu();
+          return;
+        }
+        const targetPl = S.playlists.find((p) => p.id === btn.dataset.ctxAddpl);
+        if (targetPl) {
+          targetPl.tracks = targetPl.tracks || [];
+          targetPl.tracks.push({ id: track.id || '', t: track.t, a: track.a, artistId: track.artistId || '', al: track.al || '', d: track.d || 0, img: track.img || '' });
+          saveStoredPlaylists(S.playlists);
+          renderPlaylists();
+          announce(`"${track.t}" ditambahkan ke ${targetPl.name}.`, true);
+          document.dispatchEvent(new CustomEvent('nm:playlist-updated'));
+        }
+        closeContextMenu();
+      });
+    });
+
+    ctxMenu.querySelectorAll('[data-ctx]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const action = btn.dataset.ctx;
+        closeContextMenu();
+
+        if (action === 'rm-playlist' && isEditablePlaylist) {
+          const targetPl = S.playlists.find((p) => p.id === currentPlId);
+          if (targetPl && Array.isArray(targetPl.tracks)) {
+            const idx = targetPl.tracks.findIndex((x) => (typeof x === 'string' ? x === track.t : (x.id && track.id ? x.id === track.id : x.t === track.t)));
+            if (idx !== -1) {
+              targetPl.tracks.splice(idx, 1);
+              saveStoredPlaylists(S.playlists);
+              renderPlaylists();
+              document.dispatchEvent(new CustomEvent('nm:playlist-updated'));
+              announce(`"${track.t}" dihapus dari ${targetPl.name}.`, true);
+            }
+          }
+        } else if (action === 'toggle-like') {
+          NM.toggleLike(track.t, null, track);
+        } else if (action === 'toggle-queue') {
+          const idx = findQueueIndex(track);
+          if (idx !== -1) {
+            if (idx === S.i) {
+              S.queue.splice(idx, 1);
+              if (S.i >= S.queue.length) S.i = S.queue.length - 1;
+            } else {
+              S.queue.splice(idx, 1);
+              if (idx < S.i) S.i -= 1;
+            }
+            save();
+            renderQueueDrawer();
+            announce(`"${track.t}" dihapus dari antrean.`, true);
+          } else {
+            S.queue.push({ ...track });
+            if (S.i < 0) S.i = 0;
+            save();
+            renderQueueDrawer();
+            announce(`"${track.t}" ditambahkan ke antrean.`, true);
+          }
+        } else if (action === 'go-artist') {
+          let artId = track.artistId || '';
+          if (!artId && track.id && window.NM_API) {
+            try {
+              const res = await NM_API.song(track.id, false);
+              artId = res.song?.artists?.[0]?.id || '';
+            } catch (err) {}
+          }
+          softNavigate(artistHref(artId));
+        } else if (action === 'go-album') {
+          let alId = track.albumId || '';
+          let alName = track.al || track.t;
+          if (!alId && track.id && window.NM_API) {
+            try {
+              const res = await NM_API.song(track.id, false);
+              alId = res.song?.album?.id || '';
+              alName = res.song?.album?.name || alName;
+            } catch (err) {}
+          }
+          if (alId) {
+            NM.openRemoteCollection('album', alId, alName);
+          } else {
+            announce('Album tidak tersedia untuk lagu ini.');
+          }
+        } else if (action === 'credits') {
+          openCreditsModal(track);
+        } else if (action === 'copy-link') {
+          const link = track.id
+            ? `${window.location.origin}/?play=${encodeURIComponent(track.id)}`
+            : window.location.href;
+          try {
+            if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(link);
+            announce('Link lagu disalin ke clipboard.', true);
+          } catch (err) {}
+        } else if (action === 'embed') {
+          openEmbedStudio(track);
+        }
+      });
+    });
+  }
+
+  /* ---------- Right-Side Queue Drawer (Memutar dari / Selanjutnya dari + Swipe Delete) ---------- */
+  const queueDrawer = $('#nmQueueDrawer');
+  const queueBtn = $('#nmQueueBtn');
+  const queueSourceEl = $('#nmQueueSource');
+  const queueClearBtn = $('#nmQueueClear');
+  const queueBody = $('#nmQueueBody');
+  let queueReturnFocus = null;
+
+  /* ---------- Right-Side Lyrics Drawer (Mic button beside Queue) ---------- */
+  const lyricsDrawer = $('#nmLyricsDrawer');
+  const micBtn = $('#nmMicBtn');
+  const lyrDrawerTitle = $('#nmLyrDrawerTitle');
+  const lyrDrawerBody = $('#nmLyrDrawerBody');
+  const lyrDrawerTrans = $('#nmLyrDrawerTrans');
+  const lyrCardToggle = $('#nmLyrCardToggle');
+  const lyrHeroCard = $('#nmLyrHeroCard');
+  const lyrHeroArt = $('#nmLyrHeroArt');
+  const lyrHeroTitle = $('#nmLyrHeroTitle');
+  const lyrHeroArtist = $('#nmLyrHeroArtist');
+  const lyrHeroLike = $('#nmLyrHeroLike');
+  let lyrDrawerOpen = false;
+  let lyrDrawerTransOn = false;
+  let lyrHeroVisible = true;
+  let lyrDrawerActiveIdx = -1;
+  let lyrDrawerReturnFocus = null;
+
+  function syncRightPanelLayout() {
+    const anyOpen = Boolean(
+      lyricsDrawer?.classList.contains('open') || queueDrawer?.classList.contains('open')
+    );
+    document.body.classList.toggle('right-panel-open', anyOpen);
+  }
+
+  /* Drag-to-resize for right drawers (#nmLyricsDrawer & #nmQueueDrawer) */
+  (function initDrawerResize() {
+    try {
+      const savedW = Number(localStorage.getItem('nm-drawer-w') || 0);
+      if (savedW >= 320 && savedW <= 680) {
+        document.documentElement.style.setProperty('--drawer-w', `${savedW}px`);
+      }
+    } catch (e) {}
+
+    document.querySelectorAll('[data-resize-drawer]').forEach((handle) => {
+      const drawer = handle.closest('.queue-drawer');
+      if (!drawer) return;
+      handle.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        drawer.classList.add('is-resizing');
+        document.body.classList.add('is-resizing-drawer');
+        const onMove = (ev) => {
+          const w = Math.max(320, Math.min(680, Math.round(window.innerWidth - ev.clientX)));
+          document.documentElement.style.setProperty('--drawer-w', `${w}px`);
+        };
+        const onUp = () => {
+          drawer.classList.remove('is-resizing');
+          document.body.classList.remove('is-resizing-drawer');
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          const finalW = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--drawer-w'), 10);
+          if (finalW >= 320 && finalW <= 680) {
+            try {
+              localStorage.setItem('nm-drawer-w', String(finalW));
+            } catch (err) {}
+          }
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      });
+    });
+  })();
+
+  function syncLyricsHeroCard() {
+    const t = cur();
+    if (!lyrHeroCard) return;
+    lyrHeroCard.hidden = !lyrHeroVisible || !t;
+    if (lyrCardToggle) {
+      lyrCardToggle.setAttribute('aria-pressed', String(!lyrHeroVisible));
+      lyrCardToggle.setAttribute('aria-label', lyrHeroVisible ? 'Lirik penuh' : 'Kecilkan lirik');
+      lyrCardToggle.title = lyrHeroVisible ? 'Lirik penuh' : 'Kecilkan lirik';
+      lyrCardToggle.innerHTML = lyrHeroVisible
+        ? I.expand
+        : '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M4 14h6v6M20 10h-6V4M10 14l-7 7M14 10l7-7"/></svg>';
+    }
+    if (!t) return;
+    lyrHeroTitle.textContent = t.t;
+    lyrHeroArtist.textContent = t.a || 'NeyhraMusic';
+    const hd = t.img && window.NM_API ? NM_API.hdThumb(t.img, 544) : t.img || '';
+    lyrHeroArt.innerHTML = hd ? `<img src="${esc(hd)}" alt="${esc(t.t)}" referrerpolicy="no-referrer">` : I.note;
+    lyrHeroLike.setAttribute('aria-pressed', String(Boolean(S.liked[t.t])));
+  }
+
+  lyrCardToggle?.addEventListener('click', () => {
+    lyrHeroVisible = !lyrHeroVisible;
+    syncLyricsHeroCard();
+  });
+
+  lyrHeroLike?.addEventListener('click', (e) => {
+    const t = cur();
+    if (t) {
+      NM.toggleLike(t.t, e.currentTarget, t);
+      syncLyricsHeroCard();
+    }
+  });
+
+  function openLyricsDrawer(trigger) {
+    closeQueueDrawer();
+    lyrDrawerReturnFocus = trigger || document.activeElement;
+    lyrDrawerOpen = true;
+    lyricsDrawer.classList.add('open');
+    lyricsDrawer.setAttribute('aria-hidden', 'false');
+    micBtn.setAttribute('aria-pressed', 'true');
+    micBtn.setAttribute('aria-expanded', 'true');
+    syncRightPanelLayout();
+    loadLyricsDrawer();
+  }
+
+  function closeLyricsDrawer() {
+    if (!lyrDrawerOpen) return;
+    lyrDrawerOpen = false;
+    lyricsDrawer.classList.remove('open');
+    lyricsDrawer.setAttribute('aria-hidden', 'true');
+    micBtn.setAttribute('aria-pressed', 'false');
+    micBtn.setAttribute('aria-expanded', 'false');
+    syncRightPanelLayout();
+    if (lyrDrawerReturnFocus && typeof lyrDrawerReturnFocus.focus === 'function') {
+      lyrDrawerReturnFocus.focus();
+    }
+    lyrDrawerReturnFocus = null;
+  }
+
+  async function loadLyricsDrawer() {
+    syncLyricsHeroCard();
+    const t = cur();
+    if (!t) {
+      lyrDrawerTitle.textContent = 'Lirik';
+      lyrDrawerBody.innerHTML = `<div class="state-box"><div class="state-title">Belum ada lagu diputar</div><p class="state-desc">Putar lagu terlebih dahulu untuk menampilkan lirik di panel kanan.</p></div>`;
+      return;
+    }
+    lyrDrawerTitle.textContent = t.t;
+    const key = trackIdentity(t);
+    if (F.trackKey !== key || !F.lyrics) {
+      lyrDrawerBody.innerHTML = `<div class="loading-banner visible"><span class="spinner"></span><span>Memuat lirik...</span></div>`;
+      F.trackKey = key;
+      try {
+        const res = await NM_API.lyrics({ id: t.id || '', title: t.t, artist: t.a, album: t.al || '', duration: t.d || 0 });
+        if (F.trackKey !== key) return;
+        F.lyrics = res.lyrics || { synced: false, provider: '', lines: [], upNext: [], related: [] };
+      } catch (err) {
+        if (F.trackKey !== key) return;
+        F.lyrics = { synced: false, provider: '', lines: [], error: err.message };
+      }
+    }
+    renderLyricsDrawer();
+  }
+
+  function renderLyricsDrawer() {
+    if (!lyrDrawerOpen) return;
+    const data = F.lyrics;
+    if (!data?.lines?.length) {
+      lyrDrawerBody.innerHTML = `<div class="state-box"><div class="state-title">Lirik belum tersedia</div><p class="state-desc">Lirik tidak ditemukan untuk lagu ini.</p></div>`;
+      return;
+    }
+    const lang = P.transLang || 'id';
+    const tKey = `${F.trackKey}|${lang}`;
+    const trans = lyrDrawerTransOn ? F.transCache[tKey]?.translations : null;
+    lyrDrawerBody.innerHTML = data.lines
+      .map((line, i) => {
+        const tr = trans?.[i] && trans[i].toLowerCase() !== line.text.toLowerCase()
+          ? `<span class="drawer-lyric-trans">${esc(trans[i])}</span>`
+          : '';
+        return `<button type="button" class="drawer-lyric-line" data-didx="${i}" data-ms="${line.timeMs}"><span>${esc(line.text)}</span>${tr}</button>`;
+      })
+      .join('');
+    lyrDrawerBody.querySelectorAll('.drawer-lyric-line').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!data.synced) return;
+        const sec = Number(btn.dataset.ms) / 1000;
+        S.pos = sec;
+        if (loadedTrackId && Number.isFinite(audio.duration)) audio.currentTime = Math.min(sec, audio.duration);
+        tick();
+        syncDrawerLyricLine(sec * 1000, true);
+      });
+    });
+    lyrDrawerActiveIdx = -1;
+    if (data.synced) syncDrawerLyricLine((S.pos || 0) * 1000, true);
+  }
+
+  function syncDrawerLyricLine(ms, forceScroll = false) {
+    if (!lyrDrawerOpen || !F.lyrics?.synced || !F.lyrics.lines.length) return;
+    const lines = F.lyrics.lines;
+    let idx = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].timeMs <= ms + 180) idx = i;
+      else break;
+    }
+    if (idx === lyrDrawerActiveIdx && !forceScroll) return;
+    lyrDrawerActiveIdx = idx;
+    const nodes = lyrDrawerBody.querySelectorAll('.drawer-lyric-line');
+    nodes.forEach((n, i) => n.classList.toggle('is-active', i === idx));
+    if (idx >= 0 && nodes[idx]) {
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      nodes[idx].scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
+    }
+  }
+
+  micBtn?.addEventListener('click', (e) => {
+    if (lyrDrawerOpen) closeLyricsDrawer();
+    else openLyricsDrawer(e.currentTarget);
+  });
+  $('#nmLyrDrawerClose')?.addEventListener('click', closeLyricsDrawer);
+  lyrDrawerTrans?.addEventListener('click', async () => {
+    lyrDrawerTransOn = !lyrDrawerTransOn;
+    lyrDrawerTrans.setAttribute('aria-pressed', String(lyrDrawerTransOn));
+    const lang = P.transLang || 'id';
+    const tKey = `${F.trackKey}|${lang}`;
+    if (lyrDrawerTransOn && !F.transCache[tKey] && F.lyrics?.lines?.length) {
+      try {
+        const res = await NM_API.translate(F.lyrics.lines.map((l) => l.text), lang);
+        F.transCache[tKey] = { provider: res.provider, translations: res.translations || [] };
+      } catch (e) {
+        lyrDrawerTransOn = false;
+        lyrDrawerTrans.setAttribute('aria-pressed', 'false');
+      }
+    }
+    renderLyricsDrawer();
+  });
+
+  function openQueueDrawer(trigger) {
+    closeLyricsDrawer();
+    queueReturnFocus = trigger || document.activeElement;
+    queueDrawer.classList.add('open');
+    queueDrawer.setAttribute('aria-hidden', 'false');
+    queueBtn.setAttribute('aria-pressed', 'true');
+    queueBtn.setAttribute('aria-expanded', 'true');
+    syncRightPanelLayout();
+    renderQueueDrawer();
+  }
+
+  function closeQueueDrawer() {
+    if (!queueDrawer.classList.contains('open')) return;
+    queueDrawer.classList.remove('open');
+    queueDrawer.setAttribute('aria-hidden', 'true');
+    queueBtn.setAttribute('aria-pressed', 'false');
+    queueBtn.setAttribute('aria-expanded', 'false');
+    syncRightPanelLayout();
+    if (queueReturnFocus && typeof queueReturnFocus.focus === 'function') {
+      queueReturnFocus.focus();
+    }
+    queueReturnFocus = null;
+  }
+
+  function removeUpcomingAt(queueIndex, fgEl) {
+    if (queueIndex <= S.i || queueIndex >= S.queue.length) return;
+    const finish = () => {
+      S.queue.splice(queueIndex, 1);
+      save();
+      renderQueueDrawer();
+      announce('Lagu dihapus dari antrean.');
+    };
+    if (fgEl && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      fgEl.classList.add('is-removing');
+      setTimeout(finish, 190);
+    } else {
+      finish();
+    }
+  }
+
+  function bindSwipeToRemove(fgEl, queueIndex) {
+    let startX = 0;
+    let startY = 0;
+    let dx = 0;
+    let dragging = false;
+    let moved = false;
+
+    fgEl.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button.queue-remove-btn')) return;
+      startX = e.clientX;
+      startY = e.clientY;
+      dx = 0;
+      dragging = true;
+      moved = false;
+      fgEl.setPointerCapture?.(e.pointerId);
+    });
+
+    fgEl.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const diffX = e.clientX - startX;
+      const diffY = e.clientY - startY;
+      if (!moved && Math.abs(diffY) > Math.abs(diffX) && Math.abs(diffY) > 10) {
+        dragging = false;
+        return;
+      }
+      if (diffX < -6) {
+        moved = true;
+        dx = Math.max(-180, diffX);
+        fgEl.classList.add('is-dragging');
+        fgEl.style.transform = `translateX(${dx}px)`;
+      }
+    });
+
+    const endDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      fgEl.classList.remove('is-dragging');
+      if (dx <= -84) {
+        removeUpcomingAt(queueIndex, fgEl);
+      } else {
+        fgEl.style.transform = '';
+      }
+      if (moved) {
+        fgEl.dataset.justSwiped = '1';
+        setTimeout(() => delete fgEl.dataset.justSwiped, 60);
+      }
+    };
+
+    fgEl.addEventListener('pointerup', endDrag);
+    fgEl.addEventListener('pointercancel', endDrag);
+  }
+
+  function renderQueueDrawer() {
+    if (!queueBody) return;
+    const t = cur();
+    const src = S.sourceName || 'NeyhraMusic';
+    queueSourceEl.textContent = `Memutar dari ${src}`;
+    const upcoming = S.i >= 0 ? S.queue.slice(S.i + 1) : [];
+    queueClearBtn.disabled = upcoming.length === 0;
+
+    if (!t) {
+      queueBody.innerHTML = `
+        <div class="state-box">
+          <div class="state-title">Antrean masih kosong</div>
+          <p class="state-desc">Putar lagu dari Beranda, Artis, atau pencarian untuk melihat antrean di sini.</p>
+        </div>`;
+      return;
+    }
+
+    const isLiked = Boolean(S.liked[t.t]);
+    const nowHtml = `
+      <div>
+        <div class="queue-section-label">Sedang diputar</div>
+        <div class="queue-now-card">
+          ${mediaSlot({ src: t.img, alt: t.t, label: '', cls: 'queue-thumb media-slot--sm', width: 46, height: 46, icon: 'note' })}
+          <div class="queue-info">
+            <div class="queue-title">${esc(t.t)}</div>
+            <div class="queue-artist">${esc(t.a)}</div>
+          </div>
+          <button type="button" class="p-btn" id="nmQueueNowMore" aria-expanded="false" aria-label="Opsi lagu diputar">${I.more}</button>
+          <div class="queue-more-menu" id="nmQueueNowMenu" hidden>
+            <button type="button" class="queue-menu-item" data-qact="lyrics">Buka Lirik</button>
+            <button type="button" class="queue-menu-item" data-qact="like">${isLiked ? 'Hapus dari Disukai' : 'Tambah ke Disukai'}</button>
+            <a class="queue-menu-item" href="${artistHref(t.artistId)}">Lihat Profil Artis</a>
+          </div>
+        </div>
+      </div>`;
+
+    const nextHtml = `
+      <div>
+        <div class="queue-section-label">Selanjutnya dari ${esc(src)}</div>
+        ${
+          upcoming.length
+            ? `<div class="queue-list">
+                ${upcoming
+                  .map((item, offset) => {
+                    const qIdx = S.i + 1 + offset;
+                    return `
+                      <div class="queue-swipe-wrap">
+                        <div class="queue-swipe-bg" aria-hidden="true">${I.trash}<span>Hapus</span></div>
+                        <div class="queue-item-fg" data-qidx="${qIdx}">
+                          <button type="button" class="queue-item-play" data-qplay="${qIdx}">
+                            ${mediaSlot({ src: item.img, alt: item.t, label: '', cls: 'queue-thumb media-slot--sm', width: 46, height: 46, icon: 'note' })}
+                            <span class="queue-info">
+                              <span class="queue-title" style="display:block">${esc(item.t)}</span>
+                              <span class="queue-artist" style="display:block">${esc(item.a)}</span>
+                            </span>
+                          </button>
+                          <button type="button" class="queue-remove-btn" data-qrm="${qIdx}" aria-label="Hapus ${esc(item.t)} dari antrean">${I.close}</button>
+                        </div>
+                      </div>`;
+                  })
+                  .join('')}
+              </div>`
+            : `<div class="state-box">
+                <div class="state-title">Tidak ada lagu berikutnya</div>
+                <p class="state-desc">Antrean selanjutnya kosong. Putar playlist atau album lain untuk mengisi ulang.</p>
+              </div>`
+        }
+      </div>`;
+
+    queueBody.innerHTML = nowHtml + nextHtml;
+    hydrateMediaSlots(queueBody);
+
+    const moreBtn = $('#nmQueueNowMore');
+    const moreMenu = $('#nmQueueNowMenu');
+    moreBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = moreMenu.hidden;
+      moreMenu.hidden = !willOpen;
+      moreBtn.setAttribute('aria-expanded', String(willOpen));
+    });
+    moreMenu?.querySelectorAll('[data-qact]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const act = btn.dataset.qact;
+        moreMenu.hidden = true;
+        if (act === 'lyrics') {
+          closeQueueDrawer();
+          openFullPlayer('lyrics', queueBtn);
+        } else if (act === 'like') {
+          NM.toggleLike(t.t);
+        }
+      });
+    });
+
+    queueBody.querySelectorAll('.queue-item-fg').forEach((fg) => {
+      const qIdx = Number(fg.dataset.qidx);
+      bindSwipeToRemove(fg, qIdx);
+      fg.querySelector('[data-qplay]')?.addEventListener('click', () => {
+        if (fg.dataset.justSwiped) return;
+        NM.play(S.queue, qIdx, S.sourceName);
+      });
+      fg.querySelector('[data-qrm]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        removeUpcomingAt(qIdx, fg);
+      });
+    });
+  }
+
+  queueBtn?.addEventListener('click', (e) => {
+    if (queueDrawer.classList.contains('open')) closeQueueDrawer();
+    else openQueueDrawer(e.currentTarget);
+  });
+  $('#nmQueueClose')?.addEventListener('click', closeQueueDrawer);
+  queueClearBtn?.addEventListener('click', () => {
+    if (S.i < 0) return;
+    S.queue = S.queue.slice(0, S.i + 1);
+    save();
+    renderQueueDrawer();
+    announce('Antrean selanjutnya dibersihkan.');
+  });
+
+  $('#nmFullCloseBtn')?.addEventListener('click', closeFullPlayer);
+
+  fullLyricsBtn?.addEventListener('click', () => {
+    F.panel = F.panel === 'lyrics' ? 'none' : 'lyrics';
+    updateFullControls();
+    if (F.panel === 'lyrics') ensureFullDataLoaded();
+  });
+
+  fullUpNextBtn?.addEventListener('click', () => {
+    F.panel = F.panel === 'upnext' ? 'none' : 'upnext';
+    updateFullControls();
+    if (F.panel === 'upnext') ensureFullDataLoaded();
+  });
+
+  fullTransBtn?.addEventListener('click', () => {
+    F.transOn = !F.transOn;
+    updateFullControls();
+    if (F.transOn) ensureTranslationLoaded();
+    else renderFullPanel();
+  });
+
+  $('#nmFullScreenBtn')?.addEventListener('click', () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  });
+
+  /* 3D tilt + specular lighting on fullscreen album cover */
+  const fullCoverTilt = $('#nmFullCoverWrap');
+  if (fullCoverTilt) {
+    fullCoverTilt.addEventListener('pointermove', (e) => {
+      if (!P.tilt3d || !P.animations || e.pointerType !== 'mouse' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const rect = fullCoverTilt.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const px = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      const py = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+      const ry = (px - 0.5) * 18;
+      const rx = (0.5 - py) * 18;
+      fullCoverTilt.classList.add('is-tilting');
+      fullCoverTilt.style.setProperty('--rx', `${rx.toFixed(2)}deg`);
+      fullCoverTilt.style.setProperty('--ry', `${ry.toFixed(2)}deg`);
+      fullCoverTilt.style.setProperty('--sc', '1.03');
+      fullCoverTilt.style.setProperty('--gx', `${(px * 100).toFixed(1)}%`);
+      fullCoverTilt.style.setProperty('--gy', `${(py * 100).toFixed(1)}%`);
+      fullCoverTilt.style.setProperty('--glare', '0.95');
+    });
+
+    fullCoverTilt.addEventListener('pointerleave', () => {
+      fullCoverTilt.classList.remove('is-tilting');
+      fullCoverTilt.style.setProperty('--rx', '0deg');
+      fullCoverTilt.style.setProperty('--ry', '0deg');
+      fullCoverTilt.style.setProperty('--sc', '1');
+      fullCoverTilt.style.setProperty('--gx', '28%');
+      fullCoverTilt.style.setProperty('--gy', '20%');
+      fullCoverTilt.style.setProperty('--glare', '0.45');
+    });
+  }
+
+  $('#nmCreatePlBtn')?.addEventListener('click', (e) => {
+    closeDrawer();
+    if (!requireLogin('membuat playlist baru', e.currentTarget)) return;
+    $('#nmPlError').textContent = '';
+    plForm.reset();
+    openDialog(plDialog, e.currentTarget);
+  });
+
+  plForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = $('#nmPlName').value.trim();
+    if (name.length < 2) {
+      $('#nmPlError').textContent = 'Nama playlist minimal 2 karakter.';
+      $('#nmPlName').focus();
+      return;
+    }
+    const id = 'pl-' + Date.now();
+    S.playlists.unshift({ id, name, desc: 'Playlist buatan kamu', tracks: [] });
+    saveStoredPlaylists(S.playlists);
+    save();
+    renderPlaylists();
+    plDialog.close();
+    softNavigate(`playlist.html?id=${encodeURIComponent(id)}`);
+  });
+
+  /* ---------- Import Playlist Dialog (Spotify / YouTube Music / Text) ---------- */
+  const importDialog = $('#nmImportDialog');
+  const importForm = $('#nmImportForm');
+  const importUrl = $('#nmImportUrl');
+  const importText = $('#nmImportText');
+  const importError = $('#nmImportError');
+  const importLoading = $('#nmImportLoading');
+  const importPreview = $('#nmImportPreview');
+  const importCover = $('#nmImportCover');
+  const importPlName = $('#nmImportPlName');
+  const importMeta = $('#nmImportMeta');
+  const importList = $('#nmImportList');
+  const importFetchBtn = $('#nmImportFetchBtn');
+  const importSaveBtn = $('#nmImportSaveBtn');
+  let pendingImport = null;
+
+  function resetImportDialog() {
+    pendingImport = null;
+    importForm?.reset();
+    if (importError) importError.textContent = '';
+    importLoading?.classList.remove('visible');
+    if (importPreview) importPreview.hidden = true;
+    if (importSaveBtn) importSaveBtn.hidden = true;
+    if (importFetchBtn) importFetchBtn.disabled = false;
+  }
+
+  function openImportDialog(trigger) {
+    closeDrawer();
+    if (!requireLogin('mengimpor playlist', trigger)) return;
+    resetImportDialog();
+    openDialog(importDialog, trigger || document.activeElement);
+  }
+
+  importForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const url = (importUrl?.value || '').trim();
+    const text = (importText?.value || '').trim();
+    importError.textContent = '';
+    if (!url && !text) {
+      importError.textContent = 'Tempel link playlist Spotify / YouTube Music atau daftar lagu terlebih dahulu.';
+      importUrl?.focus();
+      return;
+    }
+    importFetchBtn.disabled = true;
+    importSaveBtn.hidden = true;
+    importPreview.hidden = true;
+    importLoading.classList.add('visible');
+
+    try {
+      const res = await NM_API.importPlaylist({ url, text });
+      const mappedTracks = (res.tracks || []).map((t) => NM_API.mapTrack(t)).filter(Boolean);
+      if (!mappedTracks.length) {
+        throw new Error('Tidak ada lagu yang berhasil dicocokkan.');
+      }
+      pendingImport = {
+        source: res.source || 'Impor',
+        title: res.title || 'Playlist Impor',
+        cover: res.cover || mappedTracks[0]?.img || '',
+        tracks: mappedTracks
+      };
+      importPlName.value = pendingImport.title;
+      importCover.src = pendingImport.cover || '';
+      importCover.style.display = pendingImport.cover ? 'block' : 'none';
+      importMeta.textContent = `${pendingImport.source} · ${res.matchedCount}/${res.totalSource} lagu berhasil dicocokkan`;
+      importList.innerHTML = mappedTracks
+        .map(
+          (tr, idx) => `
+          <div class="import-preview-item">
+            <div style="min-width:0">
+              <div class="import-preview-item-title">${idx + 1}. ${esc(tr.t)}</div>
+              <div class="import-preview-item-artist">${esc(tr.a)}</div>
+            </div>
+            <span class="setting-desc">${tr.d ? fmt(tr.d) : '--:--'}</span>
+          </div>`
+        )
+        .join('');
+      importPreview.hidden = false;
+      importSaveBtn.hidden = false;
+      announce(`${mappedTracks.length} lagu siap diimpor dari ${pendingImport.source}.`);
+    } catch (err) {
+      importError.textContent = err.message || 'Gagal mengimpor playlist.';
+    } finally {
+      importLoading.classList.remove('visible');
+      importFetchBtn.disabled = false;
+    }
+  });
+
+  importSaveBtn?.addEventListener('click', () => {
+    if (!pendingImport || !pendingImport.tracks.length) return;
+    const name = (importPlName.value || '').trim() || pendingImport.title;
+    const id = 'pl-' + Date.now();
+    S.playlists.unshift({
+      id,
+      name,
+      desc: `Diimpor dari ${pendingImport.source} (${pendingImport.tracks.length} lagu)`,
+      tracks: pendingImport.tracks
+    });
+    saveStoredPlaylists(S.playlists);
+    if (pendingImport.cover) {
+      const map = loadPlaylistMedia();
+      map[id] = { ...(map[id] || {}), cover: pendingImport.cover };
+      savePlaylistMedia(map);
+    }
+    save();
+    renderPlaylists();
+    importDialog.close();
+    toast(`Playlist "${name}" (${pendingImport.tracks.length} lagu) berhasil diimpor.`);
+    softNavigate(`playlist.html?id=${encodeURIComponent(id)}`);
+  });
+
+  renderPlaylists();
+
+  /* ---------- Player Engine (Real HTML5 Audio + Offline Fallback) ---------- */
+  const seekEl = $('#nmSeek');
+  const volEl = $('#nmVol');
+  let simTimer = null;
+
+  function syncSliderVisual(input, pct) {
+    if (!input) return;
+    input.style.setProperty('--val', `${Math.max(0, Math.min(100, pct))}%`);
+  }
+
+  function applyAudioVolume() {
+    audio.muted = Boolean(S.muted);
+    audio.volume = Math.max(0, Math.min(1, S.vol / 100));
+  }
+
+  function tick() {
+    const t = cur();
+    if (!t) {
+      $('#nmCur').textContent = '0:00';
+      if (seekEl) {
+        seekEl.value = 0;
+        syncSliderVisual(seekEl, 0);
+      }
+      return;
+    }
+    const dur = t.d || (Number.isFinite(audio.duration) ? Math.floor(audio.duration) : 0);
+    S.pos = dur ? Math.min(S.pos, dur) : S.pos;
+    const pct = dur > 0 ? (S.pos / dur) * 100 : 0;
+    $('#nmCur').textContent = fmt(S.pos);
+    $('#nmTot').textContent = fmt(dur);
+    if (seekEl) {
+      seekEl.max = dur || 100;
+      seekEl.value = Math.floor(S.pos);
+      seekEl.setAttribute('aria-valuetext', `${fmt(S.pos)} dari ${fmt(dur)}`);
+      syncSliderVisual(seekEl, pct);
+    }
+    syncActiveLyricLine((S.pos || 0) * 1000);
+    syncDrawerLyricLine((S.pos || 0) * 1000);
+  }
+
+  function paint() {
+    const t = cur();
+    $('#nmTitle').textContent = t ? t.t : 'Pilih lagu untuk diputar';
+    const artistEl = $('#nmArtist');
+    artistEl.textContent = t ? t.a : 'NeyhraMusic';
+    artistEl.setAttribute('href', artistHref(t?.artistId));
+    $('#nmTot').textContent = fmt(t ? t.d : 0);
+
+    const coverWrap = $('#nmPlayerCoverWrap');
+    if (coverWrap) {
+      const img = coverWrap.querySelector('img');
+      const slot = coverWrap.querySelector('.media-slot');
+      if (t && t.img) {
+        if (img.getAttribute('src') !== t.img) {
+          img.setAttribute('src', t.img);
+          hydrateMediaSlots(coverWrap);
+        }
+      } else {
+        img.removeAttribute('src');
+        slot?.classList.remove('has-img');
+      }
+    }
+
+    document.body.classList.toggle('is-playing', Boolean(t && S.playing));
+
+    const pp = $('#nmPP');
+    pp.innerHTML = S.playing ? I.pause : I.play;
+    pp.setAttribute('aria-label', S.playing ? 'Jeda' : 'Putar');
+
+    const isLiked = Boolean(t && S.liked[t.t]);
+    const heart = $('#nmHeart');
+    heart.setAttribute('aria-pressed', String(isLiked));
+    heart.setAttribute('aria-label', isLiked ? 'Hapus suka lagu ini' : 'Sukai lagu ini');
+
+    $('#nmShuf').setAttribute('aria-pressed', String(S.shuffle));
+    $('#nmRep').setAttribute('aria-pressed', String(S.repeat));
+
+    const effectiveVol = S.muted ? 0 : S.vol;
+    if (volEl) {
+      volEl.value = effectiveVol;
+      syncSliderVisual(volEl, effectiveVol);
+    }
+    const muteBtn = $('#nmMute');
+    if (muteBtn) {
+      muteBtn.innerHTML = effectiveVol === 0 ? I.volMute : I.vol;
+      muteBtn.setAttribute('aria-pressed', String(effectiveVol === 0));
+      muteBtn.setAttribute('aria-label', effectiveVol === 0 ? 'Aktifkan suara' : 'Bisukan suara');
+    }
+
+    const likedTracksCount = Object.keys(S.liked).filter((k) => !k.startsWith('card:') && S.liked[k]).length;
+    const badge = $('#nmLikedBadge');
+    if (badge) badge.textContent = String(likedTracksCount);
+
+    document.querySelectorAll('.track-row[data-title]').forEach((row) => {
+      const active = Boolean(t && (t.id && row.dataset.id ? row.dataset.id === t.id : row.dataset.title === t.t));
+      row.classList.toggle('is-current', active);
+      const badgeEl = row.querySelector('.track-play-badge');
+      if (badgeEl) badgeEl.innerHTML = active && S.playing ? I.pause : I.play;
+      const playBtn = row.querySelector('.track-cover-btn');
+      if (playBtn) {
+        playBtn.setAttribute('aria-label', `${active && S.playing ? 'Jeda' : 'Putar'} ${row.dataset.title}`);
+      }
+      const titleBtn = row.querySelector('.track-title-btn');
+      if (titleBtn) {
+        const existingEq = titleBtn.querySelector('.eq-bars');
+        if (active && !existingEq) {
+          titleBtn.insertAdjacentHTML('beforeend', '<span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>');
+        } else if (!active && existingEq) {
+          existingEq.remove();
+        }
+      }
+    });
+
+    document.querySelectorAll('[data-like]').forEach((btn) => {
+      const k = btn.dataset.like;
+      btn.setAttribute('aria-pressed', String(Boolean(S.liked[k])));
+    });
+
+    applyAudioVolume();
+    syncFullCoverAndMeta();
+    if ('mediaSession' in navigator && t) {
+      try {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: t.t,
+          artist: t.a,
+          album: t.al || 'NeyhraMusic',
+          artwork: t.img ? [{ src: t.img, sizes: '512x512', type: 'image/jpeg' }] : []
+        });
+        navigator.mediaSession.playbackState = S.playing ? 'playing' : 'paused';
+      } catch (e) {}
+    }
+    if (queueDrawer?.classList.contains('open')) {
+      renderQueueDrawer();
+    }
+    if (lyrDrawerOpen) {
+      loadLyricsDrawer();
+    }
+    if (F.open && F.panel !== 'none' && F.trackKey !== trackIdentity(t)) {
+      ensureFullDataLoaded();
+    }
+    tick();
+    document.dispatchEvent(new CustomEvent('nm:change'));
+  }
+
+  function stopSimTimer() {
+    clearInterval(simTimer);
+    simTimer = null;
+  }
+
+  function startSimTimer() {
+    stopSimTimer();
+    if (!S.playing || !cur()) return;
+    simTimer = setInterval(() => {
+      const t = cur();
+      if (!t) return;
+      S.pos += 1;
+      if (t.d && S.pos >= t.d) {
+        if (S.repeat) S.pos = 0;
+        else go(1);
+      }
+      tick();
+      save();
+    }, 1000);
+  }
+
+  function isPlayInterruptError(err) {
+    const name = String(err?.name || '');
+    const msg = String(err?.message || '').toLowerCase();
+    return (
+      name === 'AbortError' ||
+      msg.includes('interrupted by a call to pause') ||
+      msg.includes('interrupted by a new load')
+    );
+  }
+
+  async function safeAudioPlay(seq) {
+    try {
+      await audio.play();
+      if (seq === loadSeq) setPlayerStatus('');
+      return true;
+    } catch (err) {
+      if (seq !== loadSeq || isPlayInterruptError(err)) {
+        return false;
+      }
+      if (err?.name === 'NotAllowedError') {
+        setPlayerStatus('Klik tombol Putar untuk memulai audio.');
+        S.playing = false;
+        paint();
+        return false;
+      }
+      throw err;
+    }
+  }
+
+  async function startPlayback(seekStart = false) {
+    const t = cur();
+    if (!t) return;
+    stopSimTimer();
+
+    if (t.id && window.NM_API) {
+      if (loadedTrackId === t.id && audio.src) {
+        if (seekStart) audio.currentTime = S.pos || 0;
+        if (S.playing) {
+          safeAudioPlay(loadSeq).catch(() => {
+            setPlayerStatus('');
+          });
+        } else {
+          audio.pause();
+        }
+        return;
+      }
+
+      const seq = ++loadSeq;
+      try {
+        audio.pause();
+      } catch (e) {}
+      setPlayerStatus('Memuat audio...');
+      try {
+        const stream = await NM_API.getAudioUrl(t.id);
+        if (seq !== loadSeq) return;
+        if (stream.durationSeconds && !t.d) t.d = stream.durationSeconds;
+        loadedTrackId = t.id;
+        audio.src = stream.url;
+        applyAudioVolume();
+        if (S.pos > 0) audio.currentTime = S.pos;
+        setPlayerStatus('');
+        if (S.playing) {
+          await safeAudioPlay(seq);
+        }
+        if (seq === loadSeq) paint();
+      } catch (err) {
+        if (seq !== loadSeq || isPlayInterruptError(err)) return;
+        // Automatic fallback: retry fresh proxy stream once before pausing
+        try {
+          loadedTrackId = t.id;
+          audio.src = `/api/music/play?id=${encodeURIComponent(t.id)}&refresh=1&t=${Date.now()}`;
+          applyAudioVolume();
+          if (S.playing) await safeAudioPlay(seq);
+          if (seq === loadSeq) {
+            setPlayerStatus('');
+            paint();
+          }
+          return;
+        } catch (retryErr) {
+          if (seq !== loadSeq || isPlayInterruptError(retryErr)) return;
+        }
+        loadedTrackId = null;
+        audio.removeAttribute('src');
+        setPlayerStatus('Audio sedang tidak tersedia. Coba lagu lain.');
+        S.playing = false;
+        paint();
+      }
+    } else {
+      audio.pause();
+      audio.removeAttribute('src');
+      loadedTrackId = null;
+      setPlayerStatus('');
+      if (S.playing) startSimTimer();
+    }
+  }
+
+  audio.addEventListener('loadedmetadata', () => {
+    const t = cur();
+    if (t && Number.isFinite(audio.duration) && audio.duration > 0) {
+      t.d = Math.floor(audio.duration);
+      document.querySelectorAll('.track-row[data-id]').forEach((row) => {
+        if (t.id && row.dataset.id === t.id) {
+          const durEl = row.querySelector('.track-duration');
+          if (durEl) durEl.textContent = fmt(t.d);
+        }
+      });
+      tick();
+    }
+  });
+
+  audio.addEventListener('timeupdate', () => {
+    if (!loadedTrackId) return;
+    S.pos = audio.currentTime;
+    tick();
+  });
+
+  audio.addEventListener('ended', () => {
+    if (S.repeat) {
+      audio.currentTime = 0;
+      S.pos = 0;
+      audio.play().catch(() => {});
+    } else if (P.autoplayNext) {
+      go(1);
+    } else {
+      S.playing = false;
+      paint();
+    }
+  });
+
+  let retriedTrackId = null;
+  audio.addEventListener('error', () => {
+    if (!loadedTrackId) return;
+    if (retriedTrackId !== loadedTrackId) {
+      retriedTrackId = loadedTrackId;
+      setPlayerStatus('Mencoba sumber audio cadangan...');
+      audio.src = `/api/music/play?id=${encodeURIComponent(loadedTrackId)}&refresh=1&t=${Date.now()}`;
+      if (S.playing) audio.play().catch(() => {});
+      return;
+    }
+    setPlayerStatus('Audio tidak dapat diputar oleh browser.');
+    S.playing = false;
+    paint();
+  });
+
+  function go(dir) {
+    if (!S.queue.length) return;
+    S.i = S.shuffle
+      ? Math.floor(Math.random() * S.queue.length)
+      : (S.i + dir + S.queue.length) % S.queue.length;
+    S.pos = 0;
+    loadedTrackId = null;
+    paint();
+    save();
+    startPlayback(true);
+  }
+
+  const NM = (window.NM = {
+    THEMES,
+    icons: I,
+    fmt,
+    esc,
+    toast,
+    artistHref,
+    mediaSlot,
+    hydrateMediaSlots,
+    trackRow,
+    mediaCard,
+    announce,
+    openRemoteCollection,
+    openImportDialog,
+    skeletonTracks,
+    skeletonCards,
+    getProfile() {
+      const p = loadProfile();
+      return {
+        name: p.name || S.user || 'Pengguna Neyhra',
+        handle: p.handle || String(S.user || '').trim().toLowerCase(),
+        accountId: p.accountId || '',
+        avatar: p.avatar || '',
+        verified: Boolean(p.verified)
+      };
+    },
+    setProfile(patch) {
+      const next = saveProfile(patch);
+      if (patch.name && S.user) {
+        S.user = patch.name;
+        save();
+      }
+      renderAuthArea();
+      document.dispatchEvent(new CustomEvent('nm:profile', { detail: next }));
+      return next;
+    },
+    getHistory: loadHistory,
+    clearHistory() {
+      try {
+        localStorage.removeItem(HISTORY_KEY);
+      } catch (e) {}
+    },
+    get: () => S,
+    getPrefs: () => ({ ...P }),
+    setPref(key, val) {
+      P[key] = val;
+      savePrefs();
+      if (key === 'transLang') {
+        F.transLang = val;
+      }
+      if (key === 'defaultVol') {
+        S.vol = Number(val);
+        S.muted = S.vol === 0;
+        paint();
+        save();
+      }
+    },
+    getPlaylists: () => S.playlists,
+    savePlaylists(next) {
+      S.playlists = next;
+      saveStoredPlaylists(next);
+      save();
+      renderPlaylists();
+    },
+    getPlaylistMedia: loadPlaylistMedia,
+    setPlaylistMedia(plId, patch) {
+      const map = loadPlaylistMedia();
+      map[plId] = { ...(map[plId] || {}), ...patch };
+      savePlaylistMedia(map);
+      renderPlaylists();
+      syncPublicPlaylistsToServer(S.playlists);
+      return map[plId];
+    },
+    clearPlaylistMedia(plId) {
+      const map = loadPlaylistMedia();
+      if (plId) delete map[plId];
+      else Object.keys(map).forEach((k) => delete map[k]);
+      savePlaylistMedia(map);
+      renderPlaylists();
+    },
+    getTasteProfile,
+    resetSession() {
+      try {
+        sessionStorage.removeItem(KEY);
+        localStorage.removeItem(TASTE_KEY);
+      } catch (e) {}
+      S.liked = {};
+      S.likedItems = {};
+      S.queue = [];
+      S.i = -1;
+      S.playing = false;
+      audio.pause();
+      paint();
+      renderQueueDrawer();
+    },
+    resizeImageFile(file, maxW = 900, maxH = 900, quality = 0.82) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('Format gambar tidak didukung.'));
+          img.onload = () => {
+            const scale = Math.min(1, maxW / img.width, maxH / img.height);
+            const w = Math.max(1, Math.round(img.width * scale));
+            const h = Math.max(1, Math.round(img.height * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    },
+    getCatalog: () => catalog,
+    registerCatalog(list) {
+      list.forEach((item) => {
+        if (!item) return;
+        const exists = catalog.some((c) => (c.id && item.id ? c.id === item.id : c.t === item.t));
+        if (!exists) catalog.push(item);
+      });
+    },
+    play(q, idx, sourceName) {
+      if (q && q.length) {
+        S.queue = [...q];
+        S.i = idx || 0;
+        S.pos = 0;
+        if (sourceName) S.sourceName = sourceName;
+        loadedTrackId = null;
+      }
+      if (!cur()) return;
+      S.playing = true;
+      recordTasteEvent(cur(), 2);
+      recordPlayHistory(cur(), S.sourceName);
+      paint();
+      save();
+      startPlayback(true);
+      announce(`Memutar ${cur().t} oleh ${cur().a}.`);
+    },
+    toggle() {
+      if (!cur()) {
+        if (catalog.length) {
+          NM.play(catalog, 0);
+          return true;
+        }
+        return false;
+      }
+      S.playing = !S.playing;
+      paint();
+      save();
+      if (cur().id && window.NM_API) {
+        if (S.playing) startPlayback(false);
+        else audio.pause();
+      } else {
+        if (S.playing) startSimTimer();
+        else stopSimTimer();
+      }
+      announce(S.playing ? `Melanjutkan ${cur().t}.` : `Dijeda: ${cur().t}.`);
+      return true;
+    },
+    toggleLike(key, triggerBtn, trackObj) {
+      if (!requireLogin('menyukai lagu atau koleksi', triggerBtn)) return false;
+      S.liked[key] = !S.liked[key];
+      if (!key.startsWith('card:')) {
+        if (S.liked[key]) {
+          const found = trackObj || catalog.find((c) => c.t === key) || (cur()?.t === key ? cur() : null);
+          if (found) {
+            S.likedItems[key] = { id: found.id || '', t: found.t, a: found.a, artistId: found.artistId || '', al: found.al || '', d: found.d || 0, img: found.img || '' };
+            recordTasteEvent(found, 5);
+          }
+        } else {
+          delete S.likedItems[key];
+        }
+      }
+      paint();
+      save();
+      if (S.liked[key] && triggerBtn) {
+        triggerBtn.classList.remove('is-popping');
+        void triggerBtn.offsetWidth;
+        triggerBtn.classList.add('is-popping');
+      }
+    },
+    isFollowing(artistKey) {
+      const k = artistKey || 'default';
+      const map = loadFollowedMap();
+      return Boolean(map[k] || S.following[k]);
+    },
+    setFollowing(artistKey, val, meta = {}) {
+      if (!requireLogin('mengikuti artis')) return false;
+      const k = artistKey || 'default';
+      S.following[k] = Boolean(val);
+      const map = loadFollowedMap();
+      if (val) {
+        map[k] = {
+          key: k,
+          id: meta.id || k,
+          name: meta.name || k,
+          img: meta.img || '',
+          followedAt: Date.now()
+        };
+      } else {
+        delete map[k];
+      }
+      saveFollowedMap(map);
+      save();
+    },
+    getFollowedArtists() {
+      const map = loadFollowedMap();
+      return Object.values(map).sort((a, b) => (b.followedAt || 0) - (a.followedAt || 0));
+    },
+    bindTrackContainer(container, getQueue, getSourceName) {
+      container.addEventListener('contextmenu', (e) => {
+        const row = e.target.closest('.track-row');
+        if (!row) return;
+        const q = getQueue();
+        const item = q[Number(row.dataset.index)];
+        if (item) openTrackContextMenu(e, item);
+      });
+      container.addEventListener('click', (e) => {
+        const likeBtn = e.target.closest('[data-action="like-track"]');
+        if (likeBtn) {
+          const row = likeBtn.closest('.track-row');
+          const item = row ? getQueue()[Number(row.dataset.index)] : null;
+          NM.toggleLike(likeBtn.dataset.like, likeBtn, item);
+          announce(S.liked[likeBtn.dataset.like] ? 'Ditambahkan ke Lagu Disukai.' : 'Dihapus dari Lagu Disukai.');
+          return;
+        }
+        const playTrigger = e.target.closest('[data-action="play-track"]');
+        if (playTrigger) {
+          const row = playTrigger.closest('.track-row');
+          if (!row) return;
+          const q = getQueue();
+          const idx = Number(row.dataset.index);
+          const item = q[idx];
+          if (!item) return;
+          const same = cur() && (cur().id && item.id ? cur().id === item.id : cur().t === item.t);
+          if (same) NM.toggle();
+          else NM.play(q, idx, typeof getSourceName === 'function' ? getSourceName() : S.sourceName);
+        }
+      });
+    },
+    bindCardContainer(container, onPlayCard, getCardItem) {
+      container.addEventListener('contextmenu', (e) => {
+        if (typeof getCardItem !== 'function') return;
+        const card = e.target.closest('.media-card');
+        if (!card) return;
+        const item = getCardItem(Number(card.dataset.cardIndex));
+        if (!item) return;
+        if (item.kind === 'track' && item.track) {
+          openTrackContextMenu(e, item.track);
+        } else if (item.kind === 'track' && item.id) {
+          openTrackContextMenu(e, { id: item.id, t: item.t, a: item.d || 'NeyhraMusic', img: item.img || '', d: 0 });
+        }
+      });
+      container.addEventListener('click', (e) => {
+        const likeBtn = e.target.closest('[data-action="like-card"]');
+        if (likeBtn) {
+          NM.toggleLike(likeBtn.dataset.like, likeBtn);
+          return;
+        }
+        const playBtn = e.target.closest('[data-action="play-card"]');
+        if (playBtn) {
+          onPlayCard(Number(playBtn.dataset.cardIndex), playBtn);
+        }
+      });
+    },
+    enhanceSelects,
+    syncCustomSelects,
+    requireLogin,
+    startTour: () => startOnboardingTour(true),
+    navigate: (url) => softNavigate(url)
+  });
+
+  /* ---------- First-Visit Interactive Onboarding Spotlight Tour ---------- */
+  function startOnboardingTour(force = false) {
+    try {
+      if (!force && localStorage.getItem(TOUR_KEY)) return;
+    } catch (e) {}
+    if ($('#nmTourRoot')) return;
+
+    const steps = [
+      {
+        sel: '#nmAuthArea',
+        title: 'Masuk & Dapatkan ID Unik 6 Karakter',
+        desc: 'Klik Masuk atau Daftar di pojok kanan atas untuk membuat akun dengan ID 6 karakter (huruf kapital & angka). Login diperlukan untuk membuat playlist dan menyukai lagu.'
+      },
+      {
+        sel: '#nmSearchForm',
+        title: 'Cari Lagu, Artis & Genre',
+        desc: 'Ketik judul lagu atau artis untuk melihat saran pencarian. Pilih saran atau tekan Enter untuk membuka halaman hasil pencarian lengkap.'
+      },
+      {
+        sel: '#nmRail',
+        title: 'Navigasi & Playlist Kamu',
+        desc: 'Panel kiri tetap diam saat di-scroll. Gunakan untuk berpindah antar Cari, Beranda, Artis, Lagu Disukai, dan daftar playlist milikmu.'
+      },
+      {
+        sel: '#nmPlayer',
+        title: 'Pemutar Musik, Lirik & Layar Penuh',
+        desc: 'Audio tetap berputar tanpa putus meski berpindah halaman. Klik cover lagu untuk layar penuh, ikon mic untuk panel lirik kanan, atau ikon antrean.'
+      },
+      {
+        sel: '#nmSettingsBtn',
+        title: 'Tema Warna & Import Playlist',
+        desc: 'Buka Pengaturan untuk mengganti tema (termasuk Obsidian Pitch), bahasa terjemahan lirik, rotasi banner, dan impor playlist Spotify.'
+      }
+    ];
+
+    let idx = -1; // -1 = Welcome prompt asking whether to start the tutorial
+    const root = document.createElement('div');
+    root.id = 'nmTourRoot';
+    root.className = 'nm-tour-root';
+    root.innerHTML = `
+      <div class="nm-tour-backdrop" id="nmTourBackdrop"></div>
+      <div class="nm-tour-ring" id="nmTourRing"></div>
+      <div class="nm-tour-card" id="nmTourCard" role="dialog" aria-labelledby="nmTourTitle">
+        <div class="nm-tour-top">
+          <span class="nm-tour-step" id="nmTourStep">Panduan</span>
+          <button type="button" class="nm-tour-skip" id="nmTourSkip">Lewati</button>
+        </div>
+        <div class="nm-tour-welcome-brand" id="nmTourWelcomeBrand">
+          <img src="assets/logo.png" alt="NeyhraMusic" width="44" height="44">
+        </div>
+        <h3 class="nm-tour-title" id="nmTourTitle"></h3>
+        <p class="nm-tour-desc" id="nmTourDesc"></p>
+        <div class="nm-tour-actions">
+          <button type="button" class="btn btn-ghost" id="nmTourPrev">Sebelumnya</button>
+          <button type="button" class="btn btn-primary" id="nmTourNext">Mulai Tutorial</button>
+        </div>
+      </div>`;
+    document.body.appendChild(root);
+
+    const ring = $('#nmTourRing', root);
+    const card = $('#nmTourCard', root);
+    const welcomeBrand = $('#nmTourWelcomeBrand', root);
+    const stepEl = $('#nmTourStep', root);
+    const titleEl = $('#nmTourTitle', root);
+    const descEl = $('#nmTourDesc', root);
+    const prevBtn = $('#nmTourPrev', root);
+    const nextBtn = $('#nmTourNext', root);
+
+    function finishTour() {
+      try {
+        localStorage.setItem(TOUR_KEY, '1');
+      } catch (e) {}
+      window.removeEventListener('resize', positionStep);
+      document.removeEventListener('keydown', onKey);
+      root.classList.add('is-closing');
+      setTimeout(() => root.remove(), 220);
+    }
+
+    function positionStep() {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+
+      if (idx === -1) {
+        const cardW = Math.min(390, vw - 24);
+        card.style.width = `${cardW}px`;
+        ring.style.display = 'none';
+        welcomeBrand.hidden = false;
+        stepEl.textContent = 'Panduan Awal';
+        titleEl.textContent = 'Selamat Datang di NeyhraMusic';
+        descEl.textContent =
+          'Ruang dengar musik pribadimu sudah siap. Mau ikuti panduan singkat untuk mengenal tombol pencarian, pemutar, lirik, dan tempat login terlebih dahulu?';
+        prevBtn.hidden = false;
+        prevBtn.textContent = 'Nanti Saja';
+        nextBtn.textContent = 'Mulai Tutorial';
+        const cardH = card.offsetHeight || 230;
+        card.style.left = `${Math.max(12, Math.round((vw - cardW) / 2))}px`;
+        card.style.top = `${Math.max(12, Math.round((vh - cardH) / 2))}px`;
+        return;
+      }
+
+      welcomeBrand.hidden = true;
+      const s = steps[idx];
+      const target = document.querySelector(s.sel);
+      stepEl.textContent = `${idx + 1} / ${steps.length}`;
+      titleEl.textContent = s.title;
+      descEl.textContent = s.desc;
+      prevBtn.hidden = idx === 0;
+      prevBtn.textContent = 'Sebelumnya';
+      nextBtn.textContent = idx === steps.length - 1 ? 'Selesai' : 'Lanjut';
+
+      const cardW = Math.min(340, vw - 24);
+      card.style.width = `${cardW}px`;
+
+      if (target) {
+        let r = target.getBoundingClientRect();
+        if (r.top < 0 || r.bottom > vh) {
+          window.scrollTo({ top: 0, behavior: 'instant' });
+          r = target.getBoundingClientRect();
+        }
+        const pad = 6;
+        ring.style.display = 'block';
+        ring.style.left = `${Math.max(4, r.left - pad)}px`;
+        ring.style.top = `${Math.max(4, r.top - pad)}px`;
+        ring.style.width = `${Math.min(vw - 8, r.width + pad * 2)}px`;
+        ring.style.height = `${Math.min(vh - 8, r.height + pad * 2)}px`;
+
+        const cardH = card.offsetHeight || 190;
+        let top = r.bottom + 14;
+        if (top + cardH > vh - 14) top = r.top - cardH - 14;
+        top = Math.max(14, Math.min(vh - cardH - 14, top));
+        let left = r.left + r.width / 2 - cardW / 2;
+        if (left + cardW > vw - 14) left = vw - cardW - 14;
+        if (left < 14) left = 14;
+        card.style.left = `${left}px`;
+        card.style.top = `${top}px`;
+      } else {
+        ring.style.display = 'none';
+        card.style.left = `${Math.max(12, (vw - cardW) / 2)}px`;
+        card.style.top = `${Math.max(12, vh / 2 - 100)}px`;
+      }
+    }
+
+    function onKey(e) {
+      if (e.key === 'Escape') finishTour();
+      else if (e.key === 'ArrowRight') {
+        if (idx < steps.length - 1) { idx++; positionStep(); }
+        else finishTour();
+      } else if (e.key === 'ArrowLeft' && idx > 0) {
+        idx--; positionStep();
+      }
+    }
+
+    $('#nmTourSkip', root).addEventListener('click', finishTour);
+    $('#nmTourBackdrop', root).addEventListener('click', finishTour);
+    prevBtn.addEventListener('click', () => {
+      if (idx === -1) finishTour();
+      else if (idx > 0) { idx--; positionStep(); }
+    });
+    nextBtn.addEventListener('click', () => {
+      if (idx < steps.length - 1) { idx++; positionStep(); }
+      else finishTour();
+    });
+    window.addEventListener('resize', positionStep);
+    document.addEventListener('keydown', onKey);
+    requestAnimationFrame(positionStep);
+  }
+
+  if (page === 'home') {
+    setTimeout(() => startOnboardingTour(false), 750);
+  }
+
+  /* ---------- Right-Click Context Menu for Artist Cards ---------- */
+  function openArtistContextMenu(e, artist) {
+    if (!artist || !artist.name || !ctxMenu) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const key = artist.id || artist.name;
+    const following = NM.isFollowing(key);
+    const href = artist.id ? artistHref(artist.id) : `cari.html?q=${encodeURIComponent(artist.name)}`;
+
+    ctxMenu.innerHTML = `
+      <button type="button" class="ctx-btn" data-act="open-artist">
+        <span class="ctx-btn-left">${I.artist}<span>Buka halaman artis</span></span>
+      </button>
+      <button type="button" class="ctx-btn" data-act="follow-artist">
+        <span class="ctx-btn-left">${I.heart}<span>${following ? 'Berhenti mengikuti' : 'Ikuti artis'}</span></span>
+      </button>
+      <button type="button" class="ctx-btn" data-act="play-artist">
+        <span class="ctx-btn-left">${I.play}<span>Putar lagu populer</span></span>
+      </button>
+      <div class="ctx-sep" role="separator"></div>
+      <button type="button" class="ctx-btn" data-act="copy-artist">
+        <span class="ctx-btn-left">${I.link}<span>Salin link artis</span></span>
+      </button>`;
+
+    ctxMenu.hidden = false;
+    ctxMenu.classList.add('open');
+    ctxMenu.setAttribute('aria-hidden', 'false');
+    const pad = 10;
+    const rect = ctxMenu.getBoundingClientRect();
+    let x = e.clientX;
+    let y = e.clientY;
+    if (x + rect.width > window.innerWidth - pad) x = Math.max(pad, window.innerWidth - rect.width - pad);
+    if (y + rect.height > window.innerHeight - pad) y = Math.max(pad, window.innerHeight - rect.height - pad);
+    ctxMenu.style.left = `${x}px`;
+    ctxMenu.style.top = `${y}px`;
+
+    ctxMenu.querySelectorAll('[data-act]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const act = btn.dataset.act;
+        closeContextMenu();
+        if (act === 'open-artist') {
+          softNavigate(href);
+        } else if (act === 'follow-artist') {
+          const next = !NM.isFollowing(key);
+          NM.setFollowing(key, next, { id: artist.id || key, name: artist.name, img: artist.img || '' });
+          toast(next ? `Mengikuti ${artist.name}.` : `Berhenti mengikuti ${artist.name}.`);
+        } else if (act === 'play-artist') {
+          toast(`Memuat lagu populer ${artist.name}...`);
+          try {
+            let list = [];
+            if (artist.id && window.NM_API) {
+              const prof = await NM_API.artist(artist.id);
+              for (const sec of prof?.artist?.sections || prof?.sections || []) {
+                for (const it of sec.items || []) {
+                  if (it.type === 'song' || it.type === 'video') {
+                    const m = NM_API.mapTrack(it);
+                    if (m) list.push(m);
+                  }
+                }
+              }
+            }
+            if (!list.length && window.NM_API) {
+              const sr = await NM_API.search(artist.name, 'songs');
+              list = (sr.results || []).map(NM_API.mapTrack).filter(Boolean);
+            }
+            if (list.length) NM.play(list.slice(0, 15), 0, artist.name);
+            else toast('Lagu artis tidak ditemukan.');
+          } catch (err) {
+            toast('Gagal memuat lagu artis.');
+          }
+        } else if (act === 'copy-artist') {
+          const full = new URL(href, window.location.origin).href;
+          try {
+            await navigator.clipboard.writeText(full);
+            toast('Link artis disalin.');
+          } catch (err) {
+            toast('Gagal menyalin link.');
+          }
+        }
+      });
+    });
+  }
+
+  document.addEventListener('contextmenu', (e) => {
+    const favCard = e.target.closest('.fav-artist-card');
+    if (favCard) {
+      const name = favCard.querySelector('.fav-artist-name')?.textContent?.trim() || '';
+      const img = favCard.querySelector('img')?.getAttribute('src') || '';
+      const rawHref = favCard.getAttribute('href') || '';
+      let id = '';
+      try {
+        id = new URL(rawHref, window.location.origin).searchParams.get('id') || '';
+      } catch (err) {}
+      if (name) openArtistContextMenu(e, { id, name, img });
+      return;
+    }
+    const mediaArtistLink = e.target.closest('.media-card')?.querySelector('a.card-play-btn[href*="artis.html"]');
+    if (mediaArtistLink) {
+      const card = e.target.closest('.media-card');
+      const name = card.querySelector('.card-title')?.textContent?.trim() || '';
+      const img = card.querySelector('img')?.getAttribute('src') || '';
+      let id = '';
+      try {
+        id = new URL(mediaArtistLink.getAttribute('href'), window.location.origin).searchParams.get('id') || '';
+      } catch (err) {}
+      if (name) openArtistContextMenu(e, { id, name, img });
+    }
+  });
+
+  /* ---------- Seamless SPA Soft-Navigation (Audio Never Stops Between Pages!) ---------- */
+  let navAbort = null;
+  let navSeq = 0;
+
+  function syncSidebarActive(nextPage, targetUrl) {
+    const u = new URL(targetUrl, window.location.origin);
+    const plId = u.searchParams.get('id');
+    document.querySelectorAll('#nmRail .nav-link').forEach((a) => {
+      const href = a.getAttribute('href') || '';
+      let active = false;
+      if (nextPage === 'search' && href.includes('cari.html')) active = true;
+      else if (nextPage === 'home' && href.includes('index.html')) active = true;
+      else if (nextPage === 'artist' && href.includes('artis.html')) active = true;
+      else if (nextPage === 'settings' && href.includes('pengaturan.html')) active = true;
+      else if (nextPage === 'playlist' && plId === 'liked' && href.includes('id=liked')) active = true;
+      a.classList.toggle('active', active);
+      if (active) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    });
+  }
+
+  async function softNavigate(url, push = true) {
+    const target = new URL(url, window.location.origin);
+    if (target.origin !== window.location.origin) {
+      window.location.href = target.href;
+      return;
+    }
+    if (!/\.(html?)$|^\/$/i.test(target.pathname)) {
+      window.location.href = target.href;
+      return;
+    }
+    if (target.pathname.endsWith('embed.html')) {
+      window.location.href = target.href;
+      return;
+    }
+
+    const seq = ++navSeq;
+    closeDrawer();
+    closeContextMenu();
+    $('#nmUserMenu')?.classList.remove('open');
+    hideSuggestions();
+
+    try {
+      const res = await fetch(target.href, { headers: { 'X-NM-SoftNav': '1' } });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const html = await res.text();
+      if (seq !== navSeq) return;
+
+      const parsed = new DOMParser().parseFromString(html, 'text/html');
+      const nextMain = parsed.querySelector('#main-content');
+      const curMain = document.getElementById('main-content');
+      if (!nextMain || !curMain) {
+        window.location.href = target.href;
+        return;
+      }
+
+      if (navAbort) navAbort.abort();
+      navAbort = new AbortController();
+
+      const nextPage = parsed.body?.dataset?.page || 'home';
+      document.title = parsed.title || document.title;
+      document.body.dataset.page = nextPage;
+      if (push) {
+        history.pushState({ nmSoft: true }, '', target.pathname + target.search + target.hash);
+      }
+
+      curMain.className = nextMain.className;
+      curMain.innerHTML = nextMain.innerHTML;
+      window.scrollTo(0, 0);
+
+      syncSidebarActive(nextPage, target.href);
+      renderPlaylists();
+      hydrateMediaSlots(curMain);
+      enhanceSelects(curMain);
+
+      /* Execute target page's inline script with scoped AbortController so old listeners auto-clean */
+      const scripts = Array.from(parsed.querySelectorAll('body script:not([src])'));
+      const sig = navAbort.signal;
+      const origDocAdd = document.addEventListener.bind(document);
+      const origWinAdd = window.addEventListener.bind(window);
+      document.addEventListener = (type, fn, opts) => {
+        const merged = typeof opts === 'object' ? { ...opts, signal: sig } : { capture: Boolean(opts), signal: sig };
+        return origDocAdd(type, fn, merged);
+      };
+      window.addEventListener = (type, fn, opts) => {
+        if (type === 'DOMContentLoaded' && typeof fn === 'function') {
+          try {
+            fn();
+          } catch (err) {
+            console.error(err);
+          }
+          return;
+        }
+        const merged = typeof opts === 'object' ? { ...opts, signal: sig } : { capture: Boolean(opts), signal: sig };
+        return origWinAdd(type, fn, merged);
+      };
+      try {
+        for (const s of scripts) {
+          const code = s.textContent || '';
+          if (code.trim()) new Function(code)();
+        }
+      } finally {
+        document.addEventListener = origDocAdd;
+        window.addEventListener = origWinAdd;
+      }
+      enhanceSelects(curMain);
+      paint();
+    } catch (err) {
+      window.location.href = target.href;
+    }
+  }
+
+  document.addEventListener('click', (e) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = e.target.closest('a[href]');
+    if (!a || a.target === '_blank' || a.hasAttribute('download')) return;
+    const raw = a.getAttribute('href') || '';
+    if (!raw || raw.startsWith('#') || raw.startsWith('mailto:') || raw.startsWith('/api/')) return;
+    const u = new URL(a.href, window.location.origin);
+    if (u.origin !== window.location.origin) return;
+    if (!/\.(html?)$|^\/$/i.test(u.pathname) || u.pathname.endsWith('embed.html')) return;
+    e.preventDefault();
+    softNavigate(u.href, true);
+  });
+
+  window.addEventListener('popstate', () => {
+    softNavigate(window.location.href, false);
+  });
+
+  /* ---------- Custom Animated Dropdowns for ALL <select> Elements ---------- */
+  function syncCustomSelects(root = document) {
+    root.querySelectorAll('.nm-select').forEach((wrap) => {
+      const sel = wrap.querySelector('select');
+      const labelEl = wrap.querySelector('.nm-select-label');
+      if (!sel || !labelEl) return;
+      const opt = sel.options[sel.selectedIndex] || sel.options[0];
+      labelEl.textContent = opt ? opt.textContent : '';
+      wrap.querySelectorAll('.nm-select-opt').forEach((btn) => {
+        const active = btn.dataset.val === sel.value;
+        btn.classList.toggle('is-selected', active);
+        btn.setAttribute('aria-selected', String(active));
+      });
+    });
+  }
+
+  function enhanceSelects(root = document) {
+    root.querySelectorAll('select:not([data-nm-enhanced])').forEach((sel) => {
+      sel.setAttribute('data-nm-enhanced', '1');
+      const wrap = document.createElement('div');
+      wrap.className = 'nm-select';
+      sel.parentNode.insertBefore(wrap, sel);
+      wrap.appendChild(sel);
+      sel.classList.add('nm-select-native');
+      sel.tabIndex = -1;
+
+      const trigger = document.createElement('button');
+      trigger.type = 'button';
+      trigger.className = 'nm-select-trigger';
+      trigger.setAttribute('aria-haspopup', 'listbox');
+      trigger.setAttribute('aria-expanded', 'false');
+      trigger.innerHTML = `<span class="nm-select-label"></span><span class="nm-select-chev" aria-hidden="true">${I.down}</span>`;
+
+      const menu = document.createElement('div');
+      menu.className = 'nm-select-menu';
+      menu.setAttribute('role', 'listbox');
+
+      const buildOptions = () => {
+        menu.innerHTML = Array.from(sel.options)
+          .map(
+            (o) =>
+              `<button type="button" class="nm-select-opt" role="option" data-val="${esc(o.value)}" aria-selected="${o.value === sel.value}"><span>${esc(o.textContent)}</span><span class="nm-select-check" aria-hidden="true">✓</span></button>`
+          )
+          .join('');
+        menu.querySelectorAll('.nm-select-opt').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            sel.value = btn.dataset.val;
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+            syncCustomSelects(wrap);
+            closeMenu();
+            trigger.focus();
+          });
+        });
+      };
+
+      const closeMenu = () => {
+        wrap.classList.remove('open');
+        trigger.setAttribute('aria-expanded', 'false');
+      };
+
+      trigger.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const willOpen = !wrap.classList.contains('open');
+        document.querySelectorAll('.nm-select.open').forEach((other) => {
+          if (other !== wrap) {
+            other.classList.remove('open');
+            other.querySelector('.nm-select-trigger')?.setAttribute('aria-expanded', 'false');
+          }
+        });
+        wrap.classList.toggle('open', willOpen);
+        trigger.setAttribute('aria-expanded', String(willOpen));
+      });
+
+      sel.addEventListener('change', () => syncCustomSelects(wrap));
+      buildOptions();
+      wrap.appendChild(trigger);
+      wrap.appendChild(menu);
+      syncCustomSelects(wrap);
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.nm-select')) {
+      document.querySelectorAll('.nm-select.open').forEach((w) => {
+        w.classList.remove('open');
+        w.querySelector('.nm-select-trigger')?.setAttribute('aria-expanded', 'false');
+      });
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      document.querySelectorAll('.nm-select.open').forEach((w) => {
+        w.classList.remove('open');
+        w.querySelector('.nm-select-trigger')?.setAttribute('aria-expanded', 'false');
+      });
+    }
+  });
+  enhanceSelects(document);
+
+  $('#nmPP').addEventListener('click', () => NM.toggle());
+  $('#nmNext').addEventListener('click', () => go(1));
+  $('#nmPrev').addEventListener('click', () => {
+    if (S.pos > 3) {
+      S.pos = 0;
+      if (loadedTrackId) audio.currentTime = 0;
+      paint();
+    } else {
+      go(-1);
+    }
+    save();
+  });
+  $('#nmShuf').addEventListener('click', () => {
+    S.shuffle = !S.shuffle;
+    paint();
+    save();
+  });
+  $('#nmRep').addEventListener('click', () => {
+    S.repeat = !S.repeat;
+    paint();
+    save();
+  });
+  $('#nmHeart').addEventListener('click', (e) => {
+    const t = cur();
+    if (t) NM.toggleLike(t.t, e.currentTarget);
+  });
+  seekEl?.addEventListener('input', () => {
+    if (!cur()) return;
+    S.pos = Number(seekEl.value);
+    if (loadedTrackId && Number.isFinite(audio.duration)) {
+      audio.currentTime = S.pos;
+    }
+    tick();
+    save();
+  });
+  volEl?.addEventListener('input', () => {
+    S.vol = Number(volEl.value);
+    S.muted = S.vol === 0;
+    paint();
+    save();
+  });
+  $('#nmMute')?.addEventListener('click', () => {
+    S.muted = !S.muted;
+    if (!S.muted && S.vol === 0) S.vol = 50;
+    paint();
+    save();
+  });
+
+  window.addEventListener('beforeunload', save);
+  if ('mediaSession' in navigator) {
+    try {
+      navigator.mediaSession.setActionHandler('play', () => NM.toggle());
+      navigator.mediaSession.setActionHandler('pause', () => NM.toggle());
+      navigator.mediaSession.setActionHandler('previoustrack', () => go(-1));
+      navigator.mediaSession.setActionHandler('nexttrack', () => go(1));
+    } catch (e) {}
+  }
+  hydrateMediaSlots(document);
+  paint();
+  if (S.playing && cur() && !cur().id) {
+    startSimTimer();
+  }
+})();

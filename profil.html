@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="color-scheme" content="dark">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0e0e0e">
+  <meta name="description" content="Profil pengguna NeyhraMusic: foto profil, artis teratas, playlist publik, dan artis yang diikuti.">
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <title>Profil · NeyhraMusic</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>try{var p=JSON.parse(localStorage.getItem("nm-prefs-v1")||"{}");if(p.theme&&p.theme!=="monochrome")document.documentElement.setAttribute("data-theme",p.theme);}catch(e){}</script>
+  <link rel="stylesheet" href="shared.css">
+</head>
+<body data-page="profile">
+  <div class="app">
+    <aside class="rail" id="nmRail" aria-label="Menu samping"></aside>
+
+    <div class="workspace" id="nmWorkspace">
+      <main class="page-main page-main--flush-top" id="main-content">
+
+        <!-- PROFILE HERO -->
+        <section class="profile-hero" aria-label="Profil pengguna">
+          <div class="profile-hero-inner">
+            <div class="profile-pfp-box" id="profPfpBox">
+              <span class="profile-pfp-initial" id="profPfpInitial">N</span>
+              <img id="profPfpImg" alt="Foto profil" width="184" height="184" hidden>
+              <button type="button" class="cover-edit-overlay" id="profPfpEditBtn">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+                <span>Pilih foto</span>
+              </button>
+              <input type="file" id="profPfpFile" accept="image/*" class="sr-only" aria-label="Pilih foto profil">
+            </div>
+
+            <div>
+              <div class="playlist-type-label" id="profTypeLabel">Profil</div>
+              <h1 class="profile-name artist-name is-editable" id="profName" tabindex="0" title="Klik untuk ubah nama profil">
+                <span id="profNameText">Pengguna Neyhra</span>
+                <span class="verified-badge" id="profVerifiedBadge" hidden title="Akun Terverifikasi">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path fill-rule="evenodd" clip-rule="evenodd" d="M9.5924 3.20027C9.34888 3.4078 9.22711 3.51158 9.09706 3.59874C8.79896 3.79854 8.46417 3.93721 8.1121 4.00672C7.95851 4.03705 7.79903 4.04977 7.48008 4.07522C6.6787 4.13918 6.278 4.17115 5.94371 4.28923C5.17051 4.56233 4.56233 5.17051 4.28923 5.94371C4.17115 6.278 4.13918 6.6787 4.07522 7.48008C4.04977 7.79903 4.03705 7.95851 4.00672 8.1121C3.93721 8.46417 3.79854 8.79896 3.59874 9.09706C3.51158 9.22711 3.40781 9.34887 3.20027 9.5924C2.67883 10.2043 2.4181 10.5102 2.26522 10.8301C1.91159 11.57 1.91159 12.43 2.26522 13.1699C2.41811 13.4898 2.67883 13.7957 3.20027 14.4076C3.40778 14.6511 3.51158 14.7729 3.59874 14.9029C3.79854 15.201 3.93721 15.5358 4.00672 15.8879C4.03705 16.0415 4.04977 16.201 4.07522 16.5199C4.13918 17.3213 4.17115 17.722 4.28923 18.0563C4.56233 18.8295 5.17051 19.4377 5.94371 19.7108C6.278 19.8288 6.6787 19.8608 7.48008 19.9248C7.79903 19.9502 7.95851 19.963 8.1121 19.9933C8.46417 20.0628 8.79896 20.2015 9.09706 20.4013C9.22711 20.4884 9.34887 20.5922 9.5924 20.7997C10.2043 21.3212 10.5102 21.5819 10.8301 21.7348C11.57 22.0884 12.43 22.0884 13.1699 21.7348C13.4898 21.5819 13.7957 21.3212 14.4076 20.7997C14.6511 20.5922 14.7729 20.4884 14.9029 20.4013C15.201 20.2015 15.5358 20.0628 15.8879 19.9933C16.0415 19.963 16.201 19.9502 16.5199 19.9248C17.3213 19.8608 17.722 19.8288 18.0563 19.7108C18.8295 19.4377 19.4377 18.8295 19.7108 18.0563C19.8288 17.722 19.8608 17.3213 19.9248 16.5199C19.9502 16.201 19.963 16.0415 19.9933 15.8879C20.0628 15.5358 20.2015 15.201 20.4013 14.9029C20.4884 14.7729 20.5922 14.6511 20.7997 14.4076C21.3212 13.7957 21.5819 13.4898 21.7348 13.1699C22.0884 12.43 22.0884 11.57 21.7348 10.8301C21.5819 10.5102 21.3212 10.2043 20.7997 9.5924C20.5922 9.34887 20.4884 9.22711 20.4013 9.09706C20.2015 8.79896 20.0628 8.46417 19.9933 8.1121C19.963 7.95851 19.9502 7.79903 19.9248 7.48008C19.8608 6.6787 19.8288 6.278 19.7108 5.94371C19.4377 5.17051 18.8295 4.56233 18.0563 4.28923C17.722 4.17115 17.3213 4.13918 16.5199 4.07522C16.201 4.04977 16.0415 4.03705 15.8879 4.00672C15.5358 3.93721 15.201 3.79854 14.9029 3.59874C14.7729 3.51158 14.6511 3.40781 14.4076 3.20027C13.7957 2.67883 13.4898 2.41811 13.1699 2.26522C12.43 1.91159 11.57 1.91159 10.8301 2.26522C10.5102 2.4181 10.2043 2.67883 9.5924 3.20027ZM16.3735 9.86314C16.6913 9.5453 16.6913 9.03 16.3735 8.71216C16.0557 8.39433 15.5403 8.39433 15.2225 8.71216L10.3723 13.5624L8.77746 11.9676C8.45963 11.6498 7.94432 11.6498 7.62649 11.9676C7.30866 12.2854 7.30866 12.8007 7.62649 13.1186L9.79678 15.2889C10.1146 15.6067 10.6299 15.6067 10.9478 15.2889L16.3735 9.86314Z" fill="currentColor"></path></svg>
+                </span>
+                <span class="pl-title-pencil" id="profNamePencil" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path class="s" d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+                </span>
+              </h1>
+              <p class="profile-stats" id="profStats">0 Playlist Publik · 0 Mengikuti</p>
+              <button type="button" class="account-id-pill" id="profAccountIdBtn" hidden title="Klik untuk salin ID akun">ID: <strong id="profAccountIdVal"></strong></button>
+            </div>
+          </div>
+        </section>
+
+        <div class="page-inner">
+          <div class="profile-toolbar">
+            <a class="icon-control pl-more-btn" href="pengaturan.html" aria-label="Buka Pengaturan" title="Pengaturan">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><circle class="s" cx="12" cy="12" r="3"/><path class="s" d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </a>
+            <button type="button" class="btn btn-secondary" id="profEditBtn">Edit Profil</button>
+            <a class="btn btn-secondary" href="terbaru.html">Riwayat Terbaru</a>
+          </div>
+
+          <!-- TOP ARTISTS THIS MONTH -->
+          <section class="content-section" id="profTopArtistsSec" hidden>
+            <div class="section-header">
+              <div>
+                <h2 class="section-title">Artis teratas bulan ini</h2>
+                <p class="section-sub">Hanya terlihat oleh kamu</p>
+              </div>
+              <a class="shelf-more-link" href="artis.html">Lihat semua</a>
+            </div>
+            <div class="fav-artist-grid" id="profTopArtistsGrid"></div>
+          </section>
+
+          <!-- TOP TRACKS THIS MONTH -->
+          <section class="content-section" id="profTopTracksSec" hidden>
+            <div class="section-header">
+              <div>
+                <h2 class="section-title">Lagu teratas bulan ini</h2>
+                <p class="section-sub">Hanya terlihat oleh kamu</p>
+              </div>
+              <a class="shelf-more-link" href="terbaru.html">Lihat riwayat</a>
+            </div>
+            <div class="track-grid" id="profTopTracksList"></div>
+          </section>
+
+          <!-- PUBLIC PLAYLISTS -->
+          <section class="content-section" aria-labelledby="profPubPlTitle">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title" id="profPubPlTitle">Playlist Publik</h2>
+                <p class="section-sub" id="profPubPlSub">Playlist kamu yang bersifat publik</p>
+              </div>
+            </div>
+            <div class="public-pl-grid" id="profPublicPlaylists"></div>
+          </section>
+
+          <!-- FOLLOWING ARTISTS -->
+          <section class="content-section" aria-labelledby="profFollowTitle">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title" id="profFollowTitle">Mengikuti</h2>
+                <p class="section-sub" id="profFollowSub">Artis yang kamu ikuti</p>
+              </div>
+              <a class="shelf-more-link" href="artis.html">Jelajahi Artis</a>
+            </div>
+            <div class="fav-artist-grid" id="profFollowingGrid"></div>
+          </section>
+        </div>
+
+        <!-- EDIT PROFILE MODAL -->
+        <dialog class="nm-dialog" id="profEditDialog" aria-labelledby="profEditDialogTitle">
+          <div class="dialog-head">
+            <h2 class="dialog-title" id="profEditDialogTitle">Edit Profil</h2>
+            <button type="button" class="icon-control" id="profEditClose" aria-label="Tutup dialog">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+          <form id="profEditForm" novalidate>
+            <div class="form-field">
+              <label class="form-label" for="profEditNameInput">Nama tampilan</label>
+              <input class="form-input" id="profEditNameInput" type="text" maxlength="40" required>
+            </div>
+            <div class="dialog-actions">
+              <button type="button" class="btn btn-secondary" id="profRemovePfpBtn">Hapus Foto</button>
+              <button type="submit" class="btn btn-primary">Simpan</button>
+            </div>
+          </form>
+        </dialog>
+
+      </main>
+    </div>
+  </div>
+
+  <script src="api.js" defer></script>
+  <script src="shared.js" defer></script>
+  <script>
+    window.addEventListener('DOMContentLoaded', () => {
+      const pfpImg = document.getElementById('profPfpImg');
+      const pfpInitial = document.getElementById('profPfpInitial');
+      const pfpEditBtn = document.getElementById('profPfpEditBtn');
+      const pfpFile = document.getElementById('profPfpFile');
+      const nameEl = document.getElementById('profName');
+      const nameText = document.getElementById('profNameText');
+      const namePencil = document.getElementById('profNamePencil');
+      const typeLabel = document.getElementById('profTypeLabel');
+      const verifiedBadge = document.getElementById('profVerifiedBadge');
+      const statsEl = document.getElementById('profStats');
+      const accountIdBtn = document.getElementById('profAccountIdBtn');
+      const accountIdVal = document.getElementById('profAccountIdVal');
+      const editBtn = document.getElementById('profEditBtn');
+      const topArtistsSec = document.getElementById('profTopArtistsSec');
+      const topArtistsGrid = document.getElementById('profTopArtistsGrid');
+      const topTracksSec = document.getElementById('profTopTracksSec');
+      const topTracksList = document.getElementById('profTopTracksList');
+      const pubPlGrid = document.getElementById('profPublicPlaylists');
+      const pubPlSub = document.getElementById('profPubPlSub');
+      const followGrid = document.getElementById('profFollowingGrid');
+      const followSub = document.getElementById('profFollowSub');
+
+      const editDialog = document.getElementById('profEditDialog');
+      const editForm = document.getElementById('profEditForm');
+      const editNameInput = document.getElementById('profEditNameInput');
+
+      const VERIFIED_NAMES = new Set(['neyhra', 'nanda', 'nandaluxu1']);
+      const targetUserParam = (new URLSearchParams(window.location.search).get('user') || '').trim().toLowerCase();
+      let isViewingOther = false;
+      let topTracks = [];
+
+      function syncSelfPublicProfile() {
+        if (!window.NM_API) return;
+        const prof = NM.getProfile();
+        NM_API.savePublicProfile({
+          handle: prof.handle || prof.name,
+          accountId: prof.accountId || '',
+          name: prof.name,
+          avatar: prof.avatar || '',
+          following: NM.getFollowedArtists()
+        }).catch(() => {});
+      }
+
+      const VERIFIED_SVG = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path fill-rule="evenodd" clip-rule="evenodd" d="M9.5924 3.20027C9.34888 3.4078 9.22711 3.51158 9.09706 3.59874C8.79896 3.79854 8.46417 3.93721 8.1121 4.00672C7.95851 4.03705 7.79903 4.04977 7.48008 4.07522C6.6787 4.13918 6.278 4.17115 5.94371 4.28923C5.17051 4.56233 4.56233 5.17051 4.28923 5.94371C4.17115 6.278 4.13918 6.6787 4.07522 7.48008C4.04977 7.79903 4.03705 7.95851 4.00672 8.1121C3.93721 8.46417 3.79854 8.79896 3.59874 9.09706C3.51158 9.22711 3.40781 9.34887 3.20027 9.5924C2.67883 10.2043 2.4181 10.5102 2.26522 10.8301C1.91159 11.57 1.91159 12.43 2.26522 13.1699C2.41811 13.4898 2.67883 13.7957 3.20027 14.4076C3.40778 14.6511 3.51158 14.7729 3.59874 14.9029C3.79854 15.201 3.93721 15.5358 4.00672 15.8879C4.03705 16.0415 4.04977 16.201 4.07522 16.5199C4.13918 17.3213 4.17115 17.722 4.28923 18.0563C4.56233 18.8295 5.17051 19.4377 5.94371 19.7108C6.278 19.8288 6.6787 19.8608 7.48008 19.9248C7.79903 19.9502 7.95851 19.963 8.1121 19.9933C8.46417 20.0628 8.79896 20.2015 9.09706 20.4013C9.22711 20.4884 9.34887 20.5922 9.5924 20.7997C10.2043 21.3212 10.5102 21.5819 10.8301 21.7348C11.57 22.0884 12.43 22.0884 13.1699 21.7348C13.4898 21.5819 13.7957 21.3212 14.4076 20.7997C14.6511 20.5922 14.7729 20.4884 14.9029 20.4013C15.201 20.2015 15.5358 20.0628 15.8879 19.9933C16.0415 19.963 16.201 19.9502 16.5199 19.9248C17.3213 19.8608 17.722 19.8288 18.0563 19.7108C18.8295 19.4377 19.4377 18.8295 19.7108 18.0563C19.8288 17.722 19.8608 17.3213 19.9248 16.5199C19.9502 16.201 19.963 16.0415 19.9933 15.8879C20.0628 15.5358 20.2015 15.201 20.4013 14.9029C20.4884 14.7729 20.5922 14.6511 20.7997 14.4076C21.3212 13.7957 21.5819 13.4898 21.7348 13.1699C22.0884 12.43 22.0884 11.57 21.7348 10.8301C21.5819 10.5102 21.3212 10.2043 20.7997 9.5924C20.5922 9.34887 20.4884 9.22711 20.4013 9.09706C20.2015 8.79896 20.0628 8.46417 19.9933 8.1121C19.963 7.95851 19.9502 7.79903 19.9248 7.48008C19.8608 6.6787 19.8288 6.278 19.7108 5.94371C19.4377 5.17051 18.8295 4.56233 18.0563 4.28923C17.722 4.17115 17.3213 4.13918 16.5199 4.07522C16.201 4.04977 16.0415 4.03705 15.8879 4.00672C15.5358 3.93721 15.201 3.79854 14.9029 3.59874C14.7729 3.51158 14.6511 3.40781 14.4076 3.20027C13.7957 2.67883 13.4898 2.41811 13.1699 2.26522C12.43 1.91159 11.57 1.91159 10.8301 2.26522C10.5102 2.4181 10.2043 2.67883 9.5924 3.20027ZM16.3735 9.86314C16.6913 9.5453 16.6913 9.03 16.3735 8.71216C16.0557 8.39433 15.5403 8.39433 15.2225 8.71216L10.3723 13.5624L8.77746 11.9676C8.45963 11.6498 7.94432 11.6498 7.62649 11.9676C7.30866 12.2854 7.30866 12.8007 7.62649 13.1186L9.79678 15.2889C10.1146 15.6067 10.6299 15.6067 10.9478 15.2889L16.3735 9.86314Z" fill="currentColor"></path></svg>';
+
+      function applyVerifiedUI(isVerified, bio) {
+        verifiedBadge.hidden = !isVerified;
+        if (isVerified) {
+          typeLabel.innerHTML = `<span class="verified-label">${VERIFIED_SVG}<span>Profil Terverifikasi</span></span>`;
+        } else {
+          typeLabel.textContent = 'Profil';
+        }
+        if (bio) statsEl.title = bio;
+      }
+
+      function renderPublicPlaylistsList(list, isRemote = false) {
+        const mediaMap = NM.getPlaylistMedia();
+        pubPlSub.textContent = `${list.length} playlist publik`;
+        if (!list.length) {
+          pubPlGrid.innerHTML = `<div class="state-box" style="grid-column:1/-1"><div class="state-title">Belum ada playlist publik</div><p class="state-desc">Playlist yang tidak ditandai privat akan muncul di sini.</p></div>`;
+          return;
+        }
+        pubPlGrid.innerHTML = list
+          .map((pl) => {
+            const custom = isRemote ? pl.cover || pl.previewImg || '' : mediaMap[pl.id]?.cover || '';
+            const trackImg = !isRemote ? (pl.tracks || []).find((t) => t && t.img)?.img || '' : '';
+            const coverSrc = custom || (trackImg ? NM_API.hdThumb(trackImg, 544) : '');
+            const count = isRemote ? Number(pl.trackCount || 0) : (pl.tracks || []).length;
+            const coverHtml = coverSrc
+              ? `<img src="${NM.esc(coverSrc)}" alt="${NM.esc(pl.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
+              : `<div style="width:100%;height:100%;display:grid;place-items:center;color:var(--text-muted)">${NM.icons.note}</div>`;
+            return `
+              <a class="public-pl-card" href="playlist.html?id=${encodeURIComponent(pl.id)}${isRemote ? '&public=1' : ''}">
+                <div class="public-pl-cover">${coverHtml}</div>
+                <div class="public-pl-title">${NM.esc(pl.name)}</div>
+                <div class="public-pl-sub">${count} lagu · Publik${pl.views ? ` · ${pl.views} dilihat` : ''}</div>
+              </a>`;
+          })
+          .join('');
+      }
+
+      function renderArtistCards(container, list) {
+        container.innerHTML = list
+          .map((ar) => {
+            const href = ar.id ? NM.artistHref(ar.id) : `cari.html?q=${encodeURIComponent(ar.name)}`;
+            const imgHtml = ar.img
+              ? `<img src="${NM.esc(ar.img)}" alt="${NM.esc(ar.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
+              : NM.icons.artist;
+            return `
+              <a class="fav-artist-card" href="${href}">
+                <div class="fav-artist-avatar">${imgHtml}</div>
+                <div class="fav-artist-name">${NM.esc(ar.name)}</div>
+                <div class="fav-artist-sub">${NM.esc(ar.sub || 'Artis')}</div>
+              </a>`;
+          })
+          .join('');
+      }
+
+      function renderProfileHeader() {
+        const prof = NM.getProfile();
+        const publicPlaylists = NM.getPlaylists().filter((p) => !p.isPrivate);
+        const followed = NM.getFollowedArtists();
+        const isVer =
+          Boolean(prof.verified) ||
+          VERIFIED_NAMES.has(String(prof.handle || '').trim().toLowerCase()) ||
+          VERIFIED_NAMES.has(String(prof.name || '').trim().toLowerCase());
+
+        document.title = `${prof.name} · Profil · NeyhraMusic`;
+        nameText.textContent = prof.name;
+        applyVerifiedUI(isVer, '');
+        statsEl.textContent = `${publicPlaylists.length} Playlist Publik · ${followed.length} Mengikuti`;
+        if (prof.accountId) {
+          accountIdVal.textContent = prof.accountId;
+          accountIdBtn.hidden = false;
+        } else {
+          accountIdBtn.hidden = true;
+        }
+
+        if (prof.avatar) {
+          pfpImg.src = prof.avatar;
+          pfpImg.hidden = false;
+          pfpInitial.hidden = true;
+        } else {
+          pfpImg.hidden = true;
+          pfpInitial.hidden = false;
+          pfpInitial.textContent = (prof.name[0] || 'N').toUpperCase();
+        }
+      }
+
+      function renderPublicPlaylists() {
+        const publicPlaylists = NM.getPlaylists().filter((p) => !p.isPrivate);
+        renderPublicPlaylistsList(publicPlaylists, false);
+      }
+
+      function renderFollowing() {
+        const followed = NM.getFollowedArtists();
+        followSub.textContent = `${followed.length} artis diikuti`;
+        if (!followed.length) {
+          followGrid.innerHTML = `<div class="state-box" style="grid-column:1/-1"><div class="state-title">Belum mengikuti artis</div><p class="state-desc">Buka halaman artis lalu klik tombol Ikuti untuk menampilkannya di sini.</p></div>`;
+          return;
+        }
+        renderArtistCards(
+          followGrid,
+          followed.map((f) => ({ id: f.id, name: f.name, img: f.img, sub: 'Mengikuti' }))
+        );
+      }
+
+      function renderTopTaste() {
+        const taste = NM.getTasteProfile ? NM.getTasteProfile() : { topArtists: [], recent: [] };
+        const favItems = (taste.topArtists || [])
+          .map((entry) => (typeof entry === 'string' ? { name: entry.trim(), id: '' } : { name: String(entry?.name || '').trim(), id: entry?.id || '' }))
+          .filter((x) => x.name)
+          .slice(0, 5);
+
+        if (favItems.length) {
+          topArtistsSec.hidden = false;
+          const initial = favItems.map((f) => {
+            const r = (taste.recent || []).find((x) => String(x.a || '').toLowerCase().includes(f.name.toLowerCase()));
+            return { id: f.id || r?.artistId || '', name: f.name, sub: 'Artis', img: r?.img || '' };
+          });
+          renderArtistCards(topArtistsGrid, initial);
+          Promise.all(
+            initial.map(async (ar) => {
+              if (ar.id && ar.img) return ar;
+              try {
+                const sr = await NM_API.search(ar.name, 'artists');
+                const hit = (sr.results || [])[0];
+                if (hit) return { ...ar, id: ar.id || hit.id || '', img: NM_API.bestThumb(hit.thumbnails, 320) || ar.img };
+              } catch (e) {}
+              return ar;
+            })
+          ).then((hydrated) => renderArtistCards(topArtistsGrid, hydrated));
+        }
+
+        topTracks = (taste.recent || []).slice(0, 6);
+        if (topTracks.length) {
+          topTracksSec.hidden = false;
+          NM.registerCatalog(topTracks);
+          topTracksList.innerHTML = topTracks.map((t, i) => NM.trackRow(t, i)).join('');
+          NM.hydrateMediaSlots(topTracksList);
+        }
+      }
+
+      function openEditProfile() {
+        if (isViewingOther) return;
+        editNameInput.value = NM.getProfile().name;
+        editDialog.showModal();
+        editNameInput.focus();
+      }
+
+      accountIdBtn?.addEventListener('click', async () => {
+        const id = accountIdVal.textContent.trim();
+        if (!id) return;
+        try {
+          await navigator.clipboard.writeText(id);
+          NM.toast(`ID akun ${id} disalin.`);
+        } catch (e) {}
+      });
+
+      document.getElementById('profPfpEditBtn').addEventListener('click', () => pfpFile.click());
+      document.getElementById('profEditBtn').addEventListener('click', openEditProfile);
+      document.getElementById('profName').addEventListener('click', openEditProfile);
+      document.getElementById('profEditClose').addEventListener('click', () => editDialog.close());
+      editDialog.addEventListener('click', (e) => {
+        if (e.target === editDialog) editDialog.close();
+      });
+
+      pfpFile.addEventListener('change', async () => {
+        const file = pfpFile.files?.[0];
+        if (!file) return;
+        try {
+          const dataUrl = await NM.resizeImageFile(file, 360, 360, 0.85);
+          NM.setProfile({ avatar: dataUrl });
+          renderProfileHeader();
+          syncSelfPublicProfile();
+          NM.toast('Foto profil diperbarui.');
+        } catch (err) {
+          NM.toast(err.message || 'Gagal memuat foto.');
+        }
+        pfpFile.value = '';
+      });
+
+      document.getElementById('profRemovePfpBtn').addEventListener('click', () => {
+        NM.setProfile({ avatar: '' });
+        renderProfileHeader();
+        editDialog.close();
+        NM.toast('Foto profil dihapus.');
+      });
+
+      editForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const nextName = (editNameInput.value || '').trim();
+        if (!nextName) return;
+        NM.setProfile({ name: nextName });
+        renderProfileHeader();
+        syncSelfPublicProfile();
+        editDialog.close();
+        NM.toast('Profil disimpan.');
+      });
+
+      async function loadRemotePublicProfile(handle) {
+        isViewingOther = true;
+        pfpEditBtn.hidden = true;
+        editBtn.hidden = true;
+        namePencil.hidden = true;
+        nameEl.classList.remove('is-editable');
+        nameEl.removeAttribute('title');
+        topArtistsSec.hidden = true;
+        topTracksSec.hidden = true;
+
+        try {
+          const res = await NM_API.publicProfile(handle);
+          const p = res.profile;
+          const pls = res.playlists || [];
+          const fol = p.following || [];
+          document.title = `${p.name} · Profil · NeyhraMusic`;
+          nameText.textContent = p.name;
+          applyVerifiedUI(Boolean(p.verified), p.bio || '');
+          statsEl.textContent = `${pls.length} Playlist Publik · ${fol.length} Mengikuti${p.bio ? ` · ${p.bio}` : ''}`;
+
+          if (p.avatar) {
+            pfpImg.src = p.avatar;
+            pfpImg.hidden = false;
+            pfpInitial.hidden = true;
+          } else {
+            pfpImg.hidden = true;
+            pfpInitial.hidden = false;
+            pfpInitial.textContent = (p.name[0] || 'N').toUpperCase();
+          }
+
+          renderPublicPlaylistsList(pls, true);
+          followSub.textContent = `${fol.length} artis diikuti`;
+          if (!fol.length) {
+            followGrid.innerHTML = `<div class="state-box" style="grid-column:1/-1"><div class="state-title">Belum mengikuti artis</div><p class="state-desc">${NM.esc(p.name)} belum menampilkan daftar artis yang diikuti.</p></div>`;
+          } else {
+            renderArtistCards(followGrid, fol.map((f) => ({ id: f.id, name: f.name, img: f.img, sub: 'Mengikuti' })));
+          }
+        } catch (err) {
+          nameText.textContent = handle;
+          statsEl.textContent = 'Profil tidak ditemukan';
+          pubPlGrid.innerHTML = `<div class="state-box" style="grid-column:1/-1"><div class="state-title">Profil tidak ditemukan</div><p class="state-desc">${NM.esc(err.message)}</p></div>`;
+        }
+      }
+
+      NM.bindTrackContainer(topTracksList, () => topTracks, () => 'Lagu Teratas Bulan Ini');
+
+      const ownHandle = String(NM.getProfile().name || '').trim().toLowerCase();
+      if (targetUserParam && targetUserParam !== ownHandle) {
+        loadRemotePublicProfile(targetUserParam);
+      } else {
+        renderProfileHeader();
+        renderTopTaste();
+        renderPublicPlaylists();
+        renderFollowing();
+        syncSelfPublicProfile();
+      }
+    });
+  </script>
+</body>
+</html>

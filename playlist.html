@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="color-scheme" content="dark">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0e0e0e">
+  <meta name="description" content="Kelola playlist, cover custom, dan daftar lagu favoritmu di NeyhraMusic.">
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <title>Playlist · NeyhraMusic</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>try{var p=JSON.parse(localStorage.getItem("nm-prefs-v1")||"{}");if(p.theme&&p.theme!=="monochrome")document.documentElement.setAttribute("data-theme",p.theme);}catch(e){}</script>
+  <link rel="stylesheet" href="shared.css">
+</head>
+<body data-page="playlist">
+  <div class="app">
+    <aside class="rail" id="nmRail" aria-label="Menu samping"></aside>
+
+    <div class="workspace" id="nmWorkspace">
+      <main class="page-main page-main--flush-top" id="main-content">
+
+        <!-- PLAYLIST HERO BANNER (hover to pick custom banner) -->
+        <section class="playlist-hero" aria-label="Header playlist">
+          <div class="media-slot" id="plBannerSlot">
+            <img id="plBannerImg" alt="Banner playlist" width="1440" height="420" fetchpriority="high" decoding="async" referrerpolicy="no-referrer">
+            <div class="media-placeholder" aria-hidden="true"></div>
+          </div>
+          <div class="hero-scrim" aria-hidden="true"></div>
+
+          <div class="playlist-banner-edit">
+            <button type="button" class="media-edit-trigger" id="plBannerEditBtn">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+              <span>Pilih gambar</span>
+            </button>
+          </div>
+          <input type="file" id="plBannerFile" accept="image/*" class="sr-only" aria-label="Pilih gambar banner playlist">
+
+          <div class="playlist-hero-inner">
+            <!-- SQUARE PLAYLIST COVER (2x2 collage default + hover pencil overlay) -->
+            <div class="playlist-cover-box" id="plCoverBox">
+              <div class="cover-collage" id="plCollage"></div>
+              <img class="playlist-custom-cover" id="plCustomCover" alt="Cover custom playlist" width="210" height="210" hidden>
+              <button type="button" class="cover-edit-overlay" id="plCoverEditBtn">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+                <span>Pilih gambar</span>
+              </button>
+              <input type="file" id="plCoverFile" accept="image/*" class="sr-only" aria-label="Pilih gambar cover playlist">
+            </div>
+
+            <div class="artist-heading-wrap">
+              <div class="playlist-type-label" id="plTypeLabel">Playlist</div>
+              <h1 class="artist-name" id="plTitle" tabindex="0">Playlist</h1>
+              <p class="playlist-meta-line" id="plMeta"></p>
+            </div>
+          </div>
+        </section>
+
+        <div class="page-inner">
+          <!-- ACTION BAR -->
+          <div class="artist-actions">
+            <button type="button" class="btn btn-primary" id="plPlayBtn">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path class="f" d="M8 5.5v13l11-6.5z"/></svg>
+              <span>Putar</span>
+            </button>
+            <button type="button" class="btn btn-secondary" id="plAddToggleBtn">Tambah Lagu</button>
+            <button type="button" class="btn btn-secondary" id="plResetMediaBtn" hidden>Reset Gambar</button>
+            <button type="button" class="pl-viewers-btn" id="plViewersBtn" hidden aria-label="Lihat siapa saja yang membuka playlist ini">
+              <span class="pl-viewers-avatars" id="plViewersAvatars" aria-hidden="true"></span>
+              <span id="plViewersText">0 dilihat</span>
+            </button>
+            <div class="pl-more-wrap" id="plMoreWrap">
+              <button type="button" class="icon-control pl-more-btn" id="plMoreBtn" aria-label="Opsi playlist" aria-haspopup="menu" aria-expanded="false">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><circle class="f" cx="5" cy="12" r="1.7"/><circle class="f" cx="12" cy="12" r="1.7"/><circle class="f" cx="19" cy="12" r="1.7"/></svg>
+              </button>
+              <div class="pl-more-menu" id="plMoreMenu" role="menu" aria-label="Menu playlist">
+                <button type="button" class="pl-menu-item" role="menuitem" data-pl-act="edit">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+                  <span>Edit detail</span>
+                </button>
+                <button type="button" class="pl-menu-item" role="menuitem" data-pl-act="private" id="plMenuPrivateItem">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><rect class="s" x="5" y="11" width="14" height="10" rx="2"/><path class="s" d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                  <span id="plMenuPrivateLabel">Jadikan privat</span>
+                </button>
+                <button type="button" class="pl-menu-item" role="menuitem" data-pl-act="queue">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M4 7h16M4 12h16M4 17h10"/></svg>
+                  <span>Tambahkan ke antrean</span>
+                </button>
+                <button type="button" class="pl-menu-item" role="menuitem" data-pl-act="duplicate">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><rect class="s" x="9" y="9" width="11" height="11" rx="2"/><path class="s" d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <span>Duplikat playlist</span>
+                </button>
+                <button type="button" class="pl-menu-item" role="menuitem" data-pl-act="copy-link">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M10 13a5 5 0 0 0 7.1 0l2.8-2.8a5 5 0 0 0-7.1-7.1L11 4.9M14 11a5 5 0 0 0-7.1 0L4.1 13.8a5 5 0 0 0 7.1 7.1L13 19.1"/></svg>
+                  <span>Salin link playlist</span>
+                </button>
+                <div class="pl-menu-sep" role="separator"></div>
+                <button type="button" class="pl-menu-item pl-menu-item--danger" role="menuitem" data-pl-act="delete">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+                  <span>Hapus playlist</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- VIEWERS MODAL (Who opened this public playlist) -->
+          <dialog class="nm-dialog" id="plViewersDialog" aria-labelledby="plViewersTitle">
+            <div class="dialog-head">
+              <h2 class="dialog-title" id="plViewersTitle">Pengunjung Playlist</h2>
+              <button type="button" class="icon-control" id="plViewersCloseBtn" aria-label="Tutup dialog">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M6 6l12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+            <p class="section-sub" id="plViewersSub" style="margin-bottom:0.85rem">Orang yang pernah membuka halaman playlist ini</p>
+            <div class="viewer-list" id="plViewersList"></div>
+          </dialog>
+
+          <!-- EDIT DETAILS MODAL (Spotify-style) -->
+          <dialog class="nm-dialog pl-edit-dialog" id="plEditDialog" aria-labelledby="plEditTitle">
+            <div class="dialog-head">
+              <h2 class="dialog-title" id="plEditTitle">Edit detail</h2>
+              <button type="button" class="icon-control" id="plEditCloseBtn" aria-label="Tutup dialog">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M6 6l12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+            <form id="plEditForm" novalidate>
+              <div class="pl-edit-grid">
+                <div class="pl-edit-cover-box" id="plEditCoverBox">
+                  <div class="cover-collage" id="plEditCollage"></div>
+                  <img class="playlist-custom-cover" id="plEditCustomCover" alt="Cover playlist" width="180" height="180" hidden>
+                  <button type="button" class="cover-edit-overlay" id="plEditCoverBtn">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+                    <span>Pilih gambar</span>
+                  </button>
+                </div>
+                <div class="pl-edit-fields">
+                  <div>
+                    <label class="sr-only" for="plEditName">Nama playlist</label>
+                    <input class="form-input" id="plEditName" type="text" placeholder="Nama playlist" maxlength="60" required>
+                  </div>
+                  <div style="flex:1;display:flex">
+                    <label class="sr-only" for="plEditDesc">Deskripsi opsional</label>
+                    <textarea class="form-input pl-edit-textarea" id="plEditDesc" placeholder="Tambahkan deskripsi opsional" maxlength="200"></textarea>
+                  </div>
+                </div>
+              </div>
+              <p class="form-error" id="plEditError" role="alert"></p>
+              <div class="pl-edit-footer">
+                <button type="button" class="pl-privacy-pill" id="plEditPrivateBtn" aria-pressed="false">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><rect class="s" x="5" y="11" width="14" height="10" rx="2"/><path class="s" d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                  <span id="plEditPrivateText">Jadikan privat</span>
+                </button>
+                <button type="submit" class="btn btn-primary btn-pill pl-edit-save">Simpan</button>
+              </div>
+            </form>
+          </dialog>
+
+          <!-- INLINE ADD TRACK PANEL -->
+          <div class="add-track-panel" id="plAddPanel" hidden>
+            <form class="add-track-row" id="plAddForm">
+              <label class="sr-only" for="plAddInput">Cari lagu untuk ditambahkan</label>
+              <input class="form-input" id="plAddInput" type="search" placeholder="Cari lagu di YouTube Music untuk ditambahkan..." autocomplete="off">
+              <button type="submit" class="btn btn-primary">Cari</button>
+            </form>
+            <div id="plAddResults"></div>
+          </div>
+
+          <!-- TRACKLIST -->
+          <section class="content-section" aria-label="Daftar lagu playlist">
+            <div class="track-table">
+              <div class="track-table-head" aria-hidden="true">
+                <span>#</span>
+                <span></span>
+                <span>Judul</span>
+                <span>Artis</span>
+                <span>Durasi</span>
+                <span></span>
+              </div>
+              <div id="plTrackList"></div>
+            </div>
+          </section>
+        </div>
+
+      </main>
+    </div>
+  </div>
+
+  <script src="api.js" defer></script>
+  <script src="shared.js" defer></script>
+  <script>
+    window.addEventListener('DOMContentLoaded', () => {
+      const params = new URLSearchParams(window.location.search);
+      const plId = params.get('id') || 'morning-vibes';
+      const isLikedPage = plId === 'liked';
+
+      const plTitleEl = document.getElementById('plTitle');
+      const plTypeEl = document.getElementById('plTypeLabel');
+      const plMetaEl = document.getElementById('plMeta');
+      const plBannerSlot = document.getElementById('plBannerSlot');
+      const plBannerImg = document.getElementById('plBannerImg');
+      const plCollage = document.getElementById('plCollage');
+      const plCustomCover = document.getElementById('plCustomCover');
+      const plResetMediaBtn = document.getElementById('plResetMediaBtn');
+      const plPlayBtn = document.getElementById('plPlayBtn');
+      const plAddToggleBtn = document.getElementById('plAddToggleBtn');
+      const plAddPanel = document.getElementById('plAddPanel');
+      const plAddForm = document.getElementById('plAddForm');
+      const plAddInput = document.getElementById('plAddInput');
+      const plAddResults = document.getElementById('plAddResults');
+      const plTrackList = document.getElementById('plTrackList');
+
+      let searchQuery = '';
+      let tracks = [];
+      let visibleTracks = [];
+      let remotePublicPl = null;
+      let viewersData = { views: 0, viewers: [] };
+
+      const plViewersBtn = document.getElementById('plViewersBtn');
+      const plViewersAvatars = document.getElementById('plViewersAvatars');
+      const plViewersText = document.getElementById('plViewersText');
+      const plViewersDialog = document.getElementById('plViewersDialog');
+      const plViewersSub = document.getElementById('plViewersSub');
+      const plViewersList = document.getElementById('plViewersList');
+
+      function isOwnedLocally() {
+        return !isLikedPage && NM.getPlaylists().some((p) => p.id === plId);
+      }
+
+      function getActivePlaylist() {
+        if (isLikedPage) {
+          const st = NM.get();
+          const likedNames = Object.keys(st.liked || {}).filter((k) => !k.startsWith('card:') && st.liked[k]);
+          const list = likedNames.map((name) => {
+            return st.likedItems?.[name] || NM.getCatalog().find((c) => c.t === name) || { t: name, a: 'NeyhraMusic', d: 0, img: '' };
+          });
+          return { id: 'liked', name: 'Lagu Disukai', desc: 'Semua lagu yang kamu tandai suka', tracks: list };
+        }
+        const all = NM.getPlaylists();
+        const local = all.find((p) => p.id === plId);
+        if (local) return local;
+        if (remotePublicPl) return remotePublicPl;
+        return all[0] || { id: plId, name: 'Playlist', desc: '', tracks: [] };
+      }
+
+      function relTime(ts) {
+        const diff = Math.max(0, Math.floor((Date.now() - Number(ts || 0)) / 1000));
+        if (diff < 60) return 'Baru saja';
+        if (diff < 3600) return `${Math.floor(diff / 60)} mnt lalu`;
+        if (diff < 86400) return `${Math.floor(diff / 3600)} jam lalu`;
+        return new Date(ts).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
+      }
+
+      function renderViewersBadge() {
+        const pl = getActivePlaylist();
+        if (isLikedPage || pl.isPrivate) {
+          plViewersBtn.hidden = true;
+          return;
+        }
+        const list = viewersData.viewers || [];
+        const total = viewersData.views || list.length;
+        plViewersBtn.hidden = false;
+        plViewersText.textContent = `${total} dilihat · ${list.length} pengunjung`;
+        plViewersAvatars.innerHTML = list
+          .slice(0, 3)
+          .map((v) =>
+            v.avatar
+              ? `<span class="viewer-mini-av"><img src="${NM.esc(v.avatar)}" alt=""></span>`
+              : `<span class="viewer-mini-av">${NM.esc((v.name?.[0] || 'T').toUpperCase())}</span>`
+          )
+          .join('');
+      }
+
+      function openViewersDialog() {
+        const list = viewersData.viewers || [];
+        plViewersSub.textContent = `${viewersData.views || 0} total kunjungan · ${list.length} pengunjung unik`;
+        if (!list.length) {
+          plViewersList.innerHTML = `<div class="state-box"><div class="state-title">Belum ada pengunjung</div><p class="state-desc">Pengunjung yang membuka halaman playlist publik ini akan muncul di sini.</p></div>`;
+        } else {
+          plViewersList.innerHTML = list
+            .map(
+              (v) => `
+              <div class="viewer-row">
+                <div class="viewer-av">${v.avatar ? `<img src="${NM.esc(v.avatar)}" alt="">` : NM.esc((v.name?.[0] || 'T').toUpperCase())}</div>
+                <div class="viewer-copy">
+                  <div class="viewer-name">${NM.esc(v.name || 'Tamu')}</div>
+                  <div class="viewer-time">Membuka playlist · ${NM.esc(relTime(v.viewedAt))}</div>
+                </div>
+              </div>`
+            )
+            .join('');
+        }
+        plViewersDialog.showModal();
+      }
+
+      plViewersBtn?.addEventListener('click', openViewersDialog);
+      document.getElementById('plViewersCloseBtn')?.addEventListener('click', () => plViewersDialog.close());
+      plViewersDialog?.addEventListener('click', (e) => {
+        if (e.target === plViewersDialog) plViewersDialog.close();
+      });
+
+      async function syncPublicViewers() {
+        if (isLikedPage || !window.NM_API) return;
+        const owned = isOwnedLocally();
+        if (!owned) {
+          try {
+            const res = await NM_API.publicPlaylist(plId);
+            if (res?.playlist) {
+              remotePublicPl = res.playlist;
+              viewersData = { views: res.playlist.views || 0, viewers: res.playlist.viewers || [] };
+              renderPage();
+            }
+          } catch (e) {}
+        }
+        const pl = getActivePlaylist();
+        if (pl.isPrivate) return;
+        const prof = NM.getProfile ? NM.getProfile() : { name: 'Tamu', avatar: '' };
+        const st = NM.get();
+        const viewerName = st.user ? prof.name : 'Tamu';
+        try {
+          if (owned) {
+            await NM_API.publishPlaylist({
+              id: pl.id,
+              name: pl.name,
+              desc: pl.desc || '',
+              cover: NM.getPlaylistMedia()[pl.id]?.cover || '',
+              ownerName: prof.name,
+              ownerAvatar: prof.avatar || '',
+              tracks: pl.tracks || []
+            });
+          }
+          const viewRes = await NM_API.recordPlaylistView(pl.id, {
+            name: viewerName,
+            avatar: st.user ? prof.avatar || '' : '',
+            key: st.user ? `u:${viewerName.toLowerCase()}` : `g:${sessionStorage.getItem('nm-sid') || 'guest'}`
+          });
+          if (viewRes) {
+            viewersData = { views: viewRes.views || 0, viewers: viewRes.viewers || [] };
+            renderViewersBadge();
+          }
+        } catch (e) {}
+      }
+
+      function normalizeTrack(item) {
+        if (typeof item === 'string') {
+          return NM.getCatalog().find((c) => c.t === item) || { t: item, a: 'NeyhraMusic', d: 0, img: '' };
+        }
+        return item;
+      }
+
+      function totalMinutes(list) {
+        const secs = list.reduce((acc, t) => acc + (Number(t.d) || 0), 0);
+        return Math.round(secs / 60);
+      }
+
+      function renderMedia() {
+        const media = NM.getPlaylistMedia()[plId] || {};
+        const hasCustomCover = Boolean(media.cover);
+        const hasCustomBanner = Boolean(media.banner);
+        plResetMediaBtn.hidden = !(hasCustomCover || hasCustomBanner);
+
+        /* Custom or auto banner */
+        const fallbackBanner = tracks.find((t) => t.img)?.img || '';
+        const bannerSrc = hasCustomBanner ? media.banner : (fallbackBanner ? NM_API.hdThumb(fallbackBanner, 1080) : '');
+        if (bannerSrc) {
+          plBannerImg.setAttribute('src', bannerSrc);
+          NM.hydrateMediaSlots(plBannerSlot);
+        } else {
+          plBannerImg.removeAttribute('src');
+          plBannerSlot.classList.remove('has-img');
+        }
+
+        /* Custom cover OR 2x2 collage of top 4 tracks */
+        if (hasCustomCover) {
+          plCustomCover.src = media.cover;
+          plCustomCover.hidden = false;
+          plCollage.hidden = true;
+        } else {
+          plCustomCover.hidden = true;
+          plCollage.hidden = false;
+          const top4 = tracks.slice(0, 4);
+          if (top4.length <= 1) {
+            plCollage.classList.add('is-single');
+            const img = top4[0]?.img ? NM_API.hdThumb(top4[0].img, 544) : '';
+            plCollage.innerHTML = `<div class="cover-collage-cell">${img ? `<img src="${NM.esc(img)}" alt="" referrerpolicy="no-referrer">` : NM.icons.note}</div>`;
+          } else {
+            plCollage.classList.remove('is-single');
+            const cells = [];
+            for (let i = 0; i < 4; i++) {
+              const item = top4[i] || top4[i % top4.length];
+              const img = item?.img ? NM_API.hdThumb(item.img, 544) : '';
+              cells.push(`<div class="cover-collage-cell">${img ? `<img src="${NM.esc(img)}" alt="" referrerpolicy="no-referrer">` : NM.icons.note}</div>`);
+            }
+            plCollage.innerHTML = cells.join('');
+          }
+        }
+      }
+
+      function renderPage() {
+        const pl = getActivePlaylist();
+        tracks = (pl.tracks || []).map(normalizeTrack);
+        NM.registerCatalog(tracks);
+
+        const canEdit = isOwnedLocally();
+        document.title = `${pl.name} · NeyhraMusic`;
+        plTypeEl.textContent = isLikedPage ? 'Koleksi Pribadi' : pl.isPrivate ? 'Playlist Privat' : pl.ownerName && !canEdit ? `Playlist Publik · Oleh ${pl.ownerName}` : 'Playlist Publik';
+        plTitleEl.innerHTML = !canEdit
+          ? NM.esc(pl.name)
+          : `<span>${NM.esc(pl.name)}</span><span class="pl-title-pencil" aria-hidden="true">${NM.icons.pencil}</span>`;
+        plTitleEl.classList.toggle('is-editable', canEdit);
+        plTitleEl.title = !canEdit ? '' : 'Klik untuk ubah nama & detail playlist';
+        const mins = totalMinutes(tracks);
+        plMetaEl.textContent = `${tracks.length} lagu${mins ? ` · ${mins} mnt` : ''}${pl.desc ? ` · ${pl.desc}` : ''}`;
+        plAddToggleBtn.hidden = !canEdit;
+        const moreWrap = document.getElementById('plMoreWrap');
+        if (moreWrap) moreWrap.hidden = !canEdit;
+        const privLabel = document.getElementById('plMenuPrivateLabel');
+        if (privLabel) privLabel.textContent = pl.isPrivate ? 'Jadikan publik' : 'Jadikan privat';
+
+        renderViewersBadge();
+        renderMedia();
+        renderTracks();
+        syncPlayBtn();
+      }
+
+      function renderTracks() {
+        const q = searchQuery.toLowerCase();
+        visibleTracks = tracks.filter(
+          (t) => !q || t.t.toLowerCase().includes(q) || (t.a || '').toLowerCase().includes(q)
+        );
+
+        if (!visibleTracks.length) {
+          plTrackList.innerHTML = `
+            <div class="state-box">
+              <div class="state-title">${searchQuery ? 'Lagu tidak ditemukan' : 'Playlist masih kosong'}</div>
+              <p class="state-desc">${searchQuery ? `Tidak ada lagu cocok dengan "${NM.esc(searchQuery)}".` : isLikedPage ? 'Klik ikon hati pada lagu mana pun untuk menyimpannya di sini.' : 'Klik tombol Tambah Lagu di atas untuk mengisi playlist ini.'}</p>
+            </div>`;
+          return;
+        }
+
+        plTrackList.innerHTML = visibleTracks
+          .map((t, i) => {
+            const rowHtml = NM.trackRow({ ...t, al: t.a }, i, { wide: true });
+            return rowHtml;
+          })
+          .join('');
+        NM.hydrateMediaSlots(plTrackList);
+      }
+
+      /* Hydrate missing thumbnails for top 4 tracks so 2x2 collage always displays real HD covers */
+      async function hydrateMissingCovers() {
+        const pl = getActivePlaylist();
+        if (isLikedPage || !window.NM_API) return;
+        let changed = false;
+        const top = (pl.tracks || []).slice(0, 4);
+        await Promise.all(
+          top.map(async (t) => {
+            if (!t || !t.id || (t.img && !t.img.includes('default'))) return;
+            try {
+              const res = await NM_API.song(t.id, false);
+              const thumb = NM_API.bestThumb(res.song?.thumbnails, 544);
+              if (thumb) {
+                t.img = thumb;
+                if (res.song?.durationSeconds) t.d = res.song.durationSeconds;
+                changed = true;
+              }
+            } catch (e) {}
+          })
+        );
+        if (changed) {
+          const all = NM.getPlaylists();
+          NM.savePlaylists(all);
+          renderPage();
+        }
+      }
+
+      /* Image uploads (Cover & Banner) */
+      const coverFile = document.getElementById('plCoverFile');
+      const bannerFile = document.getElementById('plBannerFile');
+
+      document.getElementById('plCoverEditBtn').addEventListener('click', () => coverFile.click());
+      document.getElementById('plBannerEditBtn').addEventListener('click', () => bannerFile.click());
+
+      coverFile.addEventListener('change', async () => {
+        const file = coverFile.files?.[0];
+        if (!file) return;
+        try {
+          const dataUrl = await NM.resizeImageFile(file, 640, 640, 0.84);
+          NM.setPlaylistMedia(plId, { cover: dataUrl });
+          renderMedia();
+          if (plEditDialog?.open) syncEditDialogCover();
+          NM.announce('Cover playlist berhasil diperbarui.');
+        } catch (err) {
+          NM.announce(err.message);
+        }
+        coverFile.value = '';
+      });
+
+      bannerFile.addEventListener('change', async () => {
+        const file = bannerFile.files?.[0];
+        if (!file) return;
+        try {
+          const dataUrl = await NM.resizeImageFile(file, 1440, 560, 0.82);
+          NM.setPlaylistMedia(plId, { banner: dataUrl });
+          renderMedia();
+          NM.announce('Banner playlist berhasil diperbarui.');
+        } catch (err) {
+          NM.announce(err.message);
+        }
+        bannerFile.value = '';
+      });
+
+      plResetMediaBtn.addEventListener('click', () => {
+        NM.clearPlaylistMedia(plId);
+        renderMedia();
+        NM.announce('Gambar playlist dikembalikan ke kolase otomatis.');
+      });
+
+      /* Inline add tracks via YouTube Music search */
+      plAddToggleBtn.addEventListener('click', () => {
+        plAddPanel.hidden = !plAddPanel.hidden;
+        if (!plAddPanel.hidden) plAddInput.focus();
+      });
+
+      plAddForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const q = plAddInput.value.trim();
+        if (!q) return;
+        plAddResults.innerHTML = `<div class="loading-banner visible"><span class="spinner"></span><span>Mencari "${NM.esc(q)}"...</span></div>`;
+        try {
+          const res = await NM_API.search(q, 'songs');
+          const found = (res.results || []).map(NM_API.mapTrack).filter(Boolean).slice(0, 6);
+          if (!found.length) {
+            plAddResults.innerHTML = `<p class="section-sub">Tidak ada lagu ditemukan untuk "${NM.esc(q)}".</p>`;
+            return;
+          }
+          plAddResults.innerHTML = `
+            <div class="collection-list">
+              ${found
+                .map(
+                  (t, i) => `
+                <div class="collection-item">
+                  <div class="collection-item-btn">
+                    <span class="collection-item-title">${NM.esc(t.t)}</span>
+                    <span class="collection-item-artist">${NM.esc(t.a)}${t.d ? ' · ' + NM.fmt(t.d) : ''}</span>
+                  </div>
+                  <button type="button" class="btn btn-primary" data-add-idx="${i}">Tambah</button>
+                </div>`
+                )
+                .join('')}
+            </div>`;
+          plAddResults.querySelectorAll('[data-add-idx]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const chosen = found[Number(btn.dataset.addIdx)];
+              const all = NM.getPlaylists();
+              const target = all.find((p) => p.id === plId);
+              if (target && chosen) {
+                target.tracks = target.tracks || [];
+                target.tracks.push(chosen);
+                NM.savePlaylists(all);
+                btn.textContent = 'Ditambahkan';
+                btn.disabled = true;
+                renderPage();
+              }
+            });
+          });
+        } catch (err) {
+          plAddResults.innerHTML = `<p class="form-error">${NM.esc(err.message)}</p>`;
+        }
+      });
+
+      function currentInPlaylist() {
+        const st = NM.get();
+        const c = st.queue[st.i];
+        return c && tracks.some((t) => (t.id && c.id ? t.id === c.id : t.t === c.t)) ? c : null;
+      }
+
+      function syncPlayBtn() {
+        const playing = Boolean(currentInPlaylist() && NM.get().playing);
+        plPlayBtn.innerHTML = `${playing ? NM.icons.pause : NM.icons.play}<span>${playing ? 'Jeda' : 'Putar'}</span>`;
+      }
+
+      plPlayBtn.addEventListener('click', () => {
+        if (currentInPlaylist()) NM.toggle();
+        else if (tracks.length) NM.play(tracks, 0, getActivePlaylist().name);
+      });
+
+      /* ---------- Edit Details Modal & 3-Dot Playlist Menu ---------- */
+      const plMoreBtn = document.getElementById('plMoreBtn');
+      const plMoreMenu = document.getElementById('plMoreMenu');
+      const plEditDialog = document.getElementById('plEditDialog');
+      const plEditForm = document.getElementById('plEditForm');
+      const plEditName = document.getElementById('plEditName');
+      const plEditDesc = document.getElementById('plEditDesc');
+      const plEditError = document.getElementById('plEditError');
+      const plEditPrivateBtn = document.getElementById('plEditPrivateBtn');
+      const plEditPrivateText = document.getElementById('plEditPrivateText');
+      const plEditCollage = document.getElementById('plEditCollage');
+      const plEditCustomCover = document.getElementById('plEditCustomCover');
+      let draftPrivate = false;
+
+      function closeMoreMenu() {
+        plMoreMenu?.classList.remove('open');
+        plMoreBtn?.setAttribute('aria-expanded', 'false');
+      }
+
+      function syncEditDialogCover() {
+        const media = NM.getPlaylistMedia()[plId] || {};
+        if (media.cover) {
+          plEditCustomCover.src = media.cover;
+          plEditCustomCover.hidden = false;
+          plEditCollage.hidden = true;
+        } else {
+          plEditCustomCover.hidden = true;
+          plEditCollage.hidden = false;
+          plEditCollage.className = plCollage.className;
+          plEditCollage.innerHTML = plCollage.innerHTML;
+        }
+      }
+
+      function syncDraftPrivateBtn() {
+        plEditPrivateBtn.setAttribute('aria-pressed', String(draftPrivate));
+        plEditPrivateText.textContent = draftPrivate ? 'Playlist privat' : 'Jadikan privat';
+      }
+
+      function openEditDialog() {
+        if (isLikedPage) return;
+        closeMoreMenu();
+        const pl = getActivePlaylist();
+        plEditName.value = pl.name || '';
+        plEditDesc.value = pl.desc || '';
+        plEditError.textContent = '';
+        draftPrivate = Boolean(pl.isPrivate);
+        syncDraftPrivateBtn();
+        syncEditDialogCover();
+        plEditDialog.showModal();
+        plEditName.focus();
+      }
+
+      plTitleEl.addEventListener('click', openEditDialog);
+      plTitleEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openEditDialog();
+        }
+      });
+
+      document.getElementById('plEditCloseBtn')?.addEventListener('click', () => plEditDialog.close());
+      document.getElementById('plEditCoverBtn')?.addEventListener('click', () => coverFile.click());
+      plEditDialog?.addEventListener('click', (e) => {
+        if (e.target === plEditDialog) plEditDialog.close();
+      });
+
+      plEditPrivateBtn?.addEventListener('click', () => {
+        draftPrivate = !draftPrivate;
+        syncDraftPrivateBtn();
+      });
+
+      plEditForm?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const nextName = (plEditName.value || '').trim();
+        const nextDesc = (plEditDesc.value || '').trim();
+        if (nextName.length < 1) {
+          plEditError.textContent = 'Nama playlist tidak boleh kosong.';
+          plEditName.focus();
+          return;
+        }
+        const all = NM.getPlaylists();
+        const target = all.find((p) => p.id === plId);
+        if (target) {
+          target.name = nextName;
+          target.desc = nextDesc;
+          target.isPrivate = draftPrivate;
+          NM.savePlaylists(all);
+          renderPage();
+          NM.toast('Detail playlist disimpan.');
+        }
+        plEditDialog.close();
+      });
+
+      plMoreBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const willOpen = !plMoreMenu.classList.contains('open');
+        plMoreMenu.classList.toggle('open', willOpen);
+        plMoreBtn.setAttribute('aria-expanded', String(willOpen));
+      });
+
+      document.addEventListener('click', (e) => {
+        if (!e.target.closest('#plMoreWrap')) closeMoreMenu();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeMoreMenu();
+      });
+
+      plMoreMenu?.addEventListener('click', async (e) => {
+        const btn = e.target.closest('[data-pl-act]');
+        if (!btn) return;
+        const act = btn.dataset.plAct;
+        closeMoreMenu();
+        const all = NM.getPlaylists();
+        const idx = all.findIndex((p) => p.id === plId);
+        const target = idx >= 0 ? all[idx] : null;
+        if (!target) return;
+
+        if (act === 'edit') {
+          openEditDialog();
+        } else if (act === 'private') {
+          target.isPrivate = !target.isPrivate;
+          NM.savePlaylists(all);
+          renderPage();
+          NM.toast(target.isPrivate ? 'Playlist diubah menjadi privat.' : 'Playlist diubah menjadi publik.');
+        } else if (act === 'queue') {
+          if (!tracks.length) {
+            NM.toast('Playlist masih kosong.');
+            return;
+          }
+          const st = NM.get();
+          if (!st.queue.length) {
+            NM.play(tracks, 0, target.name);
+          } else {
+            st.queue.push(...tracks);
+            NM.toast(`${tracks.length} lagu ditambahkan ke antrean.`);
+            document.dispatchEvent(new CustomEvent('nm:change'));
+          }
+        } else if (act === 'duplicate') {
+          const newId = 'pl-' + Date.now();
+          const copy = {
+            id: newId,
+            name: `${target.name} (Salinan)`,
+            desc: target.desc || '',
+            isPrivate: Boolean(target.isPrivate),
+            tracks: JSON.parse(JSON.stringify(target.tracks || []))
+          };
+          all.unshift(copy);
+          NM.savePlaylists(all);
+          const media = NM.getPlaylistMedia()[plId];
+          if (media) NM.setPlaylistMedia(newId, media);
+          NM.toast(`Playlist "${copy.name}" dibuat.`);
+          window.location.href = `playlist.html?id=${encodeURIComponent(newId)}`;
+        } else if (act === 'copy-link') {
+          const url = window.location.href;
+          try {
+            await navigator.clipboard.writeText(url);
+            NM.toast('Link playlist disalin.');
+          } catch (err) {
+            NM.toast('Gagal menyalin link.');
+          }
+        } else if (act === 'delete') {
+          all.splice(idx, 1);
+          NM.savePlaylists(all);
+          NM.clearPlaylistMedia(plId);
+          NM_API?.unpublishPlaylist(plId).catch(() => {});
+          NM.toast(`Playlist "${target.name}" dihapus.`);
+          window.location.href = 'index.html';
+        }
+      });
+
+      NM.bindTrackContainer(plTrackList, () => visibleTracks, () => getActivePlaylist().name);
+      document.addEventListener('nm:change', () => {
+        if (isLikedPage) renderPage();
+        else syncPlayBtn();
+      });
+      document.addEventListener('nm:playlist-updated', renderPage);
+      document.addEventListener('nm:search', (e) => {
+        searchQuery = e.detail.query || '';
+        renderTracks();
+      });
+
+      renderPage();
+      hydrateMissingCovers();
+      syncPublicViewers();
+    });
+  </script>
+</body>
+</html>

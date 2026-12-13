@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="color-scheme" content="dark">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0e0e0e">
+  <meta name="description" content="NeyhraMusic: streaming musik modern dengan rekomendasi personal, lirik tersinkronisasi, terjemahan, dan impor playlist.">
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <title>Beranda · NeyhraMusic</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>try{var p=JSON.parse(localStorage.getItem("nm-prefs-v1")||"{}");if(p.theme&&p.theme!=="monochrome")document.documentElement.setAttribute("data-theme",p.theme);}catch(e){}</script>
+  <link rel="stylesheet" href="shared.css">
+</head>
+<body data-page="home">
+  <div class="app">
+    <aside class="rail" id="nmRail" aria-label="Menu samping"></aside>
+
+    <div class="workspace" id="nmWorkspace">
+      <main class="page-main" id="main-content">
+
+        <!-- SERVER STATUS NOTICE (shown only if server is not running) -->
+        <div class="api-banner" id="apiBanner" role="status" aria-live="polite">
+          <div class="api-banner-text" id="apiBannerText"></div>
+          <div class="section-tools">
+            <button type="button" class="btn btn-primary" id="apiRetryBtn">Coba Muat Ulang</button>
+          </div>
+        </div>
+
+        <!-- HERO STAGE -->
+        <section class="hero-stage" aria-label="Sorotan utama">
+          <div class="hero-banner hero-banner--rotator" id="heroBanner">
+            <div class="hero-slides" id="heroSlides" aria-hidden="true">
+              <img class="hero-slide is-active" src="assets/banners/banner-1.png" alt="" width="1280" height="720" fetchpriority="high" decoding="async">
+              <img class="hero-slide" src="assets/banners/banner-2.png" alt="" width="1280" height="720" loading="lazy" decoding="async">
+              <img class="hero-slide" src="assets/banners/banner-3.png" alt="" width="1280" height="720" loading="lazy" decoding="async">
+            </div>
+            <div class="hero-scrim" aria-hidden="true"></div>
+            <div class="hero-dots" id="heroDots" role="tablist" aria-label="Pilih gambar banner">
+              <button type="button" class="hero-dot is-active" data-slide="0" aria-label="Banner 1" aria-selected="true"></button>
+              <button type="button" class="hero-dot" data-slide="1" aria-label="Banner 2" aria-selected="false"></button>
+              <button type="button" class="hero-dot" data-slide="2" aria-label="Banner 3" aria-selected="false"></button>
+            </div>
+            <div class="hero-content">
+              <h1 class="hero-title">NeyhraMusic v1.0 telah rilis</h1>
+              <div class="hero-bottom">
+                <p class="hero-subtitle">Putar rilisan baru, tangga lagu, mood, dan pencarian lagu langsung dalam satu aplikasi.</p>
+                <div class="hero-actions">
+                  <button type="button" class="btn btn-primary btn-pill" id="listenBtn">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path class="f" d="M8 5.5v13l11-6.5z"/></svg>
+                    <span>Dengarkan Musik</span>
+                  </button>
+                  <a class="btn btn-secondary btn-pill" id="heroArtistLink" href="profil.html?user=neyhra">Lihat Profil Neyhra</a>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <aside class="spotlight-card" aria-label="Artis pilihan">
+            <div class="spotlight-head">
+              <span class="spotlight-label">Artis pilihan</span>
+            </div>
+            <div class="spotlight-body">
+              <div class="media-slot spotlight-avatar" id="spotlightAvatarSlot">
+                <!-- Tambahkan src="foto-artis.jpg" saat foto artis siap -->
+                <img id="spotlightAvatarImg" alt="Foto artis pilihan" width="72" height="72" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+                <div class="media-placeholder" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><circle class="s" cx="12" cy="8" r="4"/><path class="s" d="M5 20a7 7 0 0 1 14 0"/></svg>
+                </div>
+              </div>
+              <div>
+                <h2 class="spotlight-name" id="spotlightName">Neon Nara</h2>
+                <p class="spotlight-meta" id="spotlightMeta">Electronic · Synthwave · Indonesia</p>
+              </div>
+            </div>
+            <div class="spotlight-actions">
+              <button type="button" class="btn btn-primary" id="spotlightPlayBtn">Putar Lagu</button>
+              <a class="btn btn-secondary" id="spotlightProfileLink" href="artis.html">Buka Profil</a>
+            </div>
+          </aside>
+        </section>
+
+        <!-- FEED TABS -->
+        <div class="tabs" role="tablist" aria-label="Sumber katalog musik">
+          <button type="button" class="tab-btn" role="tab" id="tab-home" aria-selected="true" aria-controls="panel-tracks" data-feed="home">Beranda</button>
+          <button type="button" class="tab-btn" role="tab" id="tab-explore" aria-selected="false" aria-controls="panel-tracks" data-feed="explore">Jelajah</button>
+          <button type="button" class="tab-btn" role="tab" id="tab-charts" aria-selected="false" aria-controls="panel-tracks" data-feed="charts">Tangga Lagu</button>
+          <button type="button" class="tab-btn" role="tab" id="tab-moods" aria-selected="false" aria-controls="panel-tracks" data-feed="moods">Mood &amp; Genre</button>
+        </div>
+
+        <!-- MOOD CHIPS (shown on Mood & Genre tab) -->
+        <div class="mood-chips" id="moodChips" hidden></div>
+
+        <!-- LOADING INDICATOR (R-27) -->
+        <div class="loading-banner" id="homeLoading" role="status" aria-live="polite">
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="homeLoadingText">Memuat katalog musik...</span>
+        </div>
+
+        <!-- TRACKS SECTION -->
+        <section class="content-section" id="panel-tracks" role="tabpanel" aria-labelledby="tab-home">
+          <div class="section-header">
+            <div>
+              <h2 class="section-title" id="songsHeading">Lagu Baru Terbaik</h2>
+              <p class="section-sub" id="songsMeta"></p>
+            </div>
+            <div class="grid-cols-toggle" role="group" aria-label="Tampilan jumlah kolom lagu">
+              <button type="button" class="grid-col-btn" data-cols="2" aria-pressed="true" aria-label="Tampilan 2 kolom" title="2 kolom">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><rect class="s" x="3" y="4" width="8" height="7" rx="1.5"/><rect class="s" x="13" y="4" width="8" height="7" rx="1.5"/><rect class="s" x="3" y="13" width="8" height="7" rx="1.5"/><rect class="s" x="13" y="13" width="8" height="7" rx="1.5"/></svg>
+              </button>
+              <button type="button" class="grid-col-btn" data-cols="4" aria-pressed="false" aria-label="Tampilan 4 kolom" title="4 kolom">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><rect class="s" x="2.5" y="4.5" width="3.5" height="6" rx="1"/><rect class="s" x="7.8" y="4.5" width="3.5" height="6" rx="1"/><rect class="s" x="13.1" y="4.5" width="3.5" height="6" rx="1"/><rect class="s" x="18.4" y="4.5" width="3.5" height="6" rx="1"/><rect class="s" x="2.5" y="13.5" width="3.5" height="6" rx="1"/><rect class="s" x="7.8" y="13.5" width="3.5" height="6" rx="1"/><rect class="s" x="13.1" y="13.5" width="3.5" height="6" rx="1"/><rect class="s" x="18.4" y="13.5" width="3.5" height="6" rx="1"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="track-grid" id="songList"></div>
+        </section>
+
+        <!-- COLLECTIONS / RECOMMENDATIONS SECTION -->
+        <section class="content-section" aria-labelledby="recHeading">
+          <div class="section-header">
+            <div>
+              <h2 class="section-title" id="recHeading">Rekomendasi untuk kamu</h2>
+              <p class="section-sub" id="recMeta"></p>
+            </div>
+            <div class="section-tools">
+              <button type="button" class="btn btn-secondary" id="toggleRecBtn" aria-expanded="false">Lihat Semua</button>
+            </div>
+          </div>
+          <div class="card-shelf" id="recGrid"></div>
+        </section>
+
+        <!-- ADDITIONAL LIVE SHELVES FROM YOUTUBE MUSIC -->
+        <div id="extraShelves"></div>
+
+      </main>
+    </div>
+  </div>
+
+  <script src="api.js" defer></script>
+  <script src="shared.js" defer></script>
+  <script>
+    window.addEventListener('DOMContentLoaded', () => {
+      /* Katalog fallback jika server simpel-ytapi belum dijalankan */
+      const fallbackSongs = [
+        { t: 'My Only Vice', a: 'Justice, The Weeknd', d: 214, img: '' },
+        { t: 'On Me', a: 'USHER', e: 1, d: 196, img: '' },
+        { t: 'ErrTime (Tiny Desk)', a: 'Cardi B', e: 1, d: 228, img: '' },
+        { t: "Don't Forget...", a: 'Imagine Dragons, Lil Baby', e: 1, d: 185, img: '' },
+        { t: 'Lose Control', a: 'Teddy Swims', e: 1, d: 210, img: '' },
+        { t: 'Beautiful Things', a: 'Benson Boone', d: 181, img: '' },
+        { t: 'Greedy', a: 'Tate McRae', e: 1, d: 132, img: '' },
+        { t: 'Feather', a: 'Sabrina Carpenter', e: 1, d: 185, img: '' },
+        { t: 'Stick Season', a: 'Noah Kahan', d: 182, img: '' },
+        { t: 'Paint The Town Red', a: 'Doja Cat', e: 1, d: 231, img: '' },
+        { t: 'Water', a: 'Tyla', d: 200, img: '' },
+        { t: 'Lovin On Me', a: 'Jack Harlow', e: 1, d: 138, img: '' }
+      ];
+
+      const fallbackRecs = [
+        { t: 'Playlist Harian', d: 'Kumpulan lagu pilihan untuk menemani hari', img: '', startIdx: 0, slotLabel: 'Slot cover playlist' },
+        { t: 'Trending Now', d: 'Lagu populer minggu ini', img: '', startIdx: 2, slotLabel: 'Slot cover' },
+        { t: 'Chill Vibes', d: 'Santai dan fokus', img: '', startIdx: 5, slotLabel: 'Slot cover' },
+        { t: 'Rock Classics', d: 'Pilihan rock klasik', img: '', startIdx: 8, slotLabel: 'Slot cover' },
+        { t: 'Lo-fi Beats', d: 'Untuk belajar dan kerja', img: '', startIdx: 10, slotLabel: 'Slot cover' },
+        { t: 'Senja Pulang', d: 'Teman perjalanan sore', img: '', startIdx: 4, slotLabel: 'Slot cover' },
+        { t: 'Larut Malam', d: 'Ritme tenang menjelang tidur', img: '', startIdx: 7, slotLabel: 'Slot cover' }
+      ];
+
+      const fallbackSpotlight = [
+        { t: 'Neon Rain', a: 'Neon Nara', d: 204, img: '' },
+        { t: 'Chrome Hearts', a: 'Neon Nara', d: 187, img: '' }
+      ];
+
+      const songListEl = document.getElementById('songList');
+      const songsHeadingEl = document.getElementById('songsHeading');
+      const songsMetaEl = document.getElementById('songsMeta');
+      const recGridEl = document.getElementById('recGrid');
+      const recHeadingEl = document.getElementById('recHeading');
+      const recMetaEl = document.getElementById('recMeta');
+      const extraShelvesEl = document.getElementById('extraShelves');
+      const toggleRecBtn = document.getElementById('toggleRecBtn');
+      const loadingEl = document.getElementById('homeLoading');
+      const loadingTextEl = document.getElementById('homeLoadingText');
+      const apiBannerEl = document.getElementById('apiBanner');
+      const apiBannerTextEl = document.getElementById('apiBannerText');
+      const moodChipsEl = document.getElementById('moodChips');
+      const tabs = [...document.querySelectorAll('.tab-btn')];
+
+      let apiOnline = false;
+      let activeFeed = 'home';
+      let searchQuery = '';
+      let searchTimer = null;
+      let showAllRecs = false;
+      let songs = [...fallbackSongs];
+      let recommendations = [...fallbackRecs];
+      let spotlightQueue = [...fallbackSpotlight];
+      let visibleSongs = songs;
+      let visibleRecs = recommendations;
+      let moodsCache = [];
+
+      function setLoading(on, text = 'Memuat katalog musik...') {
+        loadingTextEl.textContent = text;
+        loadingEl.classList.toggle('visible', on);
+      }
+
+      function showOfflineBanner(reason) {
+        apiOnline = false;
+        apiBannerTextEl.innerHTML = `<strong>Mode contoh lokal.</strong> Server NeyhraMusic belum aktif (${NM.esc(reason)}). Jalankan <code>npm start</code> lalu buka <code>http://localhost:3000</code>.`;
+        apiBannerEl.classList.add('visible');
+      }
+
+      function hideOfflineBanner() {
+        apiOnline = true;
+        apiBannerEl.classList.remove('visible');
+      }
+
+      function updateSpotlightFromData(tracksList, cardsList) {
+        const artistCard = cardsList.find((c) => c.kind === 'artist' && c.id);
+        const trackWithArtist = tracksList.find((t) => t.artistId);
+        const artistId = artistCard?.id || trackWithArtist?.artistId || '';
+        const artistName = artistCard?.t || (trackWithArtist ? trackWithArtist.a.split(',')[0].trim() : 'Neon Nara');
+        const artistImg = artistCard?.img || trackWithArtist?.img || '';
+
+        if (!artistId) return;
+        document.getElementById('spotlightName').textContent = artistName;
+        document.getElementById('spotlightMeta').textContent = 'Artis dari katalog aktif';
+        const href = NM.artistHref(artistId);
+        document.getElementById('spotlightProfileLink').setAttribute('href', href);
+
+        if (artistImg) {
+          const av = document.getElementById('spotlightAvatarImg');
+          av.setAttribute('src', artistImg);
+          NM.hydrateMediaSlots(document.getElementById('spotlightAvatarSlot'));
+        }
+        const byArtist = tracksList.filter((t) => t.artistId === artistId);
+        if (byArtist.length) spotlightQueue = byArtist;
+      }
+
+      function extractFromSections(sections = []) {
+        const foundTracks = [];
+        const foundCards = [];
+        const seenTrack = new Set();
+        const seenCard = new Set();
+
+        for (const sec of sections) {
+          for (const item of sec.items || []) {
+            if (!item || !item.id) continue;
+            if (item.type === 'song' || item.type === 'video') {
+              if (!seenTrack.has(item.id)) {
+                seenTrack.add(item.id);
+                const mapped = NM_API.mapTrack(item);
+                if (mapped) foundTracks.push(mapped);
+              }
+            } else if (['album', 'ep', 'single', 'artist'].includes(item.type)) {
+              if (!seenCard.has(item.id)) {
+                seenCard.add(item.id);
+                const mapped = NM_API.mapCollectionCard(item);
+                if (mapped) foundCards.push(mapped);
+              }
+            }
+          }
+        }
+        return { foundTracks, foundCards };
+      }
+
+      function renderExtraShelves(shelves = []) {
+        if (!extraShelvesEl) return;
+        const valid = shelves.filter((sh) => sh && sh.cards && sh.cards.length >= 1).slice(0, 5);
+        if (!valid.length) {
+          extraShelvesEl.innerHTML = '';
+          return;
+        }
+
+        // Visual variations: 0 = frameless 1-row carousel, 1 = framed 1-row carousel, 2 = frameless grid, 3 = frameless 1-row carousel
+        const variants = [
+          { carousel: true, frameless: true },
+          { carousel: true, frameless: false },
+          { carousel: false, frameless: true },
+          { carousel: true, frameless: true }
+        ];
+
+        extraShelvesEl.innerHTML = valid
+          .map((sh, sIdx) => {
+            const v = sh.variant || variants[sIdx % variants.length];
+            const cls = [
+              v.carousel ? 'shelf-carousel' : 'card-shelf',
+              v.frameless ? 'card-shelf--frameless' : ''
+            ]
+              .filter(Boolean)
+              .join(' ');
+            const moreHtml = sh.moreHref
+              ? `<a class="shelf-more-link" href="${NM.esc(sh.moreHref)}">${NM.esc(sh.moreLabel || 'Lihat selengkapnya')}</a>`
+              : '';
+            const cardsHtml = sh.cards.map((item, cIdx) => NM.mediaCard(item, cIdx)).join('');
+            const bodyHtml = v.carousel
+              ? `<div class="shelf-carousel-wrap" data-carousel-wrap>
+                  <button type="button" class="shelf-edge-btn shelf-edge-btn--left" data-scroll="-1" aria-label="Geser ke kiri">${NM.icons.back}</button>
+                  <div class="${cls}" data-carousel-track>${cardsHtml}</div>
+                  <button type="button" class="shelf-edge-btn shelf-edge-btn--right" data-scroll="1" aria-label="Geser ke kanan">${NM.icons.forward}</button>
+                </div>`
+              : `<div class="${cls}">${cardsHtml}</div>`;
+            return `
+          <section class="content-section" data-extra-shelf="${sIdx}">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title">${NM.esc(sh.title)}</h2>
+                <p class="section-sub">${NM.esc(sh.sub)}</p>
+              </div>
+              ${moreHtml}
+            </div>
+            ${bodyHtml}
+          </section>`;
+          })
+          .join('');
+        NM.hydrateMediaSlots(extraShelvesEl);
+
+        extraShelvesEl.querySelectorAll('[data-extra-shelf]').forEach((secEl) => {
+          const sIdx = Number(secEl.dataset.extraShelf);
+          const cards = valid[sIdx]?.cards || [];
+          NM.bindCardContainer(
+            secEl,
+            (cIdx, trigger) => {
+              const item = cards[cIdx];
+              if (!item) return;
+              if (item.kind === 'track' && item.track) {
+                const queue = cards.map((c) => c.track).filter(Boolean);
+                const qIdx = queue.findIndex((t) => (t.id && item.track.id ? t.id === item.track.id : t.t === item.track.t));
+                NM.play(queue, qIdx >= 0 ? qIdx : 0, valid[sIdx]?.title || 'Baru Saja Diputar');
+              } else if (item.id && (item.kind === 'album' || item.kind === 'playlist')) {
+                NM.openRemoteCollection(item.kind, item.id, item.t, trigger);
+              }
+            },
+            (cIdx) => cards[cIdx]
+          );
+
+          const wrapEl = secEl.querySelector('[data-carousel-wrap]');
+          const trackEl = secEl.querySelector('[data-carousel-track]');
+          if (wrapEl && trackEl) {
+            const prevBtn = wrapEl.querySelector('[data-scroll="-1"]');
+            const nextBtn = wrapEl.querySelector('[data-scroll="1"]');
+            const syncNav = () => {
+              const maxScroll = Math.max(0, trackEl.scrollWidth - trackEl.clientWidth - 4);
+              const hasLeft = trackEl.scrollLeft > 4;
+              const hasRight = trackEl.scrollLeft < maxScroll;
+              wrapEl.classList.toggle('has-left', hasLeft);
+              wrapEl.classList.toggle('has-right', hasRight);
+              if (prevBtn) prevBtn.disabled = !hasLeft;
+              if (nextBtn) nextBtn.disabled = !hasRight;
+            };
+            prevBtn?.addEventListener('click', () => {
+              trackEl.scrollBy({ left: -Math.max(340, trackEl.clientWidth * 0.78), behavior: 'smooth' });
+            });
+            nextBtn?.addEventListener('click', () => {
+              trackEl.scrollBy({ left: Math.max(340, trackEl.clientWidth * 0.78), behavior: 'smooth' });
+            });
+            trackEl.addEventListener('scroll', syncNav, { passive: true });
+            window.addEventListener('resize', syncNav);
+            requestAnimationFrame(syncNav);
+          }
+        });
+      }
+
+      function renderSongs() {
+        const q = searchQuery.toLowerCase();
+        visibleSongs = apiOnline && q
+          ? songs
+          : songs.filter((s) => !q || s.t.toLowerCase().includes(q) || s.a.toLowerCase().includes(q));
+
+        if (!visibleSongs.length) {
+          songsMetaEl.textContent = '0 hasil';
+          songListEl.innerHTML = `
+            <div class="state-box" style="grid-column: 1 / -1">
+              <div class="state-title">Lagu tidak ditemukan</div>
+              <p class="state-desc">Tidak ada lagu yang cocok${searchQuery ? ` dengan "${NM.esc(searchQuery)}"` : ''}.</p>
+              <button type="button" class="btn btn-secondary" id="resetSongSearch">Reset Pencarian</button>
+            </div>`;
+          document.getElementById('resetSongSearch')?.addEventListener('click', resetSearch);
+          return;
+        }
+
+        songsMetaEl.textContent = `${visibleSongs.length} lagu tersedia`;
+        songListEl.innerHTML = visibleSongs.map((s, i) => NM.trackRow(s, i)).join('');
+        NM.hydrateMediaSlots(songListEl);
+      }
+
+      function renderRecs() {
+        const q = searchQuery.toLowerCase();
+        const filtered = apiOnline && q
+          ? recommendations
+          : recommendations.filter((r) => !q || r.t.toLowerCase().includes(q) || r.d.toLowerCase().includes(q));
+        visibleRecs = showAllRecs || q ? filtered : filtered.slice(0, 5);
+
+        if (!visibleRecs.length) {
+          recMetaEl.textContent = '0 hasil';
+          toggleRecBtn.hidden = true;
+          recGridEl.innerHTML = `
+            <div class="state-box" style="grid-column: 1 / -1">
+              <div class="state-title">Koleksi tidak ditemukan</div>
+              <p class="state-desc">Coba kata kunci lain atau hapus pencarian untuk melihat semua rekomendasi.</p>
+              <button type="button" class="btn btn-secondary" id="resetRecSearch">Reset Pencarian</button>
+            </div>`;
+          document.getElementById('resetRecSearch')?.addEventListener('click', resetSearch);
+          return;
+        }
+
+        recMetaEl.textContent = `Menampilkan ${visibleRecs.length} dari ${filtered.length} koleksi`;
+        toggleRecBtn.hidden = filtered.length <= 5 || Boolean(q);
+        toggleRecBtn.textContent = showAllRecs ? 'Tampilkan Ringkas' : 'Lihat Semua';
+        toggleRecBtn.setAttribute('aria-expanded', String(showAllRecs));
+
+        recGridEl.innerHTML = visibleRecs
+          .map((item, idx) => NM.mediaCard(item, idx, { featured: idx === 0 }))
+          .join('');
+        NM.hydrateMediaSlots(recGridEl);
+      }
+
+      async function loadFeed(feed) {
+        activeFeed = feed;
+        moodChipsEl.hidden = feed !== 'moods';
+        tabs.forEach((tab) => {
+          const active = tab.dataset.feed === feed;
+          tab.setAttribute('aria-selected', String(active));
+          if (active) document.getElementById('panel-tracks').setAttribute('aria-labelledby', tab.id);
+        });
+
+        const headingMap = {
+          home: ['Lagu Pilihan Beranda', 'Rekomendasi untuk kamu'],
+          explore: ['Rilisan & Jelajah', 'Album dan playlist terbaru'],
+          charts: ['Tangga Lagu Populer', 'Artis & playlist teratas'],
+          moods: ['Pilihan Mood & Genre', 'Playlist sesuai suasana']
+        };
+        songsHeadingEl.textContent = headingMap[feed][0];
+        recHeadingEl.textContent = headingMap[feed][1];
+
+        setLoading(true, `Memuat ${headingMap[feed][0].toLowerCase()}...`);
+        if (!songs.length) {
+          songListEl.innerHTML = NM.skeletonTracks(8);
+          recGridEl.innerHTML = NM.skeletonCards(5);
+        }
+        try {
+          if (feed === 'moods') {
+            if (!moodsCache.length) {
+              const res = await NM_API.moods();
+              moodsCache = (res.moods || []).filter((m) => m.browseId && m.params).slice(0, 14);
+            }
+            hideOfflineBanner();
+            renderMoodChips();
+            if (moodsCache.length) {
+              await loadMoodPlaylists(moodsCache[0]);
+            }
+          } else if (feed === 'home') {
+            const taste = NM.getTasteProfile();
+            const artistIdMap = {};
+            (taste.topArtists || []).forEach((a) => {
+              if (a && a.name && a.id) artistIdMap[a.name] = a.id;
+            });
+            const [homeRes, exploreRes, chartsRes, forYouRes, publicPlRes] = await Promise.allSettled([
+              NM_API.home(),
+              NM_API.explore(),
+              NM_API.charts(),
+              taste.hasTaste
+                ? NM_API.forYou(taste.seedIds, taste.topArtists.map((a) => a.name), artistIdMap)
+                : Promise.resolve(null),
+              NM_API.publicPlaylists()
+            ]);
+            if (homeRes.status !== 'fulfilled') throw homeRes.reason;
+            hideOfflineBanner();
+            const homeData = extractFromSections(homeRes.value.sections);
+            const fy = forYouRes.status === 'fulfilled' && forYouRes.value?.personalized ? forYouRes.value : null;
+
+            if (fy && fy.tracks?.length) {
+              songs = fy.tracks.map(NM_API.mapTrack).filter(Boolean).slice(0, 16);
+              const basis = (fy.basisArtists || []).slice(0, 2).join(' & ');
+              songsHeadingEl.textContent = basis ? `Untuk Kamu · Mirip ${basis}` : 'Lagu Untuk Kamu';
+            } else {
+              songs = homeData.foundTracks.length ? homeData.foundTracks.slice(0, 16) : fallbackSongs;
+            }
+
+            const publicPlList = publicPlRes.status === 'fulfilled' ? (publicPlRes.value?.playlists || []) : [];
+            const publicPlCards = publicPlList.slice(0, 12).map((pl) => ({
+              id: pl.id,
+              kind: 'public-playlist',
+              t: pl.name,
+              d: `Oleh ${pl.ownerName} · ${pl.trackCount} lagu${pl.views ? ` · ${pl.views} dilihat` : ''}`,
+              img: pl.previewImg ? (pl.previewImg.startsWith('data:') ? pl.previewImg : NM_API.hdThumb(pl.previewImg, 544)) : '',
+              slotLabel: ''
+            }));
+
+            const exploreCards = exploreRes.status === 'fulfilled' ? extractFromSections(exploreRes.value.sections).foundCards : [];
+            const chartCards = chartsRes.status === 'fulfilled' ? extractFromSections(chartsRes.value.sections).foundCards : [];
+
+            const fyCards = fy ? (fy.collections || []).map(NM_API.mapCollectionCard).filter(Boolean) : [];
+            if (fyCards.length) {
+              recommendations = fyCards.slice(0, 12);
+              const topName = taste.topArtists[0]?.name;
+              recHeadingEl.textContent = topName ? `Karena kamu mendengarkan ${topName}` : 'Rekomendasi untuk kamu';
+            } else if (homeData.foundCards.length) {
+              recommendations = homeData.foundCards.slice(0, 12);
+            } else if (exploreCards.length || publicPlCards.length || chartCards.length) {
+              recommendations = [...publicPlCards.slice(0, 4), ...exploreCards, ...chartCards].slice(0, 12);
+            } else {
+              recommendations = fallbackRecs;
+            }
+
+            const extraShelves = [];
+            if (publicPlCards.length) {
+              extraShelves.push({
+                title: 'Playlist Publik Pengguna',
+                sub: `${publicPlCards.length} playlist dibagikan oleh pengguna NeyhraMusic`,
+                cards: publicPlCards,
+                variant: { carousel: true, frameless: false }
+              });
+            }
+            if (fy?.artistShowcase?.tracks?.length >= 2) {
+              const sc = fy.artistShowcase;
+              const scCards = sc.tracks
+                .map(NM_API.mapTrack)
+                .filter(Boolean)
+                .slice(0, 12)
+                .map((tr) => ({
+                  id: tr.id,
+                  kind: 'track',
+                  track: tr,
+                  t: tr.t,
+                  d: tr.a || sc.name,
+                  img: tr.img,
+                  slotLabel: sc.name
+                }));
+              if (scCards.length >= 2) {
+                extraShelves.push({
+                  title: `Lainnya dari ${sc.name}`,
+                  sub: `${scCards.length} lagu populer · cache aktif`,
+                  cards: scCards,
+                  moreHref: NM.artistHref(sc.id),
+                  moreLabel: 'Lihat selengkapnya',
+                  variant: { carousel: true, frameless: true }
+                });
+              }
+            }
+            if (taste.recent.length >= 2) {
+              const recentCards = taste.recent.slice(0, 8).map((r) => ({
+                id: r.id,
+                kind: 'track',
+                track: r,
+                t: r.t,
+                d: r.a,
+                img: r.img,
+                slotLabel: 'Baru diputar'
+              }));
+              extraShelves.push({ title: 'Baru Saja Diputar', sub: `${recentCards.length} lagu terakhir kamu`, cards: recentCards });
+            }
+            if (fyCards.length && homeData.foundCards.length) {
+              extraShelves.push({ title: 'Pilihan Populer Hari Ini', sub: `${homeData.foundCards.length} daftar putar`, cards: homeData.foundCards.slice(0, 12) });
+            }
+            if (exploreRes.status === 'fulfilled') {
+              const ex = extractFromSections(exploreRes.value.sections);
+              const albums = ex.foundCards.filter((c) => c.kind === 'album').slice(0, 12);
+              if (albums.length) {
+                extraShelves.push({ title: 'Album & Single Baru', sub: `${albums.length} rilisan terbaru`, cards: albums });
+              }
+            }
+            if (chartsRes.status === 'fulfilled') {
+              const ch = extractFromSections(chartsRes.value.sections);
+              const artists = ch.foundCards.filter((c) => c.kind === 'artist').slice(0, 12);
+              if (artists.length) {
+                extraShelves.push({ title: 'Artis Teratas', sub: `${artists.length} artis paling banyak didengar`, cards: artists });
+              }
+            }
+
+            NM.registerCatalog(songs);
+            updateSpotlightFromData(songs, recommendations);
+            renderSongs();
+            renderRecs();
+            renderExtraShelves(extraShelves);
+          } else {
+            const data = feed === 'explore' ? await NM_API.explore() : await NM_API.charts();
+            hideOfflineBanner();
+            const { foundTracks, foundCards } = extractFromSections(data.sections);
+            songs = foundTracks.length ? foundTracks.slice(0, 14) : fallbackSongs;
+            recommendations = foundCards.length ? foundCards.slice(0, 12) : fallbackRecs;
+            NM.registerCatalog(songs);
+            updateSpotlightFromData(songs, recommendations);
+            renderSongs();
+            renderRecs();
+            renderExtraShelves([]);
+          }
+        } catch (err) {
+          showOfflineBanner(err.message);
+          moodChipsEl.hidden = true;
+          songs = [...fallbackSongs];
+          recommendations = [...fallbackRecs];
+          NM.registerCatalog([...songs, ...fallbackSpotlight]);
+          renderSongs();
+          renderRecs();
+          renderExtraShelves([]);
+        } finally {
+          setLoading(false);
+        }
+      }
+
+      function renderMoodChips(activeId = '') {
+        if (!moodsCache.length) {
+          moodChipsEl.hidden = true;
+          return;
+        }
+        moodChipsEl.hidden = false;
+        const current = activeId || moodsCache[0].params;
+        moodChipsEl.innerHTML = moodsCache
+          .map(
+            (m, i) =>
+              `<button type="button" class="mood-chip" data-mood-idx="${i}" aria-pressed="${m.params === current}">${NM.esc(m.name)}</button>`
+          )
+          .join('');
+        moodChipsEl.querySelectorAll('[data-mood-idx]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const m = moodsCache[Number(btn.dataset.moodIdx)];
+            if (m) loadMoodPlaylists(m);
+          });
+        });
+      }
+
+      async function loadMoodPlaylists(mood) {
+        renderMoodChips(mood.params);
+        setLoading(true, `Memuat playlist ${mood.name}...`);
+        try {
+          const data = await NM_API.mood(mood.browseId, mood.params);
+          const { foundTracks, foundCards } = extractFromSections(data.sections);
+          recHeadingEl.textContent = `Playlist ${mood.name}`;
+          recommendations = foundCards.length ? foundCards.slice(0, 12) : [];
+          if (foundTracks.length) {
+            songs = foundTracks.slice(0, 12);
+            NM.registerCatalog(songs);
+          }
+          renderSongs();
+          renderRecs();
+        } catch (err) {
+          recGridEl.innerHTML = `
+            <div class="state-box state-box--error" style="grid-column: 1 / -1" role="alert">
+              <div class="state-title">Gagal memuat mood</div>
+              <p class="state-desc">${NM.esc(err.message)}</p>
+            </div>`;
+        } finally {
+          setLoading(false);
+        }
+      }
+
+      async function runRemoteSearch(q) {
+        setLoading(true, `Mencari "${q}" di YouTube Music...`);
+        songsHeadingEl.textContent = `Hasil lagu untuk "${q}"`;
+        recHeadingEl.textContent = `Artis & playlist untuk "${q}"`;
+        try {
+          const [songRes, plRes, artRes] = await Promise.all([
+            NM_API.search(q, 'songs'),
+            NM_API.search(q, 'playlists').catch(() => ({ results: [] })),
+            NM_API.search(q, 'artists').catch(() => ({ results: [] }))
+          ]);
+          hideOfflineBanner();
+          songs = (songRes.results || []).map(NM_API.mapTrack).filter(Boolean).slice(0, 12);
+          const artists = (artRes.results || []).map(NM_API.mapCollectionCard).filter(Boolean).slice(0, 4);
+          const playlists = (plRes.results || []).map(NM_API.mapCollectionCard).filter(Boolean).slice(0, 8);
+          recommendations = [...artists, ...playlists];
+          NM.registerCatalog(songs);
+          renderSongs();
+          renderRecs();
+          renderExtraShelves([]);
+        } catch (err) {
+          showOfflineBanner(err.message);
+          songs = [...fallbackSongs];
+          recommendations = [...fallbackRecs];
+          renderSongs();
+          renderRecs();
+        } finally {
+          setLoading(false);
+        }
+      }
+
+      function resetSearch() {
+        const input = document.getElementById('nmSearch');
+        if (input) {
+          input.value = '';
+          input.dispatchEvent(new Event('input'));
+          input.focus();
+        }
+      }
+
+      tabs.forEach((tab, idx) => {
+        tab.addEventListener('click', () => loadFeed(tab.dataset.feed));
+        tab.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowRight') {
+            const next = tabs[(idx + 1) % tabs.length];
+            next.focus();
+            loadFeed(next.dataset.feed);
+          } else if (e.key === 'ArrowLeft') {
+            const prev = tabs[(idx - 1 + tabs.length) % tabs.length];
+            prev.focus();
+            loadFeed(prev.dataset.feed);
+          }
+        });
+      });
+
+      toggleRecBtn.addEventListener('click', () => {
+        showAllRecs = !showAllRecs;
+        renderRecs();
+      });
+
+      NM.bindTrackContainer(songListEl, () => visibleSongs, () => songsHeadingEl.textContent || 'Beranda');
+      NM.bindCardContainer(recGridEl, (idx, trigger) => {
+        const item = visibleRecs[idx];
+        if (!item) return;
+        if (item.id && (item.kind === 'album' || item.kind === 'playlist')) {
+          NM.openRemoteCollection(item.kind, item.id, item.t, trigger);
+        } else {
+          NM.play(songs, (item.startIdx || 0) % Math.max(1, songs.length));
+        }
+      });
+
+      document.getElementById('listenBtn').addEventListener('click', () => {
+        const list = visibleSongs.length ? visibleSongs : songs;
+        NM.play(list, 0, songsHeadingEl.textContent || 'Beranda');
+      });
+
+      document.getElementById('spotlightPlayBtn').addEventListener('click', () => {
+        NM.play(spotlightQueue, 0, document.getElementById('spotlightName')?.textContent || 'Artis Pilihan');
+      });
+
+      document.getElementById('apiRetryBtn').addEventListener('click', () => loadFeed(activeFeed));
+
+      /* 2-Column / 4-Column Toggle for "Untuk Kamu" track grid */
+      (function initTrackColsToggle() {
+        const btns = Array.from(document.querySelectorAll('.grid-col-btn[data-cols]'));
+        if (!btns.length) return;
+        let cols = '2';
+        try {
+          cols = localStorage.getItem('nm-track-cols') === '4' ? '4' : '2';
+        } catch (e) {}
+
+        function applyCols(next, animate = false) {
+          cols = next === '4' ? '4' : '2';
+          songListEl.classList.toggle('track-grid--4col', cols === '4');
+          btns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.cols === cols)));
+          if (animate) {
+            songListEl.classList.remove('is-switching');
+            void songListEl.offsetWidth;
+            songListEl.classList.add('is-switching');
+            setTimeout(() => songListEl.classList.remove('is-switching'), 360);
+          }
+          try {
+            localStorage.setItem('nm-track-cols', cols);
+          } catch (e) {}
+        }
+
+        btns.forEach((b) => b.addEventListener('click', () => applyCols(b.dataset.cols, true)));
+        applyCols(cols, false);
+      })();
+
+      /* Hero Banner Auto-Rotator (interval configurable in Pengaturan) */
+      (function initHeroRotator() {
+        const slides = Array.from(document.querySelectorAll('#heroSlides .hero-slide'));
+        const dots = Array.from(document.querySelectorAll('#heroDots .hero-dot'));
+        if (!slides.length) return;
+        let currentSlide = 0;
+        let rotateTimer = null;
+
+        function setSlide(idx) {
+          currentSlide = ((idx % slides.length) + slides.length) % slides.length;
+          slides.forEach((img, i) => img.classList.toggle('is-active', i === currentSlide));
+          dots.forEach((dot, i) => {
+            dot.classList.toggle('is-active', i === currentSlide);
+            dot.setAttribute('aria-selected', String(i === currentSlide));
+          });
+        }
+
+        function restartTimer() {
+          clearInterval(rotateTimer);
+          rotateTimer = null;
+          const sec = Number(NM.getPrefs().bannerInterval ?? 8);
+          if (sec > 0) {
+            rotateTimer = setInterval(() => setSlide(currentSlide + 1), sec * 1000);
+          }
+        }
+
+        dots.forEach((dot) => {
+          dot.addEventListener('click', () => {
+            setSlide(Number(dot.dataset.slide) || 0);
+            restartTimer();
+          });
+        });
+
+        document.addEventListener('nm:prefs', restartTimer);
+        restartTimer();
+      })();
+
+      loadFeed('home');
+
+      /* Support shared track link: /?play=<videoId> */
+      const sharedPlayId = new URLSearchParams(window.location.search).get('play');
+      if (sharedPlayId && window.NM_API) {
+        NM_API.song(sharedPlayId, false)
+          .then((res) => {
+            const mapped = NM_API.mapTrack(res.song);
+            if (mapped) NM.play([mapped], 0, 'Link Dibagikan');
+          })
+          .catch(() => {});
+      }
+    });
+  </script>
+</body>
+</html>

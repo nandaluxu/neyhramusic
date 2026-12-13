@@ -1,0 +1,452 @@
+import 'dotenv/config';
+import express from 'express';
+import compression from 'compression';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Readable } from 'node:stream';
+import { TtlCache } from './lib/cache.js';
+import { HttpError, extractVideoId } from './lib/http.js';
+import { mountAuthRoutes } from './lib/auth.js';
+import { recordPresenceHeartbeat } from './lib/redis.js';
+import {
+  listPublicPlaylists,
+  getPublicPlaylist,
+  publishPublicPlaylist,
+  unpublishPublicPlaylist,
+  recordPlaylistViewer,
+  getPublicProfile,
+  upsertPublicProfile
+} from './lib/public-playlists.js';
+import * as music from './scrapers/music.js';
+import { getSyncedLyrics, translateLyricLines } from './scrapers/lyrics.js';
+import { resolveVerifiedAudio, fetchFromCachedCandidate } from './scrapers/stream-resolver.js';
+import { importExternalPlaylist } from './scrapers/playlist-import.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(__dirname, '..');
+const PORT = Number(process.env.PORT) || 3000;
+
+const cache = new TtlCache(500);
+const TTL_MS = 5 * 60 * 1000;
+
+function cachedFn(keyFn, resolver, ttl = TTL_MS) {
+  return async (...args) => {
+    const key = keyFn(...args);
+    const hit = cache.get(key);
+    if (hit !== undefined) return hit;
+    const value = await resolver(...args);
+    cache.set(key, value, ttl);
+    return value;
+  };
+}
+
+const cachedHome = cachedFn(() => 'mhome', () => music.musicHome());
+const cachedExplore = cachedFn(() => 'mexplore', () => music.musicExplore());
+const cachedCharts = cachedFn(() => 'mcharts', () => music.musicCharts());
+const cachedMoods = cachedFn(() => 'mmoods', () => music.musicMoods());
+const cachedMood = cachedFn((b, p) => `mmood|${b}|${p}`, (b, p) => music.musicMoodPlaylists(b, p));
+const cachedSearch = cachedFn((q, f, t) => `msearch|${q}|${f}|${t || ''}`, (q, f, t) => music.musicSearch(q, f, 1, t), 180000);
+const cachedSuggestions = cachedFn((q) => `msugg|${q}`, (q) => music.musicSuggestions(q));
+const cachedArtist = cachedFn((id) => `martist|${id}`, (id) => music.musicArtist(id), 30 * 60 * 1000);
+const cachedAlbum = cachedFn((id, t) => `malbum|${id}|${t || ''}`, (id, t) => music.musicAlbum(id, 1, t), 15 * 60 * 1000);
+const cachedPlaylist = cachedFn((id, t) => `mplaylist|${id}|${t || ''}`, (id, t) => music.musicPlaylist(id, 1, t), 15 * 60 * 1000);
+const cachedSong = cachedFn((id, ly) => `msong|${id}|${ly}`, (id, ly) => music.musicSong(id, ly));
+const cachedLyrics = cachedFn(
+  (id, title, artist, album, dur) => `mlyrics|${id}|${title}|${artist}|${dur}`,
+  (id, title, artist, album, dur) => getSyncedLyrics({ id, title, artist, album, duration: dur }),
+  30 * 60 * 1000
+);
+const cachedStream = cachedFn((id) => `mstream|${id}`, (id) => music.musicStream(id), 45 * 60 * 1000);
+
+const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+function requireQuery(value, name) {
+  if (!value || !String(value).trim()) {
+    throw new HttpError(`Parameter '${name}' wajib diisi`, 400);
+  }
+  return String(value).trim();
+}
+
+const app = express();
+app.disable('x-powered-by');
+app.use(compression());
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
+app.use(express.json({ limit: '128kb' }));
+
+/* ---------- Built-in Music API ---------- */
+const api = express.Router();
+
+api.get('/health', (req, res) => {
+  res.json({
+    success: true,
+    name: 'NeyhraMusic',
+    uptime: Math.floor(process.uptime()),
+    node: process.version,
+    cache: cache.stats()
+  });
+});
+
+mountAuthRoutes(api);
+
+api.post('/presence/heartbeat', asyncHandler(async (req, res) => {
+  const sessionId = String(req.body?.sessionId || '').trim();
+  const playing = Boolean(req.body?.playing);
+  const stats = await recordPresenceHeartbeat({ sessionId, playing });
+  res.json({ success: true, ...stats });
+}));
+
+/* Community Public Playlists & Viewer Tracking */
+api.get('/playlists/public', asyncHandler(async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  const playlists = await listPublicPlaylists(q);
+  res.json({ success: true, playlists });
+}));
+
+api.get('/playlists/public/:id', asyncHandler(async (req, res) => {
+  const playlist = await getPublicPlaylist(req.params.id);
+  if (!playlist) throw new HttpError('Playlist publik tidak ditemukan', 404);
+  res.json({ success: true, playlist });
+}));
+
+api.post('/playlists/public', asyncHandler(async (req, res) => {
+  const saved = await publishPublicPlaylist(req.body || {});
+  if (!saved) throw new HttpError('Data playlist tidak valid', 400);
+  res.json({ success: true, playlist: saved });
+}));
+
+api.delete('/playlists/public/:id', asyncHandler(async (req, res) => {
+  await unpublishPublicPlaylist(req.params.id);
+  res.json({ success: true });
+}));
+
+api.post('/playlists/public/:id/view', asyncHandler(async (req, res) => {
+  const result = await recordPlaylistViewer(req.params.id, req.body || {});
+  if (!result) return res.json({ success: true, views: 0, viewers: [] });
+  res.json({ success: true, ...result });
+}));
+
+/* Public User Profiles (viewable by everyone, with Verified badge for Neyhra) */
+api.get('/users/:handle', asyncHandler(async (req, res) => {
+  const data = await getPublicProfile(req.params.handle);
+  if (!data) throw new HttpError('Profil pengguna tidak ditemukan', 404);
+  res.json({ success: true, ...data });
+}));
+
+api.post('/users/profile', asyncHandler(async (req, res) => {
+  const profile = await upsertPublicProfile(req.body || {});
+  if (!profile) throw new HttpError('Data profil tidak valid', 400);
+  res.json({ success: true, profile });
+}));
+
+api.get('/music/home', asyncHandler(async (req, res) => {
+  res.json({ success: true, ...(await cachedHome()) });
+}));
+
+api.get('/music/explore', asyncHandler(async (req, res) => {
+  res.json({ success: true, ...(await cachedExplore()) });
+}));
+
+api.get('/music/charts', asyncHandler(async (req, res) => {
+  res.json({ success: true, ...(await cachedCharts()) });
+}));
+
+api.get('/music/moods', asyncHandler(async (req, res) => {
+  res.json({ success: true, ...(await cachedMoods()) });
+}));
+
+api.get('/music/mood', asyncHandler(async (req, res) => {
+  const browseId = requireQuery(req.query.browseId, 'browseId');
+  const params = requireQuery(req.query.params, 'params');
+  res.json({ success: true, ...(await cachedMood(browseId, params)) });
+}));
+
+api.get('/music/search', asyncHandler(async (req, res) => {
+  const q = requireQuery(req.query.q || req.query.query, 'q');
+  const filter = req.query.filter ? String(req.query.filter) : 'all';
+  const token = req.query.continuation ? String(req.query.continuation) : '';
+  const data = token
+    ? await music.musicSearch(q, filter, 1, token)
+    : await cachedSearch(q, filter, '');
+  res.json({ success: true, ...data });
+}));
+
+api.get('/music/suggestions', asyncHandler(async (req, res) => {
+  const q = requireQuery(req.query.q || req.query.query, 'q');
+  res.json({ success: true, ...(await cachedSuggestions(q)) });
+}));
+
+api.get('/music/song', asyncHandler(async (req, res) => {
+  const id = extractVideoId(requireQuery(req.query.id || req.query.v, 'id'));
+  if (!id) throw new HttpError('ID lagu tidak valid', 400);
+  const withLyrics = !['false', '0', 'no'].includes(String(req.query.lyrics ?? 'true').toLowerCase());
+  const song = await cachedSong(id, withLyrics);
+  res.json({ success: true, song });
+}));
+
+api.get('/music/lyrics', asyncHandler(async (req, res) => {
+  const id = req.query.id ? (extractVideoId(String(req.query.id)) || '') : '';
+  const title = req.query.title ? String(req.query.title).trim() : '';
+  const artist = req.query.artist ? String(req.query.artist).trim() : '';
+  const album = req.query.album ? String(req.query.album).trim() : '';
+  const duration = Number(req.query.duration) || 0;
+  if (!id && !title) throw new HttpError("Parameter 'id' atau 'title' wajib diisi", 400);
+  const lyrics = await cachedLyrics(id, title, artist, album, duration);
+  res.json({ success: true, lyrics });
+}));
+
+api.post('/music/translate', asyncHandler(async (req, res) => {
+  const lines = Array.isArray(req.body?.lines) ? req.body.lines : [];
+  const target = req.body?.target ? String(req.body.target) : 'id';
+  if (!lines.length) throw new HttpError("Body 'lines' wajib berupa array teks", 400);
+  const key = `mtrans|${target}|${lines.slice(0, 3).join('|')}|${lines.length}`;
+  let result = cache.get(key);
+  if (!result) {
+    result = await translateLyricLines(lines, target);
+    cache.set(key, result, 60 * 60 * 1000);
+  }
+  res.json({ success: true, ...result });
+}));
+
+/* Personalized recommendations driven by user's TasteProfile (recent/liked seed IDs + top artists) */
+api.post('/music/for-you', asyncHandler(async (req, res) => {
+  const rawSeeds = Array.isArray(req.body?.seedIds) ? req.body.seedIds : [];
+  const rawArtists = Array.isArray(req.body?.topArtists) ? req.body.topArtists : [];
+  const artistIdsMap = req.body?.artistIds && typeof req.body.artistIds === 'object' ? req.body.artistIds : {};
+  const seedIds = rawSeeds.map((id) => extractVideoId(String(id))).filter(Boolean).slice(0, 2);
+  const topArtists = rawArtists.map((a) => String(a || '').trim()).filter(Boolean).slice(0, 3);
+
+  if (!seedIds.length && !topArtists.length) {
+    const home = await cachedHome();
+    return res.json({ success: true, personalized: false, sections: home.sections || [] });
+  }
+
+  const cacheKey = `mforyou2|${seedIds.join(',')}|${topArtists.join(',')}`;
+  const hit = cache.get(cacheKey);
+  if (hit) return res.json({ success: true, ...hit });
+
+  const jobs = [];
+  for (const sid of seedIds) {
+    jobs.push(cachedSong(sid, false).then((song) => ({ kind: 'song', song })).catch(() => null));
+  }
+  for (const artist of topArtists.slice(0, 2)) {
+    jobs.push(cachedSearch(artist, 'songs', '').then((r) => ({ kind: 'artist-songs', artist, results: r.results || [] })).catch(() => null));
+    jobs.push(cachedSearch(artist, 'albums', '').then((r) => ({ kind: 'artist-alb', artist, results: r.results || [] })).catch(() => null));
+  }
+
+  // Pre-warm primary artist profile in 30-min cache for instant "Lainnya dari <Artis>" & "Lihat selengkapnya"
+  const primaryArtistName = topArtists[0] || '';
+  const showcaseJob = (async () => {
+    if (!primaryArtistName) return null;
+    let aid = String(artistIdsMap[primaryArtistName] || '').trim();
+    if (!aid) {
+      try {
+        const sr = await cachedSearch(primaryArtistName, 'artists', '');
+        aid = (sr.results || [])[0]?.id || '';
+      } catch (e) {}
+    }
+    if (!aid) return null;
+    try {
+      const profile = await cachedArtist(aid);
+      const showcaseTracks = [];
+      const seenSh = new Set();
+      for (const sec of profile?.sections || []) {
+        for (const it of sec.items || []) {
+          if ((it.type === 'song' || it.type === 'video') && it.id && !seenSh.has(it.id)) {
+            seenSh.add(it.id);
+            showcaseTracks.push(it);
+          }
+        }
+      }
+      if (!showcaseTracks.length) return null;
+      return {
+        id: aid,
+        name: profile?.name || primaryArtistName,
+        tracks: showcaseTracks.slice(0, 12)
+      };
+    } catch (e) {
+      return null;
+    }
+  })();
+
+  const [settledRaw, artistShowcase] = await Promise.all([Promise.all(jobs), showcaseJob]);
+  const settled = settledRaw.filter(Boolean);
+  const tracks = [];
+  const collections = [];
+  const seenTrack = new Set(seedIds);
+  const seenCol = new Set();
+
+  const pushTrack = (item) => {
+    if (!item || !item.id || seenTrack.has(item.id)) return;
+    seenTrack.add(item.id);
+    tracks.push(item);
+  };
+  const pushCol = (item) => {
+    if (!item || !item.id || seenCol.has(item.id)) return;
+    seenCol.add(item.id);
+    collections.push(item);
+  };
+
+  for (const resItem of settled) {
+    if (resItem.kind === 'song' && resItem.song) {
+      for (const u of resItem.song.upNext || []) pushTrack(u);
+      for (const r of resItem.song.related || []) {
+        if (r.type === 'song' || r.type === 'video') pushTrack(r);
+        else if (['album', 'ep', 'single', 'artist'].includes(r.type)) pushCol(r);
+      }
+    } else if (resItem.kind === 'artist-songs') {
+      for (const s of resItem.results.slice(0, 6)) pushTrack(s);
+    } else if (resItem.kind === 'artist-alb') {
+      for (const p of resItem.results.slice(0, 4)) pushCol(p);
+    }
+  }
+
+  const payload = {
+    personalized: true,
+    basisArtists: topArtists,
+    tracks: tracks.slice(0, 16),
+    collections: collections.slice(0, 12),
+    artistShowcase
+  };
+  cache.set(cacheKey, payload, 15 * 60 * 1000);
+  res.json({ success: true, ...payload });
+}));
+
+api.post('/music/import-playlist', asyncHandler(async (req, res) => {
+  const url = String(req.body?.url || '').trim();
+  const text = String(req.body?.text || '').trim();
+  const data = await importExternalPlaylist({ url, text });
+  res.json({ success: true, ...data });
+}));
+
+api.get('/music/artist', asyncHandler(async (req, res) => {
+  const id = requireQuery(req.query.id, 'id');
+  const artist = await cachedArtist(id);
+  res.json({ success: true, artist });
+}));
+
+api.get('/music/album', asyncHandler(async (req, res) => {
+  const id = requireQuery(req.query.id, 'id');
+  const token = req.query.continuation ? String(req.query.continuation) : '';
+  const album = token ? await music.musicAlbum(id, 1, token) : await cachedAlbum(id, '');
+  res.json({ success: true, album });
+}));
+
+api.get('/music/playlist', asyncHandler(async (req, res) => {
+  const id = requireQuery(req.query.id, 'id');
+  const token = req.query.continuation ? String(req.query.continuation) : '';
+  const playlist = token ? await music.musicPlaylist(id, 1, token) : await cachedPlaylist(id, '');
+  res.json({ success: true, playlist });
+}));
+
+api.get('/music/audio', asyncHandler(async (req, res) => {
+  const id = extractVideoId(requireQuery(req.query.id || req.query.v, 'id'));
+  if (!id) throw new HttpError('ID lagu tidak valid', 400);
+  const refresh = req.query.refresh === '1';
+  const cacheKey = `mresolved|${id}`;
+  if (refresh) cache.delete(cacheKey);
+  let candidate = cache.get(cacheKey);
+  if (!candidate) {
+    const resolved = await resolveVerifiedAudio(id, 'bytes=0-1023');
+    resolved.upstream.body?.cancel().catch(() => {});
+    candidate = resolved.candidate;
+    cache.set(cacheKey, candidate, 45 * 60 * 1000);
+  }
+  res.json({
+    success: true,
+    track: {
+      id,
+      engine: candidate.engine,
+      mimeType: candidate.mimeType,
+      durationSeconds: candidate.durationSeconds,
+      proxyUrl: `/api/music/play?id=${encodeURIComponent(id)}${refresh ? '&refresh=1' : ''}`
+    }
+  });
+}));
+
+/* Multi-engine verified Range-aware audio proxy */
+api.get('/music/play', asyncHandler(async (req, res) => {
+  const id = extractVideoId(requireQuery(req.query.id || req.query.v, 'id'));
+  if (!id) throw new HttpError('ID lagu tidak valid', 400);
+  const refresh = req.query.refresh === '1';
+  const range = req.headers.range || '';
+  const cacheKey = `mresolved|${id}`;
+  if (refresh) cache.delete(cacheKey);
+
+  let candidate = cache.get(cacheKey);
+  let upstream = null;
+
+  if (candidate) {
+    upstream = await fetchFromCachedCandidate(candidate, range);
+    if (!upstream) {
+      cache.delete(cacheKey);
+      candidate = null;
+    }
+  }
+
+  if (!upstream) {
+    const resolved = await resolveVerifiedAudio(id, range);
+    candidate = resolved.candidate;
+    upstream = resolved.upstream;
+    cache.set(cacheKey, candidate, 45 * 60 * 1000);
+  }
+
+  res.status(upstream.status);
+  for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+    const val = upstream.headers.get(h);
+    if (val) res.setHeader(h, val);
+  }
+  if (!res.getHeader('content-type') && candidate.mimeType) {
+    res.setHeader('content-type', candidate.mimeType);
+  }
+  if (!res.getHeader('accept-ranges')) res.setHeader('accept-ranges', 'bytes');
+
+  if (upstream.body) {
+    const nodeStream = Readable.fromWeb(upstream.body);
+    nodeStream.on('error', () => {
+      if (!res.headersSent) res.status(502).end();
+      else res.end();
+    });
+    req.on('close', () => nodeStream.destroy());
+    nodeStream.pipe(res);
+  } else {
+    res.end();
+  }
+}));
+
+app.use('/api', api);
+
+/* ---------- Serve NeyhraMusic Frontend ---------- */
+app.use((req, res, next) => {
+  if (/^\/(server|node_modules|package(-lock)?\.json|\.git)/i.test(req.path)) {
+    return res.status(404).end();
+  }
+  next();
+});
+app.use(
+  '/assets',
+  express.static(path.join(ROOT_DIR, 'assets'), { maxAge: '1d' })
+);
+app.use(express.static(ROOT_DIR, { index: 'index.html' }));
+
+app.use((err, req, res, next) => {
+  const status = err.status && err.status >= 400 && err.status < 600 ? err.status : 500;
+  res.status(status).json({
+    success: false,
+    error: err.message || 'Terjadi kesalahan pada server'
+  });
+});
+
+process.on('unhandledRejection', (err) => console.error('Unhandled rejection:', err));
+process.on('uncaughtException', (err) => console.error('Uncaught exception:', err));
+
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => {
+    console.log(`NeyhraMusic berjalan di http://localhost:${PORT}`);
+  });
+}
+
+export default app;

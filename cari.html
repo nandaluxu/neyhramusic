@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="color-scheme" content="dark">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0e0e0e">
+  <meta name="description" content="Cari lagu, artis, album, playlist, dan jelajahi genre serta mood di NeyhraMusic.">
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <title>Cari · NeyhraMusic</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>try{var p=JSON.parse(localStorage.getItem("nm-prefs-v1")||"{}");if(p.theme&&p.theme!=="monochrome")document.documentElement.setAttribute("data-theme",p.theme);}catch(e){}</script>
+  <link rel="stylesheet" href="shared.css">
+</head>
+<body data-page="search">
+  <div class="app">
+    <aside class="rail" id="nmRail" aria-label="Menu samping"></aside>
+
+    <div class="workspace" id="nmWorkspace">
+      <main class="page-main" id="main-content">
+        <section class="search-hero" aria-label="Pencarian musik">
+          <div>
+            <h1 class="search-hero-title" id="searchHeading">Cari Musik</h1>
+            <p class="search-hero-sub" id="searchSub">Ketik judul lagu, artis, atau album. Pilih saran pencarian atau tekan Enter untuk melihat hasil.</p>
+          </div>
+          <form class="search-page-form" id="pageSearchForm" role="search">
+            <div class="search-page-input-wrap">
+              <span class="search-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><circle class="s" cx="11" cy="11" r="7"/><path class="s" d="M20 20l-3.5-3.5"/></svg>
+              </span>
+              <input class="search-page-input" id="pageSearchInput" type="search" placeholder="Cari lagu, artis, atau album..." autocomplete="off">
+              <button type="button" class="search-clear" id="pageSearchClear" aria-label="Hapus pencarian">
+                <svg viewBox="0 0 24 24"><path class="s" d="M6 6l12 12M18 6 6 18"/></svg>
+              </button>
+              <div class="search-suggest" id="pageSuggestBox" role="listbox" aria-label="Saran pencarian"></div>
+            </div>
+            <button type="submit" class="btn btn-primary">Cari</button>
+          </form>
+        </section>
+
+        <div class="loading-banner" id="searchLoading" role="status" aria-live="polite">
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="searchLoadingText">Mencari...</span>
+        </div>
+
+        <!-- EMPTY / BROWSE VIEW (shown when no query is active) -->
+        <div id="browseView">
+          <section class="content-section" id="favArtistsSection" hidden>
+            <div class="section-header">
+              <div>
+                <h2 class="section-title">Artis yang Kamu Suka</h2>
+                <p class="section-sub">Berdasarkan lagu yang sering kamu putar dan sukai</p>
+              </div>
+            </div>
+            <div class="fav-artist-grid" id="favArtistsGrid"></div>
+          </section>
+
+          <section class="content-section" id="moodBrowseSection">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title">Jelajahi Genre &amp; Mood</h2>
+                <p class="section-sub" id="moodBrowseSub">Pilih suasana atau genre untuk melihat lagu dan playlist langsung</p>
+              </div>
+              <div class="section-tools">
+                <button type="button" class="btn btn-secondary" id="clearMoodBtn" hidden>Kembali ke Semua Genre</button>
+              </div>
+            </div>
+            <div class="mood-browse-grid" id="moodBrowseGrid"></div>
+          </section>
+
+          <section class="content-section" id="moodResultSection" hidden>
+            <div class="section-header">
+              <div>
+                <h2 class="section-title" id="moodResultTitle">Genre</h2>
+                <p class="section-sub" id="moodResultSub"></p>
+              </div>
+            </div>
+            <div class="track-grid" id="moodResultTracks"></div>
+            <div class="card-shelf" id="moodResultCards" style="margin-top:1.25rem"></div>
+          </section>
+        </div>
+
+        <!-- SEARCH RESULTS VIEW (shown when a query is submitted) -->
+        <div id="resultsView" hidden>
+          <div class="tabs" role="tablist" aria-label="Filter hasil pencarian">
+            <button type="button" class="tab-btn" role="tab" aria-selected="true" data-filter="all">Semua</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-filter="songs">Lagu</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-filter="artists">Artis</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-filter="collections">Album &amp; Playlist</button>
+          </div>
+
+          <!-- TOP RESULT + TOP SONGS SPLIT (shown in "Semua" tab) -->
+          <div class="search-top-split" id="resTopSplit" hidden>
+            <section class="content-section" id="resTopSec" style="margin-bottom:0">
+              <div class="section-header">
+                <h2 class="section-title">Hasil Teratas</h2>
+              </div>
+              <div id="resTopCard"></div>
+            </section>
+
+            <section class="content-section" id="resTopSongsSec" style="margin-bottom:0">
+              <div class="section-header">
+                <h2 class="section-title">Lagu Teratas</h2>
+              </div>
+              <div class="track-grid" style="grid-template-columns:1fr" id="resTopSongsList"></div>
+            </section>
+          </div>
+
+          <section class="content-section" id="resSongsSec">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title">Lagu</h2>
+                <p class="section-sub" id="resSongsSub"></p>
+              </div>
+            </div>
+            <div class="track-grid" id="resSongsList"></div>
+          </section>
+
+          <section class="content-section" id="resArtistsSec">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title">Artis</h2>
+                <p class="section-sub" id="resArtistsSub"></p>
+              </div>
+            </div>
+            <div class="fav-artist-grid" id="resArtistsGrid"></div>
+          </section>
+
+          <section class="content-section" id="resColsSec">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title">Album &amp; Playlist</h2>
+                <p class="section-sub" id="resColsSub"></p>
+              </div>
+            </div>
+            <div class="card-shelf" id="resColsGrid"></div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="api.js" defer></script>
+  <script src="shared.js" defer></script>
+  <script>
+    window.addEventListener('DOMContentLoaded', () => {
+      const pageForm = document.getElementById('pageSearchForm');
+      const pageInput = document.getElementById('pageSearchInput');
+      const pageClear = document.getElementById('pageSearchClear');
+      const pageSuggest = document.getElementById('pageSuggestBox');
+      const topInput = document.getElementById('nmSearch');
+      const loadingEl = document.getElementById('searchLoading');
+      const loadingTextEl = document.getElementById('searchLoadingText');
+      const headingEl = document.getElementById('searchHeading');
+      const subEl = document.getElementById('searchSub');
+
+      const browseView = document.getElementById('browseView');
+      const resultsView = document.getElementById('resultsView');
+      const favArtistsSection = document.getElementById('favArtistsSection');
+      const favArtistsGrid = document.getElementById('favArtistsGrid');
+      const moodBrowseGrid = document.getElementById('moodBrowseGrid');
+      const moodBrowseSub = document.getElementById('moodBrowseSub');
+      const clearMoodBtn = document.getElementById('clearMoodBtn');
+      const moodResultSection = document.getElementById('moodResultSection');
+      const moodResultTitle = document.getElementById('moodResultTitle');
+      const moodResultSub = document.getElementById('moodResultSub');
+      const moodResultTracks = document.getElementById('moodResultTracks');
+      const moodResultCards = document.getElementById('moodResultCards');
+
+      const resTopSplit = document.getElementById('resTopSplit');
+      const resTopCard = document.getElementById('resTopCard');
+      const resTopSongsList = document.getElementById('resTopSongsList');
+      const resSongsSec = document.getElementById('resSongsSec');
+      const resArtistsSec = document.getElementById('resArtistsSec');
+      const resColsSec = document.getElementById('resColsSec');
+      const resSongsList = document.getElementById('resSongsList');
+      const resSongsSub = document.getElementById('resSongsSub');
+      const resArtistsGrid = document.getElementById('resArtistsGrid');
+      const resArtistsSub = document.getElementById('resArtistsSub');
+      const resColsGrid = document.getElementById('resColsGrid');
+      const resColsSub = document.getElementById('resColsSub');
+      const filterTabs = Array.from(document.querySelectorAll('[data-filter]'));
+
+      const MOOD_GRADIENTS = [
+        'linear-gradient(135deg, #2d3b55 0%, #161d2e 100%)',
+        'linear-gradient(135deg, #4b2a3e 0%, #1e131a 100%)',
+        'linear-gradient(135deg, #274437 0%, #121f19 100%)',
+        'linear-gradient(135deg, #523b23 0%, #1f1710 100%)',
+        'linear-gradient(135deg, #35305a 0%, #171528 100%)',
+        'linear-gradient(135deg, #22424a 0%, #101d21 100%)',
+        'linear-gradient(135deg, #4f2c27 0%, #211412 100%)',
+        'linear-gradient(135deg, #334224 0%, #161d11 100%)'
+      ];
+
+      let activeQuery = '';
+      let activeFilter = 'all';
+      let resultSongs = [];
+      let resultArtists = [];
+      let resultCols = [];
+      let moodTracks = [];
+      let moodCards = [];
+      let suggestTimer = null;
+
+      function setLoading(on, text = 'Mencari...') {
+        loadingTextEl.textContent = text;
+        loadingEl.classList.toggle('visible', on);
+      }
+
+      function hidePageSuggest() {
+        pageSuggest.classList.remove('open');
+      }
+
+      async function loadPageSuggestions(q) {
+        if (!window.NM_API || q.length < 2) {
+          hidePageSuggest();
+          return;
+        }
+        try {
+          const data = await NM_API.suggestions(q);
+          const list = (data.suggestions || []).slice(0, 6);
+          if ((pageInput.value || '').trim() !== q) {
+            hidePageSuggest();
+            return;
+          }
+          const html = list
+            .map((item) => `<button type="button" class="suggest-item" role="option" data-psug="${NM.esc(item.query)}">${NM.icons.search}<span>${NM.esc(item.query)}</span></button>`)
+            .join('');
+          pageSuggest.innerHTML = html || `<button type="button" class="suggest-item" role="option" data-psug="${NM.esc(q)}">${NM.icons.search}<span>Cari "<strong>${NM.esc(q)}</strong>"</span></button>`;
+          pageSuggest.classList.add('open');
+          pageSuggest.querySelectorAll('[data-psug]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const val = btn.dataset.psug;
+              pageInput.value = val;
+              if (topInput) topInput.value = val;
+              pageClear.classList.add('visible');
+              hidePageSuggest();
+              runSearch(val);
+            });
+          });
+        } catch (e) {
+          hidePageSuggest();
+        }
+      }
+
+      function applyFilter(filter) {
+        activeFilter = filter;
+        filterTabs.forEach((btn) => btn.setAttribute('aria-selected', String(btn.dataset.filter === filter)));
+        const hasTop = Boolean(resultArtists.length || resultSongs.length);
+        resTopSplit.hidden = filter !== 'all' || !hasTop;
+        resSongsSec.hidden = (filter !== 'all' && filter !== 'songs') || !resultSongs.length;
+        resArtistsSec.hidden = (filter !== 'all' && filter !== 'artists') || !resultArtists.length;
+        resColsSec.hidden = (filter !== 'all' && filter !== 'collections') || !resultCols.length;
+      }
+
+      function renderTopResult(query) {
+        const qLow = query.toLowerCase();
+        const exactArtist = resultArtists.find((a) => a.name.toLowerCase() === qLow || a.name.toLowerCase().includes(qLow));
+        const topArtist = exactArtist || (resultArtists[0] && qLow.length <= 24 ? resultArtists[0] : null);
+        const topSong = resultSongs[0] || null;
+
+        if (!topArtist && !topSong) {
+          resTopCard.innerHTML = '';
+          resTopSongsList.innerHTML = '';
+          return;
+        }
+
+        if (topArtist) {
+          const href = topArtist.id ? NM.artistHref(topArtist.id) : `cari.html?q=${encodeURIComponent(topArtist.name)}`;
+          resTopCard.innerHTML = `
+            <div class="top-result-card">
+              <a class="top-result-link" href="${href}">
+                <div class="top-result-art top-result-art--round">
+                  ${topArtist.img ? `<img src="${NM.esc(topArtist.img)}" alt="${NM.esc(topArtist.name)}" referrerpolicy="no-referrer">` : NM.icons.artist}
+                </div>
+                <div class="top-result-title">${NM.esc(topArtist.name)}</div>
+                <div class="top-result-meta">
+                  <span class="top-result-pill">Artis</span>
+                  <span>${NM.esc(topArtist.sub || 'Profil Artis')}</span>
+                </div>
+              </a>
+              <button type="button" class="top-result-play" id="topResultPlayBtn" aria-label="Putar lagu ${NM.esc(topArtist.name)}">${NM.icons.play}</button>
+            </div>`;
+        } else if (topSong) {
+          resTopCard.innerHTML = `
+            <div class="top-result-card">
+              <div class="top-result-link">
+                <div class="top-result-art">
+                  ${topSong.img ? `<img src="${NM.esc(topSong.img)}" alt="${NM.esc(topSong.t)}" referrerpolicy="no-referrer">` : NM.icons.note}
+                </div>
+                <div class="top-result-title">${NM.esc(topSong.t)}</div>
+                <div class="top-result-meta">
+                  <span class="top-result-pill">Lagu</span>
+                  <span>${NM.esc(topSong.a)}</span>
+                </div>
+              </div>
+              <button type="button" class="top-result-play" id="topResultPlayBtn" aria-label="Putar ${NM.esc(topSong.t)}">${NM.icons.play}</button>
+            </div>`;
+        }
+
+        document.getElementById('topResultPlayBtn')?.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (resultSongs.length) NM.play(resultSongs, 0, `Pencarian: ${activeQuery}`);
+        });
+
+        const top4 = resultSongs.slice(0, 4);
+        resTopSongsList.innerHTML = top4.map((s, i) => NM.trackRow(s, i)).join('');
+        NM.hydrateMediaSlots(resTopSongsList);
+      }
+
+      function renderArtistCards(container, artists) {
+        container.innerHTML = artists
+          .map((ar) => {
+            const href = ar.id ? NM.artistHref(ar.id) : `cari.html?q=${encodeURIComponent(ar.name)}`;
+            const imgHtml = ar.img
+              ? `<img src="${NM.esc(ar.img)}" alt="${NM.esc(ar.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
+              : NM.icons.artist;
+            return `
+              <a class="fav-artist-card" href="${href}">
+                <div class="fav-artist-avatar">${imgHtml}</div>
+                <div class="fav-artist-name">${NM.esc(ar.name)}</div>
+                <div class="fav-artist-sub">${NM.esc(ar.sub || 'Artis')}</div>
+              </a>`;
+          })
+          .join('');
+      }
+
+      async function runSearch(query) {
+        const q = String(query || '').trim();
+        activeQuery = q;
+        pageInput.value = q;
+        if (topInput) topInput.value = q;
+        pageClear.classList.toggle('visible', q.length > 0);
+        hidePageSuggest();
+
+        if (!q) {
+          headingEl.textContent = 'Cari Musik';
+          subEl.textContent = 'Ketik judul lagu, artis, atau album. Pilih saran pencarian atau tekan Enter untuk melihat hasil.';
+          resultsView.hidden = true;
+          browseView.hidden = false;
+          try {
+            history.replaceState(null, '', 'cari.html');
+          } catch (e) {}
+          return;
+        }
+
+        try {
+          history.replaceState(null, '', `cari.html?q=${encodeURIComponent(q)}`);
+        } catch (e) {}
+
+        headingEl.textContent = `Hasil untuk "${q}"`;
+        subEl.textContent = 'Menampilkan lagu, artis, album, dan playlist yang cocok.';
+        browseView.hidden = true;
+        resultsView.hidden = false;
+        setLoading(true, `Mencari "${q}"...`);
+
+        try {
+          const [songRes, artistRes, colRes, pubPlRes] = await Promise.all([
+            NM_API.search(q, 'songs').catch(() => ({ results: [] })),
+            NM_API.search(q, 'artists').catch(() => ({ results: [] })),
+            NM_API.search(q, null).catch(() => ({ results: [] })),
+            NM_API.publicPlaylists(q).catch(() => ({ playlists: [] }))
+          ]);
+
+          resultSongs = (songRes.results || [])
+            .map(NM_API.mapTrack)
+            .filter(Boolean)
+            .slice(0, 18);
+          NM.registerCatalog(resultSongs);
+
+          resultArtists = (artistRes.results || [])
+            .filter((it) => it && (it.id || it.title))
+            .slice(0, 8)
+            .map((it) => ({
+              id: it.id || '',
+              name: it.title || it.name || 'Artis',
+              sub: it.subtitle || 'Artis',
+              img: NM_API.bestThumb(it.thumbnails, 320)
+            }));
+
+          const seenCol = new Set();
+          resultCols = [];
+          for (const pl of pubPlRes.playlists || []) {
+            if (!pl || !pl.id) continue;
+            resultCols.push({
+              id: pl.id,
+              kind: 'public-playlist',
+              t: pl.name,
+              d: `Playlist Publik · Oleh ${pl.ownerName} · ${pl.trackCount} lagu`,
+              img: pl.previewImg ? (pl.previewImg.startsWith('data:') ? pl.previewImg : NM_API.hdThumb(pl.previewImg, 544)) : '',
+              slotLabel: 'Playlist publik'
+            });
+          }
+          for (const it of colRes.results || []) {
+            if (!it || !it.id || seenCol.has(it.id)) continue;
+            if (['album', 'ep', 'single'].includes(it.type)) {
+              seenCol.add(it.id);
+              const mapped = NM_API.mapCollectionCard(it);
+              if (mapped) resultCols.push(mapped);
+            }
+            if (resultCols.length >= 12) break;
+          }
+
+          resSongsSub.textContent = `${resultSongs.length} lagu ditemukan`;
+          resSongsList.innerHTML = resultSongs.length
+            ? resultSongs.map((s, i) => NM.trackRow(s, i)).join('')
+            : `<div class="state-box" style="grid-column:1/-1"><div class="state-title">Tidak ada lagu ditemukan</div><p class="state-desc">Coba kata kunci lain atau periksa ejaan.</p></div>`;
+          NM.hydrateMediaSlots(resSongsList);
+
+          resArtistsSub.textContent = `${resultArtists.length} artis ditemukan`;
+          renderArtistCards(resArtistsGrid, resultArtists);
+
+          resColsSub.textContent = `${resultCols.length} album & playlist ditemukan`;
+          resColsGrid.innerHTML = resultCols.map((c, i) => NM.mediaCard(c, i)).join('');
+          NM.hydrateMediaSlots(resColsGrid);
+
+          renderTopResult(q);
+          applyFilter('all');
+          NM.paint?.();
+        } catch (err) {
+          resSongsList.innerHTML = `<div class="state-box" style="grid-column:1/-1"><div class="state-title">Pencarian gagal</div><p class="state-desc">${NM.esc(err.message)}</p></div>`;
+        } finally {
+          setLoading(false);
+        }
+      }
+
+      async function loadBrowseState() {
+        const taste = NM.getTasteProfile ? NM.getTasteProfile() : { topArtists: [], artistIds: {}, recent: [] };
+        const favItems = (taste.topArtists || [])
+          .map((entry) => (typeof entry === 'string' ? { name: entry.trim(), id: '' } : { name: String(entry?.name || '').trim(), id: entry?.id || '' }))
+          .filter((x) => x.name)
+          .slice(0, 6);
+
+        if (favItems.length) {
+          favArtistsSection.hidden = false;
+          const initialArtists = favItems.map((entry) => {
+            const name = entry.name;
+            const recentMatch = (taste.recent || []).find((r) => String(r.a || '').toLowerCase().includes(name.toLowerCase()));
+            return {
+              id: entry.id || taste.artistIds?.[name] || recentMatch?.artistId || '',
+              name,
+              sub: 'Sering kamu dengarkan',
+              img: recentMatch?.img || ''
+            };
+          });
+          renderArtistCards(favArtistsGrid, initialArtists);
+
+          // Hydrate real artist photos in background when missing
+          Promise.all(
+            initialArtists.map(async (ar) => {
+              if (ar.img && ar.id) return ar;
+              try {
+                const res = await NM_API.search(ar.name, 'artists');
+                const hit = (res.results || [])[0];
+                if (hit) {
+                  return {
+                    id: ar.id || hit.id || '',
+                    name: ar.name,
+                    sub: hit.subtitle || 'Sering kamu dengarkan',
+                    img: NM_API.bestThumb(hit.thumbnails, 320) || ar.img
+                  };
+                }
+              } catch (e) {}
+              return ar;
+            })
+          ).then((hydrated) => {
+            renderArtistCards(favArtistsGrid, hydrated);
+          });
+        } else {
+          favArtistsSection.hidden = true;
+        }
+
+        try {
+          const data = await NM_API.moods();
+          const tiles = [];
+          if (Array.isArray(data.moods) && data.moods.length) {
+            for (const item of data.moods) {
+              const label = item?.title || item?.name;
+              if (label && item.params) {
+                tiles.push({
+                  title: label,
+                  browseId: item.browseId || 'FEmusic_moods_and_genres_category',
+                  params: item.params,
+                  group: item.category || item.section || 'Genre & Mood'
+                });
+              }
+            }
+          } else {
+            for (const cat of data.categories || []) {
+              for (const item of cat.items || []) {
+                const label = item?.title || item?.name;
+                if (label && item.params) {
+                  tiles.push({
+                    title: label,
+                    browseId: item.browseId || 'FEmusic_moods_and_genres_category',
+                    params: item.params,
+                    group: cat.title || 'Genre'
+                  });
+                }
+              }
+            }
+          }
+          const shown = tiles.slice(0, 16);
+          moodBrowseSub.textContent = `${shown.length} kategori genre & mood tersedia`;
+          moodBrowseGrid.innerHTML = shown
+            .map(
+              (m, idx) => `
+              <button type="button" class="mood-tile" data-mood-browse="${NM.esc(m.browseId)}" data-mood-params="${NM.esc(m.params)}" data-mood-title="${NM.esc(m.title)}" style="background:${MOOD_GRADIENTS[idx % MOOD_GRADIENTS.length]}">
+                <span class="mood-tile-tag">${NM.esc(m.group)}</span>
+                <span class="mood-tile-title">${NM.esc(m.title)}</span>
+              </button>`
+            )
+            .join('');
+
+          moodBrowseGrid.querySelectorAll('[data-mood-params]').forEach((btn) => {
+            btn.addEventListener('click', () => openMood(btn.dataset.moodBrowse, btn.dataset.moodParams, btn.dataset.moodTitle));
+          });
+        } catch (err) {
+          moodBrowseSub.textContent = 'Gagal memuat daftar genre.';
+        }
+      }
+
+      async function openMood(browseId, params, title) {
+        setLoading(true, `Memuat genre ${title}...`);
+        clearMoodBtn.hidden = false;
+        try {
+          const data = await NM_API.mood(browseId || 'FEmusic_moods_and_genres_category', params);
+          moodTracks = [];
+          moodCards = [];
+          const seenT = new Set();
+          const seenC = new Set();
+          for (const sec of data.sections || []) {
+            for (const it of sec.items || []) {
+              if (!it || !it.id) continue;
+              if ((it.type === 'song' || it.type === 'video') && !seenT.has(it.id)) {
+                seenT.add(it.id);
+                const m = NM_API.mapTrack(it);
+                if (m) moodTracks.push(m);
+              } else if (['playlist', 'album', 'ep', 'single'].includes(it.type) && !seenC.has(it.id)) {
+                seenC.add(it.id);
+                const c = NM_API.mapCollectionCard(it);
+                if (c) moodCards.push(c);
+              }
+            }
+          }
+          NM.registerCatalog(moodTracks);
+          moodResultTitle.textContent = title;
+          moodResultSub.textContent = `${moodTracks.length} lagu · ${moodCards.length} playlist`;
+          moodResultTracks.innerHTML = moodTracks.slice(0, 12).map((s, i) => NM.trackRow(s, i)).join('');
+          moodResultCards.innerHTML = moodCards.slice(0, 10).map((c, i) => NM.mediaCard(c, i)).join('');
+          NM.hydrateMediaSlots(moodResultSection);
+          moodResultSection.hidden = false;
+          moodResultSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } catch (err) {
+          NM.toast('Gagal memuat genre: ' + err.message);
+        } finally {
+          setLoading(false);
+        }
+      }
+
+      clearMoodBtn.addEventListener('click', () => {
+        moodResultSection.hidden = true;
+        clearMoodBtn.hidden = true;
+      });
+
+      filterTabs.forEach((tab) => {
+        tab.addEventListener('click', () => applyFilter(tab.dataset.filter));
+      });
+
+      NM.bindTrackContainer(resTopSongsList, () => resultSongs.slice(0, 4), () => `Pencarian: ${activeQuery}`);
+      NM.bindTrackContainer(resSongsList, () => resultSongs, () => `Pencarian: ${activeQuery}`);
+      NM.bindCardContainer(resColsGrid, (idx, trigger) => {
+        const item = resultCols[idx];
+        if (item?.id && (item.kind === 'album' || item.kind === 'playlist')) {
+          NM.openRemoteCollection(item.kind, item.id, item.t, trigger);
+        }
+      });
+
+      NM.bindTrackContainer(moodResultTracks, () => moodTracks.slice(0, 12), () => moodResultTitle.textContent || 'Genre');
+      NM.bindCardContainer(moodResultCards, (idx, trigger) => {
+        const item = moodCards[idx];
+        if (item?.id && (item.kind === 'album' || item.kind === 'playlist')) {
+          NM.openRemoteCollection(item.kind, item.id, item.t, trigger);
+        }
+      });
+
+      pageForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        runSearch(pageInput.value);
+      });
+
+      pageInput.addEventListener('input', () => {
+        const q = (pageInput.value || '').trim();
+        pageClear.classList.toggle('visible', q.length > 0);
+        clearTimeout(suggestTimer);
+        if (q.length < 2) {
+          hidePageSuggest();
+          return;
+        }
+        suggestTimer = setTimeout(() => loadPageSuggestions(q), 220);
+      });
+
+      pageClear.addEventListener('click', () => {
+        pageInput.value = '';
+        if (topInput) topInput.value = '';
+        pageClear.classList.remove('visible');
+        hidePageSuggest();
+        runSearch('');
+        pageInput.focus();
+      });
+
+      document.addEventListener('click', (e) => {
+        if (!e.target.closest('#pageSearchForm')) hidePageSuggest();
+      });
+
+      document.addEventListener('nm:search', (e) => {
+        if (e.detail?.submit) {
+          runSearch(e.detail.query || '');
+        }
+      });
+
+      loadBrowseState();
+      const initialQ = new URLSearchParams(window.location.search).get('q');
+      if (initialQ) {
+        runSearch(initialQ);
+      } else {
+        pageInput.focus();
+      }
+    });
+  </script>
+</body>
+</html>

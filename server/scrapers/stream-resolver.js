@@ -1,0 +1,193 @@
+/* 5-tier bulletproof audio stream resolver:
+   1. InnerTube IOS (with matching IOS User-Agent)
+   2. InnerTube ANDROID_VR (Kuro / VR client, bypasses most web/iOS blocks)
+   3. simpel-ytapi downloader-v1 (@distube/ytdl-core)
+   4. simpel-ytapi downloader-v2 (SSYouTube)
+   5. simpel-ytapi downloader-v3 (SnapYT)
+*/
+import { httpJson, HttpError, BROWSERS } from '../lib/http.js';
+import { downloadV1 } from './downloader-v1.js';
+import { downloadV2 } from './downloader-v2.js';
+import { downloadV3 } from './downloader-v3.js';
+
+const YT_PLAYER_API = 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false';
+const IOS_VERSION = '21.03.38';
+const IOS_UA = 'com.google.ios.youtube/21.03.38 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)';
+const VR_VERSION = '1.61.48';
+const VR_UA = BROWSERS.UA_VR;
+
+function pickBestAudio(formats = []) {
+  const playable = formats.filter((f) => f && f.url && f.mimeType?.startsWith('audio/'));
+  if (!playable.length) return null;
+  /* Prefer mp4/m4a (universal browser support) or opus/webm sorted by bitrate */
+  const mp4 = playable.filter((f) => f.mimeType.includes('audio/mp4')).sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+  const other = playable.filter((f) => !f.mimeType.includes('audio/mp4')).sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+  return mp4[0] || other[0] || null;
+}
+
+async function fetchInnerTubeClient(videoId, clientConfig, headers, ua, engineName) {
+  const data = await httpJson(YT_PLAYER_API, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'User-Agent': ua,
+      ...headers
+    },
+    body: JSON.stringify({
+      context: {
+        client: clientConfig,
+        user: { lockedSafetyMode: false },
+        request: { useSsl: true }
+      },
+      videoId,
+      contentCheckOk: true,
+      racyCheckOk: true
+    }),
+    timeout: 9000,
+    tag: engineName
+  });
+
+  const status = data?.playabilityStatus?.status;
+  if (status && status !== 'OK') {
+    throw new Error(`${engineName}: ${data?.playabilityStatus?.reason || status}`);
+  }
+  const formats = [
+    ...(data?.streamingData?.adaptiveFormats || []),
+    ...(data?.streamingData?.formats || [])
+  ];
+  const best = pickBestAudio(formats);
+  if (!best?.url) throw new Error(`${engineName}: no audio format`);
+  return {
+    engine: engineName,
+    url: best.url,
+    ua,
+    mimeType: (best.mimeType || 'audio/mp4').split(';')[0].trim(),
+    durationSeconds: Number(data?.videoDetails?.lengthSeconds) || 0
+  };
+}
+
+async function tryIos(videoId) {
+  return fetchInnerTubeClient(
+    videoId,
+    {
+      clientName: 'IOS',
+      clientVersion: IOS_VERSION,
+      deviceModel: 'iPhone16,2',
+      hl: 'en',
+      gl: 'ID',
+      userAgent: IOS_UA,
+      osName: 'iPhone',
+      osVersion: '18.1.0.22B83'
+    },
+    { 'X-YouTube-Client-Name': '5', 'X-YouTube-Client-Version': IOS_VERSION },
+    IOS_UA,
+    'innertube-ios'
+  );
+}
+
+async function tryAndroidVr(videoId) {
+  return fetchInnerTubeClient(
+    videoId,
+    {
+      clientName: 'ANDROID_VR',
+      clientVersion: VR_VERSION,
+      deviceMake: 'Oculus',
+      deviceModel: 'Quest 3',
+      hl: 'en',
+      gl: 'ID',
+      userAgent: VR_UA,
+      osName: 'Android',
+      osVersion: '12L'
+    },
+    { 'X-YouTube-Client-Name': '28', 'X-YouTube-Client-Version': VR_VERSION },
+    VR_UA,
+    'innertube-vr'
+  );
+}
+
+async function tryV1(videoId) {
+  const res = await downloadV1(videoId, { type: 'audio', quality: null });
+  const url = res?.download?.url;
+  if (!url) throw new Error('v1: no url');
+  return {
+    engine: 'ytdl-v1',
+    url,
+    ua: BROWSERS.UA_DESKTOP,
+    mimeType: (res.download?.contentType || 'audio/mp4').split(';')[0].trim(),
+    durationSeconds: Number(res.durationSeconds) || 0
+  };
+}
+
+async function tryV2(videoId) {
+  const res = await downloadV2(videoId, { type: 'audio', quality: null });
+  const url = res?.download?.url || res?.download?.tunnel;
+  if (!url) throw new Error('v2: no url');
+  return {
+    engine: 'ssyoutube-v2',
+    url,
+    ua: BROWSERS.UA_DESKTOP,
+    mimeType: (res.download?.contentType || 'audio/mpeg').split(';')[0].trim(),
+    durationSeconds: Number(res.durationSeconds) || 0
+  };
+}
+
+async function tryV3(videoId) {
+  const res = await downloadV3(videoId, { type: 'audio', quality: null });
+  const url = res?.download?.url || res?.download?.tunnel;
+  if (!url) throw new Error('v3: no url');
+  return {
+    engine: 'snapyt-v3',
+    url,
+    ua: BROWSERS.UA_DESKTOP,
+    mimeType: (res.download?.contentType || 'audio/mpeg').split(';')[0].trim(),
+    durationSeconds: Number(res.durationSeconds) || 0
+  };
+}
+
+const ENGINES = [tryAndroidVr, tryIos, tryV1, tryV3, tryV2];
+
+/* Probe that the resolved URL actually returns 200/206 audio bytes (not 403/HTML) */
+async function openUpstreamStream(candidate, rangeHeader) {
+  const headers = { 'User-Agent': candidate.ua };
+  if (rangeHeader) headers.Range = rangeHeader;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const res = await fetch(candidate.url, { headers, redirect: 'follow', signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok && res.status !== 206) {
+      res.body?.cancel().catch(() => {});
+      return null;
+    }
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (ct.startsWith('text/html') || ct.startsWith('application/json')) {
+      res.body?.cancel().catch(() => {});
+      return null;
+    }
+    return res;
+  } catch {
+    clearTimeout(timer);
+    return null;
+  }
+}
+
+export async function resolveVerifiedAudio(videoId, rangeHeader = 'bytes=0-1023') {
+  const errors = [];
+  for (const engineFn of ENGINES) {
+    try {
+      const candidate = await engineFn(videoId);
+      const upstream = await openUpstreamStream(candidate, rangeHeader);
+      if (upstream) {
+        return { candidate, upstream };
+      }
+      errors.push(`${candidate.engine}: upstream rejected stream`);
+    } catch (err) {
+      errors.push(err.message || 'engine failed');
+    }
+  }
+  throw new HttpError(`Semua sumber audio gagal (${errors.slice(0, 3).join('; ')})`, 502);
+}
+
+export async function fetchFromCachedCandidate(candidate, rangeHeader) {
+  return openUpstreamStream(candidate, rangeHeader);
+}

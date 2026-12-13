@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="color-scheme" content="dark">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0e0e0e">
+  <meta name="description" content="Riwayat pemutaran lagu terbaru berdasarkan tanggal dan playlist di NeyhraMusic.">
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <title>Terbaru · NeyhraMusic</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>try{var p=JSON.parse(localStorage.getItem("nm-prefs-v1")||"{}");if(p.theme&&p.theme!=="monochrome")document.documentElement.setAttribute("data-theme",p.theme);}catch(e){}</script>
+  <link rel="stylesheet" href="shared.css">
+</head>
+<body data-page="recents">
+  <div class="app">
+    <aside class="rail" id="nmRail" aria-label="Menu samping"></aside>
+
+    <div class="workspace" id="nmWorkspace">
+      <main class="page-main" id="main-content">
+        <div class="recents-header">
+          <div>
+            <h1 class="recents-title">Terbaru</h1>
+            <p class="section-sub" id="recentsSub">Riwayat lagu dan playlist yang baru saja kamu putar</p>
+          </div>
+          <button type="button" class="btn btn-secondary" id="clearHistoryBtn" hidden>Bersihkan Riwayat</button>
+        </div>
+
+        <div id="recentsRoot"></div>
+      </main>
+    </div>
+  </div>
+
+  <script src="api.js" defer></script>
+  <script src="shared.js" defer></script>
+  <script>
+    window.addEventListener('DOMContentLoaded', () => {
+      const rootEl = document.getElementById('recentsRoot');
+      const subEl = document.getElementById('recentsSub');
+      const clearBtn = document.getElementById('clearHistoryBtn');
+
+      function dayKeyAndLabel(ts) {
+        const d = new Date(ts || Date.now());
+        const now = new Date();
+        const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const startItem = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+        const diffDays = Math.round((startToday - startItem) / 86400000);
+        const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+        if (diffDays === 0) return { key, label: 'Hari ini' };
+        if (diffDays === 1) return { key, label: 'Kemarin' };
+        const label = d.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' });
+        return { key, label };
+      }
+
+      function groupHistory(entries) {
+        const days = [];
+        const dayMap = new Map();
+
+        for (const item of entries) {
+          const { key, label } = dayKeyAndLabel(item.playedAt);
+          if (!dayMap.has(key)) {
+            const g = { key, label, sessions: [] };
+            dayMap.set(key, g);
+            days.push(g);
+          }
+          const day = dayMap.get(key);
+          const source = item.source || 'NeyhraMusic';
+          const last = day.sessions[day.sessions.length - 1];
+          if (last && last.source === source) {
+            last.tracks.push(item);
+          } else {
+            day.sessions.push({ source, tracks: [item] });
+          }
+        }
+        return days;
+      }
+
+      function renderRecents() {
+        let entries = NM.getHistory();
+        if (!entries.length) {
+          const tasteRecent = NM.getTasteProfile?.().recent || [];
+          entries = tasteRecent.map((r, idx) => ({
+            ...r,
+            source: 'Beranda',
+            playedAt: Date.now() - idx * 60000
+          }));
+        }
+
+        clearBtn.hidden = !NM.getHistory().length;
+        if (!entries.length) {
+          subEl.textContent = 'Belum ada riwayat pemutaran.';
+          rootEl.innerHTML = `
+            <div class="state-box">
+              <div class="state-title">Belum ada lagu diputar</div>
+              <p class="state-desc">Putar lagu dari Beranda, Cari, atau Playlist agar riwayatmu muncul di sini.</p>
+              <a class="btn btn-primary" href="index.html">Buka Beranda</a>
+            </div>`;
+          return;
+        }
+
+        subEl.textContent = `${entries.length} pemutaran tercatat`;
+        const profName = NM.getProfile().name;
+        const days = groupHistory(entries);
+        const sessionQueues = [];
+
+        rootEl.innerHTML = days
+          .map(
+            (day) => `
+          <section class="recents-day-group">
+            <h2 class="recents-day-label">${NM.esc(day.label)}</h2>
+            <div class="recents-session-list">
+              ${day.sessions
+                .map((sess) => {
+                  const sIdx = sessionQueues.length;
+                  sessionQueues.push(sess.tracks);
+                  const isLiked = /lagu disukai|liked/i.test(sess.source);
+                  const isGeneric = /^(neyhramusic|beranda|untuk kamu|baru saja diputar|link dibagikan)/i.test(sess.source);
+                  const title = isLiked
+                    ? 'Lagu Disukai'
+                    : isGeneric
+                    ? `${sess.tracks.length} lagu diputar`
+                    : sess.source;
+                  const sub = isLiked
+                    ? `${sess.tracks.length} lagu diputar · Playlist`
+                    : isGeneric
+                    ? `${sess.tracks[0]?.t || ''}${sess.tracks[0]?.a ? ' · ' + sess.tracks[0].a : ''}`
+                    : `${sess.tracks.length} lagu diputar · Playlist · ${profName}`;
+                  const coverSrc = sess.tracks.find((t) => t.img)?.img || '';
+                  const thumbHtml = isLiked
+                    ? `<div class="recents-thumb recents-thumb--liked">${NM.icons.heart}</div>`
+                    : `<div class="recents-thumb">${coverSrc ? `<img src="${NM.esc(coverSrc)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : NM.icons.note}</div>`;
+
+                  return `
+                    <div class="recents-session" data-session-idx="${sIdx}">
+                      <button type="button" class="recents-session-btn" aria-expanded="false">
+                        ${thumbHtml}
+                        <div style="min-width:0">
+                          <div class="recents-session-title">${NM.esc(title)}</div>
+                          <div class="recents-session-sub">${NM.esc(sub)}</div>
+                        </div>
+                        <span class="recents-chev" aria-hidden="true">${NM.icons.down}</span>
+                      </button>
+                      <div class="recents-session-tracks" hidden>
+                        ${sess.tracks.map((tr, tIdx) => NM.trackRow(tr, tIdx)).join('')}
+                      </div>
+                    </div>`;
+                })
+                .join('')}
+            </div>
+          </section>`
+          )
+          .join('');
+
+        NM.hydrateMediaSlots(rootEl);
+
+        rootEl.querySelectorAll('.recents-session').forEach((wrap) => {
+          const sIdx = Number(wrap.dataset.sessionIdx);
+          const btn = wrap.querySelector('.recents-session-btn');
+          const panel = wrap.querySelector('.recents-session-tracks');
+          const q = sessionQueues[sIdx] || [];
+          NM.registerCatalog(q);
+          NM.bindTrackContainer(panel, () => q, () => q[0]?.source || 'Terbaru');
+
+          btn.addEventListener('click', () => {
+            const open = !wrap.classList.contains('is-open');
+            wrap.classList.toggle('is-open', open);
+            btn.setAttribute('aria-expanded', String(open));
+            panel.hidden = !open;
+          });
+        });
+      }
+
+      clearBtn.addEventListener('click', () => {
+        NM.clearHistory();
+        renderRecents();
+        NM.toast('Riwayat pemutaran dibersihkan.');
+      });
+
+      renderRecents();
+    });
+  </script>
+</body>
+</html>

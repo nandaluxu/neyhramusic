@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="color-scheme" content="dark">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0e0e0e">
+  <meta name="description" content="Jelajahi artis favorit dan rekomendasi artis pilihan sesuai seleramu di NeyhraMusic.">
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <title>Artis · NeyhraMusic</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>try{var p=JSON.parse(localStorage.getItem("nm-prefs-v1")||"{}");if(p.theme&&p.theme!=="monochrome")document.documentElement.setAttribute("data-theme",p.theme);}catch(e){}</script>
+  <link rel="stylesheet" href="shared.css">
+</head>
+<body data-page="artist">
+  <div class="app">
+    <aside class="rail" id="nmRail" aria-label="Menu samping"></aside>
+
+    <div class="workspace" id="nmWorkspace">
+      <main class="page-main page-main--flush-top" id="main-content">
+
+        <!-- ARTIST DISCOVERY HUB (shown when opened without ?id=...) -->
+        <div class="page-inner artist-hub" id="artistHubView" hidden>
+          <header class="artist-hub-header">
+            <h1 class="artist-hub-title">Artis Pilihan Untukmu</h1>
+            <p class="artist-hub-sub">Temukan artis favorit dari riwayat dengarmu dan rekomendasi artis populer.</p>
+          </header>
+
+          <div class="loading-banner" id="hubLoading" role="status" aria-live="polite">
+            <span class="spinner" aria-hidden="true"></span>
+            <span>Memuat pilihan artis...</span>
+          </div>
+
+          <section class="content-section" id="hubFavSec" hidden>
+            <div class="section-header">
+              <div>
+                <h2 class="section-title">Artis Favoritmu</h2>
+                <p class="section-sub">Berdasarkan lagu yang sering kamu putar dan sukai</p>
+              </div>
+            </div>
+            <div class="fav-artist-grid" id="hubFavGrid"></div>
+          </section>
+
+          <section class="content-section" id="hubRecSec">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title" id="hubRecTitle">Rekomendasi Artis</h2>
+                <p class="section-sub" id="hubRecSub">Artis teratas dan serupa dengan seleramu</p>
+              </div>
+            </div>
+            <div class="fav-artist-grid" id="hubRecGrid"></div>
+          </section>
+        </div>
+
+        <div id="artistProfileView">
+        <!-- ARTIST HERO BANNER -->
+        <section class="artist-hero" aria-label="Profil artis">
+          <div class="media-slot" id="artistBannerSlot">
+            <!-- Tambahkan src="banner-artis.jpg" saat gambar banner artis siap -->
+            <img id="artistBannerImg" alt="Banner artis" width="1440" height="420" fetchpriority="high" decoding="async" referrerpolicy="no-referrer">
+            <div class="media-placeholder" aria-hidden="true">
+              <img class="placeholder-logo" src="assets/logo.png" alt="">
+            </div>
+          </div>
+          <div class="hero-scrim" aria-hidden="true"></div>
+
+          <div class="artist-hero-inner">
+            <div class="media-slot artist-avatar" id="artistAvatarSlot">
+              <img id="artistAvatarImg" alt="Foto profil artis" width="140" height="140" fetchpriority="high" decoding="async" referrerpolicy="no-referrer">
+              <div class="media-placeholder" aria-hidden="true">
+                <img class="placeholder-logo" src="assets/logo.png" alt="">
+              </div>
+            </div>
+
+            <div class="artist-heading-wrap">
+              <a class="artist-back-hub" href="artis.html">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M15 18l-6-6 6-6"/></svg>
+                <span>Semua Artis</span>
+              </a>
+              <h1 class="artist-name" id="artistName">Neon Nara</h1>
+              <div class="artist-meta-row" id="artistChips">
+                <span class="genre-chip">Indonesia</span>
+                <span class="genre-chip">Electronic</span>
+                <span class="genre-chip">Synthwave</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div class="page-inner">
+          <!-- SERVER STATUS NOTICE -->
+          <div class="api-banner" id="artistApiBanner" style="margin-top:1.25rem" role="status" aria-live="polite">
+            <div class="api-banner-text" id="artistApiBannerText"></div>
+            <div class="section-tools">
+              <button type="button" class="btn btn-primary" id="artistRetryBtn">Coba Muat Ulang</button>
+            </div>
+          </div>
+
+          <!-- ACTION BAR -->
+          <div class="artist-actions">
+            <button type="button" class="btn btn-primary btn-pill" id="heroPlayBtn">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path class="f" d="M8 5.5v13l11-6.5z"/></svg>
+              <span>Putar</span>
+            </button>
+            <button type="button" class="btn btn-secondary btn-pill" id="followBtn" aria-pressed="false">Ikuti</button>
+            <button type="button" class="btn btn-secondary" id="shareBtn">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><circle class="s" cx="18" cy="5" r="2.5"/><circle class="s" cx="6" cy="12" r="2.5"/><circle class="s" cx="18" cy="19" r="2.5"/><path class="s" d="M8.3 10.8 15.7 6.2M8.3 13.2l7.4 4.6"/></svg>
+              <span id="shareLabel">Bagikan</span>
+            </button>
+          </div>
+
+          <!-- TABS -->
+          <div class="tabs" role="tablist" aria-label="Bagian profil artis">
+            <button type="button" class="tab-btn" role="tab" id="atab-lagu" aria-selected="true" aria-controls="panel-lagu" data-panel="lagu">Lagu</button>
+            <button type="button" class="tab-btn" role="tab" id="atab-rilisan" aria-selected="false" aria-controls="panel-rilisan" data-panel="rilisan">Rilisan</button>
+            <button type="button" class="tab-btn" role="tab" id="atab-tentang" aria-selected="false" aria-controls="panel-tentang" data-panel="tentang">Tentang</button>
+          </div>
+
+          <!-- LOADING INDICATOR (R-27) -->
+          <div class="loading-banner" id="artistLoading" role="status" aria-live="polite">
+            <span class="spinner" aria-hidden="true"></span>
+            <span>Memuat profil artis...</span>
+          </div>
+
+          <!-- PANEL: LAGU -->
+          <section class="content-section tab-panel" id="panel-lagu" role="tabpanel" aria-labelledby="atab-lagu">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title">Lagu Populer</h2>
+                <p class="section-sub" id="artistTracksMeta"></p>
+              </div>
+            </div>
+            <div class="track-table">
+              <div class="track-table-head" aria-hidden="true">
+                <span>#</span>
+                <span></span>
+                <span>Judul</span>
+                <span>Album</span>
+                <span>Durasi</span>
+                <span></span>
+              </div>
+              <div id="artistTrackList"></div>
+            </div>
+          </section>
+
+          <!-- PANEL: RILISAN -->
+          <section class="content-section tab-panel" id="panel-rilisan" role="tabpanel" aria-labelledby="atab-rilisan" hidden>
+            <div class="section-header">
+              <div>
+                <h2 class="section-title">Rilisan</h2>
+                <p class="section-sub" id="artistReleasesMeta"></p>
+              </div>
+            </div>
+            <div class="card-shelf" id="releaseGrid"></div>
+          </section>
+
+          <!-- PANEL: TENTANG -->
+          <section class="content-section tab-panel" id="panel-tentang" role="tabpanel" aria-labelledby="atab-tentang" hidden>
+            <div class="section-header">
+              <h2 class="section-title" id="aboutTitle">Tentang Neon Nara</h2>
+            </div>
+            <div class="about-layout">
+              <div class="about-copy" id="aboutBio">
+                <p>Neon Nara adalah produser dan DJ elektronik asal Indonesia yang memadukan synthwave dengan ritme dansa modern.</p>
+                <p>Jalankan server lewat npm start atau klik nama artis dari halaman Beranda untuk memuat profil, biografi, rilisan, dan lagu populer.</p>
+              </div>
+              <div class="about-details">
+                <div class="about-detail-item">
+                  <span class="about-detail-label">Rilisan ditampilkan</span>
+                  <span class="about-detail-value" id="aboutReleaseCount">0</span>
+                </div>
+                <div class="about-detail-item">
+                  <span class="about-detail-label">Lagu ditampilkan</span>
+                  <span class="about-detail-value" id="aboutTrackCount">0</span>
+                </div>
+                <div class="about-detail-item">
+                  <span class="about-detail-label">Pelanggan / Pendengar</span>
+                  <span class="about-detail-value" id="aboutSubscribers">[REAL DATA]</span>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+        </div>
+
+      </main>
+    </div>
+  </div>
+
+  <script src="api.js" defer></script>
+  <script src="shared.js" defer></script>
+  <script>
+    window.addEventListener('DOMContentLoaded', () => {
+      const fallbackArtist = {
+        id: 'sample-neon-nara',
+        name: 'Neon Nara',
+        chips: ['Indonesia', 'Electronic', 'Synthwave'],
+        subscribers: '[REAL DATA]',
+        bio: 'Neon Nara adalah produser dan DJ elektronik asal Indonesia yang memadukan synthwave dengan ritme dansa modern.',
+        releases: [
+          { t: 'Midnight Static', d: 'Album · 2026', img: '', trackIdx: 0, slotLabel: 'Slot cover album' },
+          { t: 'Sunset Protocol', d: 'Album · 2025', img: '', trackIdx: 2, slotLabel: 'Slot cover album' },
+          { t: 'Chrome Hearts', d: 'EP · 2025', img: '', trackIdx: 1, slotLabel: 'Slot cover EP' },
+          { t: 'Analog Dreams', d: 'Album · 2024', img: '', trackIdx: 4, slotLabel: 'Slot cover album' },
+          { t: 'Bubblegum Orbit', d: 'Single · 2023', img: '', trackIdx: 3, slotLabel: 'Slot cover single' },
+          { t: 'The Unspoken', d: 'Album · 2022', img: '', trackIdx: 0, slotLabel: 'Slot cover album' }
+        ],
+        tracks: [
+          { t: 'Neon Rain', a: 'Neon Nara', al: 'Midnight Static', d: 204, img: '' },
+          { t: 'Chrome Hearts', a: 'Neon Nara', al: 'Chrome Hearts', d: 187, img: '' },
+          { t: 'Sunset Protocol', a: 'Neon Nara', al: 'Sunset Protocol', d: 232, img: '' },
+          { t: 'Bubblegum Orbit', a: 'Neon Nara', al: 'Bubblegum Orbit', d: 176, img: '' },
+          { t: 'Analog Dreams', a: 'Neon Nara', al: 'Analog Dreams', d: 251, img: '' }
+        ]
+      };
+
+      const params = new URLSearchParams(window.location.search);
+      const requestedId = params.get('id') || '';
+
+      const trackListEl = document.getElementById('artistTrackList');
+      const tracksMetaEl = document.getElementById('artistTracksMeta');
+      const releaseGridEl = document.getElementById('releaseGrid');
+      const releasesMetaEl = document.getElementById('artistReleasesMeta');
+      const heroPlayBtn = document.getElementById('heroPlayBtn');
+      const followBtn = document.getElementById('followBtn');
+      const shareBtn = document.getElementById('shareBtn');
+      const shareLabel = document.getElementById('shareLabel');
+      const loadingEl = document.getElementById('artistLoading');
+      const apiBannerEl = document.getElementById('artistApiBanner');
+      const apiBannerTextEl = document.getElementById('artistApiBannerText');
+      const tabButtons = [...document.querySelectorAll('.tab-btn')];
+      const tabPanels = [...document.querySelectorAll('.tab-panel')];
+
+      let currentArtistKey = fallbackArtist.id;
+      let currentArtistName = fallbackArtist.name;
+      let tracks = [...fallbackArtist.tracks];
+      let releases = [...fallbackArtist.releases];
+      let visibleTracks = tracks;
+      let visibleReleases = releases;
+      let searchQuery = '';
+
+      function totalMinutes(list) {
+        const secs = list.reduce((acc, item) => acc + (item.d || 0), 0);
+        return Math.round(secs / 60);
+      }
+
+      function applyArtistProfile(profile) {
+        currentArtistKey = profile.id || 'default';
+        currentArtistName = profile.name || 'Artis';
+        document.title = `${currentArtistName} · NeyhraMusic`;
+        document.getElementById('artistName').textContent = currentArtistName;
+        document.getElementById('aboutTitle').textContent = `Tentang ${currentArtistName}`;
+        document.getElementById('aboutSubscribers').textContent = profile.subscribers || '[REAL DATA]';
+
+        const chipsEl = document.getElementById('artistChips');
+        const chips = profile.chips?.length ? profile.chips : ['YouTube Music'];
+        chipsEl.innerHTML = chips.map((c) => `<span class="genre-chip">${NM.esc(c)}</span>`).join('');
+
+        const bioEl = document.getElementById('aboutBio');
+        if (profile.bio) {
+          bioEl.innerHTML = `<p>${NM.esc(profile.bio)}</p>`;
+        } else {
+          bioEl.innerHTML = `<p>Biografi belum tersedia untuk ${NM.esc(currentArtistName)}.</p>`;
+        }
+
+        const bannerImg = document.getElementById('artistBannerImg');
+        const avatarImg = document.getElementById('artistAvatarImg');
+        if (profile.banner) {
+          bannerImg.setAttribute('src', profile.banner);
+          NM.hydrateMediaSlots(document.getElementById('artistBannerSlot'));
+        }
+        if (profile.avatar) {
+          avatarImg.setAttribute('src', profile.avatar);
+          NM.hydrateMediaSlots(document.getElementById('artistAvatarSlot'));
+        }
+
+        tracks = profile.tracks || [];
+        releases = profile.releases || [];
+        NM.registerCatalog(tracks);
+
+        document.getElementById('aboutReleaseCount').textContent = String(releases.length);
+        document.getElementById('aboutTrackCount').textContent = String(tracks.length);
+
+        syncFollow();
+        renderTracks();
+        renderReleases();
+        syncHeroPlay();
+      }
+
+      function renderTracks() {
+        const q = searchQuery.toLowerCase();
+        visibleTracks = tracks.filter(
+          (t) => !q || t.t.toLowerCase().includes(q) || (t.al || '').toLowerCase().includes(q)
+        );
+
+        if (!visibleTracks.length) {
+          tracksMetaEl.textContent = '0 hasil';
+          trackListEl.innerHTML = `
+            <div class="state-box">
+              <div class="state-title">Lagu tidak ditemukan</div>
+              <p class="state-desc">${searchQuery ? `Tidak ada lagu ${NM.esc(currentArtistName)} yang cocok dengan "${NM.esc(searchQuery)}".` : 'Belum ada daftar lagu untuk artis ini.'}</p>
+              ${searchQuery ? '<button type="button" class="btn btn-secondary" id="resetArtistTrackSearch">Reset Pencarian</button>' : ''}
+            </div>`;
+          document.getElementById('resetArtistTrackSearch')?.addEventListener('click', resetSearch);
+          return;
+        }
+
+        const mins = totalMinutes(visibleTracks);
+        tracksMetaEl.textContent = `${visibleTracks.length} lagu${mins ? ` · ${mins} mnt` : ''}`;
+        trackListEl.innerHTML = visibleTracks.map((t, i) => NM.trackRow(t, i, { wide: true })).join('');
+        NM.hydrateMediaSlots(trackListEl);
+      }
+
+      function renderReleases() {
+        const q = searchQuery.toLowerCase();
+        visibleReleases = releases.filter(
+          (r) => !q || r.t.toLowerCase().includes(q) || (r.d || '').toLowerCase().includes(q)
+        );
+
+        if (!visibleReleases.length) {
+          releasesMetaEl.textContent = '0 hasil';
+          releaseGridEl.innerHTML = `
+            <div class="state-box" style="grid-column: 1 / -1">
+              <div class="state-title">Rilisan tidak ditemukan</div>
+              <p class="state-desc">${searchQuery ? `Tidak ada rilisan yang cocok dengan "${NM.esc(searchQuery)}".` : 'Belum ada rilisan untuk artis ini.'}</p>
+              ${searchQuery ? '<button type="button" class="btn btn-secondary" id="resetArtistRelSearch">Reset Pencarian</button>' : ''}
+            </div>`;
+          document.getElementById('resetArtistRelSearch')?.addEventListener('click', resetSearch);
+          return;
+        }
+
+        releasesMetaEl.textContent = `${visibleReleases.length} rilisan`;
+        releaseGridEl.innerHTML = visibleReleases
+          .map((r, i) => NM.mediaCard(r, i, { featured: i === 0 }))
+          .join('');
+        NM.hydrateMediaSlots(releaseGridEl);
+      }
+
+      async function loadArtist() {
+        loadingEl.classList.add('visible');
+        try {
+          let artistId = requestedId;
+          if (!artistId) {
+            const search = await NM_API.search('The Weeknd', 'artists');
+            artistId = search.results?.[0]?.id || '';
+          }
+          if (!artistId) throw new Error('ID artis tidak ditemukan.');
+
+          const data = await NM_API.artist(artistId);
+          const artist = data.artist;
+          if (!artist || !artist.name) throw new Error('Data artis kosong.');
+
+          apiBannerEl.classList.remove('visible');
+          const fetchedTracks = [];
+          const fetchedReleases = [];
+          for (const sec of artist.sections || []) {
+            for (const item of sec.items || []) {
+              if (!item || !item.id) continue;
+              if (item.type === 'song' || item.type === 'video') {
+                const mapped = NM_API.mapTrack(item);
+                if (mapped) {
+                  if (!mapped.artistId) mapped.artistId = artist.id;
+                  fetchedTracks.push(mapped);
+                }
+              } else if (['album', 'ep', 'single', 'playlist'].includes(item.type)) {
+                const mapped = NM_API.mapCollectionCard(item);
+                if (mapped) fetchedReleases.push(mapped);
+              }
+            }
+          }
+
+          const bannerUrl = NM_API.bestThumb(artist.thumbnails);
+          const avatarUrl = artist.thumbnails?.[0]?.url || bannerUrl;
+          const chips = [];
+          if (artist.subscribers) chips.push(artist.subscribers);
+          chips.push('YouTube Music');
+
+          applyArtistProfile({
+            id: artist.id,
+            name: artist.name,
+            chips,
+            subscribers: artist.subscribers || '[REAL DATA]',
+            bio: artist.description || '',
+            banner: bannerUrl,
+            avatar: avatarUrl,
+            tracks: fetchedTracks,
+            releases: fetchedReleases
+          });
+        } catch (err) {
+          apiBannerTextEl.innerHTML = `<strong>Mode profil contoh.</strong> Server NeyhraMusic belum aktif (${NM.esc(err.message)}). Jalankan <code>npm start</code> lalu buka <code>http://localhost:3000</code>.`;
+          apiBannerEl.classList.add('visible');
+          applyArtistProfile(fallbackArtist);
+        } finally {
+          loadingEl.classList.remove('visible');
+        }
+      }
+
+      function resetSearch() {
+        const input = document.getElementById('nmSearch');
+        if (input) {
+          input.value = '';
+          input.dispatchEvent(new Event('input'));
+          input.focus();
+        }
+      }
+
+      function activateTab(panelKey) {
+        tabButtons.forEach((btn) => {
+          btn.setAttribute('aria-selected', String(btn.dataset.panel === panelKey));
+        });
+        tabPanels.forEach((panel) => {
+          panel.hidden = panel.id !== 'panel-' + panelKey;
+        });
+      }
+
+      tabButtons.forEach((btn, idx) => {
+        btn.addEventListener('click', () => activateTab(btn.dataset.panel));
+        btn.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowRight') {
+            const next = tabButtons[(idx + 1) % tabButtons.length];
+            next.focus();
+            activateTab(next.dataset.panel);
+          } else if (e.key === 'ArrowLeft') {
+            const prev = tabButtons[(idx - 1 + tabButtons.length) % tabButtons.length];
+            prev.focus();
+            activateTab(prev.dataset.panel);
+          }
+        });
+      });
+
+      function syncFollow() {
+        const following = NM.isFollowing(currentArtistKey);
+        followBtn.setAttribute('aria-pressed', String(following));
+        followBtn.textContent = following ? 'Mengikuti' : 'Ikuti';
+      }
+
+      followBtn.addEventListener('click', () => {
+        const next = !NM.isFollowing(currentArtistKey);
+        const avatarImg = document.getElementById('artistAvatarImg')?.getAttribute('src') || '';
+        NM.setFollowing(currentArtistKey, next, {
+          id: currentArtistKey,
+          name: currentArtistName,
+          img: avatarImg
+        });
+        syncFollow();
+        NM.announce(next ? `Sekarang mengikuti ${currentArtistName}.` : `Berhenti mengikuti ${currentArtistName}.`);
+      });
+
+      shareBtn.addEventListener('click', async () => {
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(window.location.href);
+          }
+          shareLabel.textContent = 'Tautan disalin';
+          NM.announce(`Tautan profil ${currentArtistName} disalin.`);
+          setTimeout(() => {
+            shareLabel.textContent = 'Bagikan';
+          }, 2200);
+        } catch (err) {
+          shareLabel.textContent = 'Gagal menyalin';
+          setTimeout(() => {
+            shareLabel.textContent = 'Bagikan';
+          }, 2200);
+        }
+      });
+
+      function currentArtistTrack() {
+        const st = NM.get();
+        const c = st.queue[st.i];
+        return c && tracks.some((t) => (t.id && c.id ? t.id === c.id : t.t === c.t)) ? c : null;
+      }
+
+      function syncHeroPlay() {
+        const playing = Boolean(currentArtistTrack() && NM.get().playing);
+        heroPlayBtn.innerHTML = `${playing ? NM.icons.pause : NM.icons.play}<span>${playing ? 'Jeda' : 'Putar'}</span>`;
+      }
+
+      heroPlayBtn.addEventListener('click', () => {
+        if (currentArtistTrack()) NM.toggle();
+        else if (tracks.length) NM.play(tracks, 0, currentArtistName);
+      });
+
+      document.addEventListener('nm:change', syncHeroPlay);
+      document.getElementById('artistRetryBtn').addEventListener('click', loadArtist);
+
+      NM.bindTrackContainer(trackListEl, () => visibleTracks, () => currentArtistName);
+      NM.bindCardContainer(releaseGridEl, (idx, trigger) => {
+        const rel = visibleReleases[idx];
+        if (!rel) return;
+        if (rel.id && (rel.kind === 'album' || rel.kind === 'playlist')) {
+          NM.openRemoteCollection(rel.kind, rel.id, rel.t, trigger);
+        } else if (tracks.length) {
+          NM.play(tracks, (rel.trackIdx || 0) % tracks.length);
+        }
+      });
+
+      document.addEventListener('nm:search', (e) => {
+        searchQuery = e.detail.query || '';
+        renderTracks();
+        renderReleases();
+      });
+
+      const urlArtistId = new URLSearchParams(window.location.search).get('id');
+      const hubView = document.getElementById('artistHubView');
+      const profileView = document.getElementById('artistProfileView');
+
+      function renderHubGrid(container, list) {
+        container.innerHTML = list
+          .map((ar) => {
+            const href = ar.id ? NM.artistHref(ar.id) : `cari.html?q=${encodeURIComponent(ar.name)}`;
+            const imgHtml = ar.img
+              ? `<img src="${NM.esc(ar.img)}" alt="${NM.esc(ar.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
+              : NM.icons.artist;
+            return `
+              <a class="fav-artist-card" href="${href}">
+                <div class="fav-artist-avatar">${imgHtml}</div>
+                <div class="fav-artist-name">${NM.esc(ar.name)}</div>
+                <div class="fav-artist-sub">${NM.esc(ar.sub || 'Artis')}</div>
+              </a>`;
+          })
+          .join('');
+      }
+
+      async function loadArtistHub() {
+        profileView.hidden = true;
+        hubView.hidden = false;
+        document.title = 'Pilihan Artis · NeyhraMusic';
+        const hubLoading = document.getElementById('hubLoading');
+        const hubFavSec = document.getElementById('hubFavSec');
+        const hubFavGrid = document.getElementById('hubFavGrid');
+        const hubRecGrid = document.getElementById('hubRecGrid');
+        const hubRecSub = document.getElementById('hubRecSub');
+
+        hubLoading.classList.add('visible');
+        const taste = NM.getTasteProfile ? NM.getTasteProfile() : { topArtists: [], recent: [] };
+        const favList = (taste.topArtists || [])
+          .map((entry) => (typeof entry === 'string' ? { name: entry.trim(), id: '' } : { name: String(entry?.name || '').trim(), id: entry?.id || '' }))
+          .filter((x) => x.name)
+          .slice(0, 6);
+
+        const seenNames = new Set(favList.map((f) => f.name.toLowerCase()));
+
+        if (favList.length) {
+          hubFavSec.hidden = false;
+          const initialFavs = favList.map((f) => {
+            const r = (taste.recent || []).find((x) => String(x.a || '').toLowerCase().includes(f.name.toLowerCase()));
+            return { id: f.id || r?.artistId || '', name: f.name, sub: 'Artis favoritmu', img: r?.img || '' };
+          });
+          renderHubGrid(hubFavGrid, initialFavs);
+
+          Promise.all(
+            initialFavs.map(async (ar) => {
+              if (ar.id && ar.img) return ar;
+              try {
+                const sr = await NM_API.search(ar.name, 'artists');
+                const hit = (sr.results || [])[0];
+                if (hit) {
+                  return {
+                    id: ar.id || hit.id || '',
+                    name: ar.name,
+                    sub: hit.subtitle || 'Artis favoritmu',
+                    img: NM_API.bestThumb(hit.thumbnails, 320) || ar.img
+                  };
+                }
+              } catch (e) {}
+              return ar;
+            })
+          ).then((hydrated) => renderHubGrid(hubFavGrid, hydrated));
+        }
+
+        try {
+          const [chartsRes, homeRes] = await Promise.allSettled([NM_API.charts(), NM_API.home()]);
+          const recArtists = [];
+          const collect = (sections) => {
+            for (const sec of sections || []) {
+              for (const it of sec.items || []) {
+                if (it && it.type === 'artist' && it.id && it.title) {
+                  const key = it.title.toLowerCase();
+                  if (!seenNames.has(key)) {
+                    seenNames.add(key);
+                    recArtists.push({
+                      id: it.id,
+                      name: it.title,
+                      sub: it.subtitle || 'Artis populer',
+                      img: NM_API.bestThumb(it.thumbnails, 320)
+                    });
+                  }
+                }
+              }
+            }
+          };
+          if (chartsRes.status === 'fulfilled') collect(chartsRes.value.sections);
+          if (homeRes.status === 'fulfilled') collect(homeRes.value.sections);
+
+          hubRecSub.textContent = recArtists.length
+            ? `${recArtists.length} artis siap dijelajahi`
+            : 'Klik salah satu artis atau cari di menu Cari';
+          renderHubGrid(hubRecGrid, recArtists.slice(0, 12));
+        } catch (err) {
+          hubRecSub.textContent = 'Gagal memuat daftar artis.';
+        } finally {
+          hubLoading.classList.remove('visible');
+        }
+      }
+
+      if (!urlArtistId) {
+        loadArtistHub();
+      } else {
+        hubView.hidden = true;
+        profileView.hidden = false;
+        loadArtist();
+      }
+    });
+  </script>
+</body>
+</html>

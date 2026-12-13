@@ -1,0 +1,17 @@
+{
+  "name": "NeyhraMusic",
+  "short_name": "NeyhraMusic",
+  "description": "Streaming musik web modern dengan lirik tersinkronisasi, terjemahan, personalisasi selera, dan impor playlist.",
+  "start_url": "/index.html",
+  "display": "standalone",
+  "background_color": "#0e0e0e",
+  "theme_color": "#0e0e0e",
+  "icons": [
+    {
+      "src": "/assets/logo.png",
+      "sizes": "any",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

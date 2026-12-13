@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="color-scheme" content="dark">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0e0e0e">
+  <meta name="description" content="Atur tema warna gradien, rotasi banner, impor playlist, dan preferensi pemutaran NeyhraMusic.">
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <title>Pengaturan · NeyhraMusic</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>try{var p=JSON.parse(localStorage.getItem("nm-prefs-v1")||"{}");if(p.theme&&p.theme!=="monochrome")document.documentElement.setAttribute("data-theme",p.theme);}catch(e){}</script>
+  <link rel="stylesheet" href="shared.css">
+</head>
+<body data-page="settings">
+  <div class="app">
+    <aside class="rail" id="nmRail" aria-label="Menu samping"></aside>
+
+    <div class="workspace" id="nmWorkspace">
+      <main class="page-main" id="main-content">
+        <div class="settings-page">
+          <div class="settings-hero">
+            <h1>Pengaturan</h1>
+            <p>Atur tema warna, animasi, preferensi pemutaran, dan penyimpanan lokal NeyhraMusic.</p>
+          </div>
+
+          <section class="settings-group" aria-labelledby="sg-theme">
+            <h2 class="settings-group-title" id="sg-theme">Tema Warna</h2>
+            <div class="theme-grid" id="themeGrid"></div>
+          </section>
+
+          <section class="settings-group" aria-labelledby="sg-display">
+            <h2 class="settings-group-title" id="sg-display">Tampilan &amp; Animasi</h2>
+            <div class="settings-list">
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <span class="setting-name" id="lblAnim">Animasi &amp; Transisi</span>
+                  <span class="setting-desc">Gerakan halus pada kartu, dialog, equalizer, dan guliran lirik</span>
+                </div>
+                <button type="button" class="switch-btn" role="switch" id="setAnim" aria-labelledby="lblAnim" aria-checked="true"></button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <span class="setting-name" id="lblTilt">Efek 3D Tilt Cover</span>
+                  <span class="setting-desc">Kemiringan 3D dan pantulan cahaya kursor pada cover layar penuh</span>
+                </div>
+                <button type="button" class="switch-btn" role="switch" id="setTilt" aria-labelledby="lblTilt" aria-checked="true"></button>
+              </div>
+            </div>
+          </section>
+
+          <section class="settings-group" aria-labelledby="sg-playback">
+            <h2 class="settings-group-title" id="sg-playback">Pemutaran &amp; Lirik</h2>
+            <div class="settings-list">
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <span class="setting-name" id="lblAuto">Putar Otomatis Lagu Berikutnya</span>
+                  <span class="setting-desc">Otomatis lanjut ke lagu selanjutnya di antrean saat lagu selesai</span>
+                </div>
+                <button type="button" class="switch-btn" role="switch" id="setAuto" aria-labelledby="lblAuto" aria-checked="true"></button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <label class="setting-name" for="setBannerInterval">Rotasi Banner Beranda</label>
+                  <span class="setting-desc">Ganti gambar banner Beranda secara otomatis setiap beberapa detik</span>
+                </div>
+                <select class="setting-select" id="setBannerInterval">
+                  <option value="0">Mati (Tetap)</option>
+                  <option value="4">Setiap 4 detik</option>
+                  <option value="8">Setiap 8 detik (Bawaan)</option>
+                  <option value="12">Setiap 12 detik</option>
+                  <option value="20">Setiap 20 detik</option>
+                  <option value="30">Setiap 30 detik</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <label class="setting-name" for="setLang">Bahasa Terjemahan Lirik</label>
+                  <span class="setting-desc">Bahasa bawaan saat mengaktifkan ikon terjemahan di layar penuh</span>
+                </div>
+                <select class="setting-select" id="setLang">
+                  <option value="id">Indonesia (ID)</option>
+                  <option value="en">English (EN)</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <label class="setting-name" for="setVol">Volume Bawaan</label>
+                  <span class="setting-desc" id="setVolVal">75%</span>
+                </div>
+                <input type="range" class="range-slider" id="setVol" min="0" max="100" value="75" style="max-width:180px">
+              </div>
+            </div>
+          </section>
+
+          <section class="settings-group" aria-labelledby="sg-storage">
+            <h2 class="settings-group-title" id="sg-storage">Impor &amp; Penyimpanan Lokal</h2>
+            <div class="settings-list">
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <span class="setting-name">Import Playlist Eksternal</span>
+                  <span class="setting-desc">Impor playlist publik dari Spotify, YouTube Music, atau daftar lagu teks</span>
+                </div>
+                <button type="button" class="btn btn-primary" id="openImportBtn">Import Playlist</button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <span class="setting-name">Gambar Custom Playlist</span>
+                  <span class="setting-desc" id="customMediaStat">0 playlist menggunakan gambar custom</span>
+                </div>
+                <button type="button" class="btn btn-secondary" id="clearMediaBtn">Hapus Gambar Custom</button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <span class="setting-name">Tutorial Panduan Awal</span>
+                  <span class="setting-desc">Tampilkan kembali panduan tombol dan fitur NeyhraMusic</span>
+                </div>
+                <button type="button" class="btn btn-secondary" id="replayTourBtn">Putar Tutorial</button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <span class="setting-name">Data Sesi Pemutaran</span>
+                  <span class="setting-desc" id="sessionStat">Antrean dan lagu disukai pada sesi saat ini</span>
+                </div>
+                <button type="button" class="btn btn-secondary" id="resetSessionBtn">Reset Sesi</button>
+              </div>
+            </div>
+            <p class="settings-feedback" id="settingsFeedback" role="status" aria-live="polite"></p>
+          </section>
+
+          <section class="settings-group" aria-labelledby="sg-keys">
+            <h2 class="settings-group-title" id="sg-keys">Pintasan Keyboard</h2>
+            <div class="kbd-grid">
+              <div class="kbd-item"><span>Putar / Jeda</span><kbd class="kbd-key">Space</kbd></div>
+              <div class="kbd-item"><span>Fokus Pencarian</span><kbd class="kbd-key">/</kbd></div>
+              <div class="kbd-item"><span>Panel Lirik Kanan</span><kbd class="kbd-key">L</kbd></div>
+              <div class="kbd-item"><span>Panel Antrean</span><kbd class="kbd-key">Q</kbd></div>
+              <div class="kbd-item"><span>Pemutar Layar Penuh</span><kbd class="kbd-key">F</kbd></div>
+              <div class="kbd-item"><span>Bisukan Suara</span><kbd class="kbd-key">M</kbd></div>
+              <div class="kbd-item"><span>Tutup Panel / Dialog</span><kbd class="kbd-key">Esc</kbd></div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="api.js" defer></script>
+  <script src="shared.js" defer></script>
+  <script>
+    window.addEventListener('DOMContentLoaded', () => {
+      const setAnim = document.getElementById('setAnim');
+      const setTilt = document.getElementById('setTilt');
+      const setAuto = document.getElementById('setAuto');
+      const setBannerInterval = document.getElementById('setBannerInterval');
+      const setLang = document.getElementById('setLang');
+      const setVol = document.getElementById('setVol');
+      const setVolVal = document.getElementById('setVolVal');
+      const themeGrid = document.getElementById('themeGrid');
+      const feedback = document.getElementById('settingsFeedback');
+
+      function say(msg) {
+        feedback.textContent = msg;
+        NM.announce(msg, true);
+      }
+
+      function renderThemes() {
+        const activeTheme = NM.getPrefs().theme || 'monochrome';
+        themeGrid.innerHTML = NM.THEMES.map((t) => `
+          <button type="button" class="theme-card" data-theme-id="${NM.esc(t.id)}" aria-pressed="${t.id === activeTheme}">
+            <span class="theme-preview" style="background:${t.grad}" aria-hidden="true">
+              <span class="theme-dot" style="background:${t.accent}"></span>
+            </span>
+            <span class="theme-name">${NM.esc(t.name)}</span>
+            <span class="theme-tag">${NM.esc(t.desc)}</span>
+          </button>`).join('');
+
+        themeGrid.querySelectorAll('[data-theme-id]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const id = btn.dataset.themeId;
+            const info = NM.THEMES.find((x) => x.id === id);
+            NM.setPref('theme', id);
+            renderThemes();
+            say(`Tema warna diubah ke ${info?.name || id}.`);
+          });
+        });
+      }
+
+      function syncAll() {
+        const p = NM.getPrefs();
+        renderThemes();
+        setAnim.setAttribute('aria-checked', String(Boolean(p.animations)));
+        setTilt.setAttribute('aria-checked', String(Boolean(p.tilt3d)));
+        setAuto.setAttribute('aria-checked', String(Boolean(p.autoplayNext)));
+        setBannerInterval.value = String(p.bannerInterval ?? 8);
+        setLang.value = p.transLang || 'id';
+        NM.syncCustomSelects?.();
+        const vol = Number(p.defaultVol ?? NM.get().vol ?? 75);
+        setVol.value = vol;
+        setVol.style.setProperty('--val', vol + '%');
+        setVolVal.textContent = `${vol}%`;
+
+        const mediaMap = NM.getPlaylistMedia();
+        const customCount = Object.values(mediaMap).filter((m) => m && (m.cover || m.banner)).length;
+        document.getElementById('customMediaStat').textContent = `${customCount} playlist menggunakan gambar custom`;
+
+        const likedCount = Object.keys(NM.get().liked || {}).filter((k) => !k.startsWith('card:') && NM.get().liked[k]).length;
+        document.getElementById('sessionStat').textContent = `${likedCount} lagu disukai · ${NM.getPlaylists().length} playlist tersimpan`;
+      }
+
+      setAnim.addEventListener('click', () => {
+        const next = !NM.getPrefs().animations;
+        NM.setPref('animations', next);
+        syncAll();
+        say(next ? 'Animasi dan transisi diaktifkan.' : 'Mode animasi ringkas diaktifkan.');
+      });
+
+      setTilt.addEventListener('click', () => {
+        const next = !NM.getPrefs().tilt3d;
+        NM.setPref('tilt3d', next);
+        syncAll();
+        say(next ? 'Efek 3D tilt cover diaktifkan.' : 'Efek 3D tilt cover dimatikan.');
+      });
+
+      setAuto.addEventListener('click', () => {
+        const next = !NM.getPrefs().autoplayNext;
+        NM.setPref('autoplayNext', next);
+        syncAll();
+        say(next ? 'Putar otomatis diaktifkan.' : 'Putar otomatis dimatikan.');
+      });
+
+      setBannerInterval.addEventListener('change', () => {
+        const sec = Number(setBannerInterval.value);
+        NM.setPref('bannerInterval', Number.isFinite(sec) ? sec : 8);
+        syncAll();
+        say(sec > 0 ? `Rotasi banner Beranda diatur setiap ${sec} detik.` : 'Rotasi otomatis banner Beranda dimatikan.');
+      });
+
+      setLang.addEventListener('change', () => {
+        NM.setPref('transLang', setLang.value);
+        syncAll();
+        say(`Bahasa terjemahan default diubah ke ${setLang.value.toUpperCase()}.`);
+      });
+
+      setVol.addEventListener('input', () => {
+        const val = Number(setVol.value);
+        NM.setPref('defaultVol', val);
+        setVol.style.setProperty('--val', val + '%');
+        setVolVal.textContent = `${val}%`;
+      });
+
+      document.getElementById('openImportBtn').addEventListener('click', (e) => {
+        NM.openImportDialog?.(e.currentTarget);
+      });
+
+      document.getElementById('clearMediaBtn').addEventListener('click', () => {
+        NM.clearPlaylistMedia();
+        syncAll();
+        say('Semua gambar cover dan banner custom playlist dihapus.');
+      });
+
+      document.getElementById('replayTourBtn').addEventListener('click', () => {
+        NM.startTour?.();
+      });
+
+      document.getElementById('resetSessionBtn').addEventListener('click', () => {
+        NM.resetSession();
+        syncAll();
+        say('Data sesi pemutaran berhasil direset.');
+      });
+
+      syncAll();
+    });
+  </script>
+</body>
+</html>
