@@ -342,10 +342,46 @@ api.get('/music/playlist', asyncHandler(async (req, res) => {
   res.json({ success: true, playlist });
 }));
 
+const MUSIC_API_BASE = (process.env.MUSIC_API_BASE || 'https://api.neyhraplayground.my.id').replace(/\/+$/, '');
+const MUSIC_API_KEY = String(process.env.MUSIC_API_KEY || '').trim();
+
+async function resolveExternalAudio(id, refresh = false) {
+  const cacheKey = `mext|${id}`;
+  if (refresh) cache.delete(cacheKey);
+  const hit = cache.get(cacheKey);
+  if (hit) return hit;
+
+  const url = `${MUSIC_API_BASE}/api/music/audio?id=${encodeURIComponent(id)}${refresh ? '&refresh=1' : ''}`;
+  const res = await fetch(url, {
+    headers: { 'X-Music-Key': MUSIC_API_KEY },
+    signal: AbortSignal.timeout(25000)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success || !data.track?.streamUrl) {
+    throw new HttpError(data.error || `Gagal mengambil stream dari music API (HTTP ${res.status})`, 502);
+  }
+  const track = {
+    id,
+    engine: data.track.engine || 'external',
+    mimeType: data.track.mimeType || 'audio/mp4',
+    durationSeconds: Number(data.track.durationSeconds) || 0,
+    streamUrl: data.track.streamUrl,
+    proxyUrl: data.track.streamUrl
+  };
+  cache.set(cacheKey, track, 30 * 60 * 1000);
+  return track;
+}
+
 api.get('/music/audio', asyncHandler(async (req, res) => {
   const id = extractVideoId(requireQuery(req.query.id || req.query.v, 'id'));
   if (!id) throw new HttpError('ID lagu tidak valid', 400);
   const refresh = req.query.refresh === '1';
+
+  if (MUSIC_API_KEY) {
+    const track = await resolveExternalAudio(id, refresh);
+    return res.json({ success: true, track });
+  }
+
   const cacheKey = `mresolved|${id}`;
   if (refresh) cache.delete(cacheKey);
   let candidate = cache.get(cacheKey);
@@ -367,11 +403,18 @@ api.get('/music/audio', asyncHandler(async (req, res) => {
   });
 }));
 
-/* Multi-engine verified Range-aware audio proxy */
+/* Multi-engine verified Range-aware audio proxy (or 302 redirect to VPS music API to bypass Vercel 4.5MB limit) */
 api.get('/music/play', asyncHandler(async (req, res) => {
   const id = extractVideoId(requireQuery(req.query.id || req.query.v, 'id'));
   if (!id) throw new HttpError('ID lagu tidak valid', 400);
   const refresh = req.query.refresh === '1';
+
+  if (MUSIC_API_KEY) {
+    const track = await resolveExternalAudio(id, refresh);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.redirect(302, track.streamUrl);
+  }
+
   const range = req.headers.range || '';
   const cacheKey = `mresolved|${id}`;
   if (refresh) cache.delete(cacheKey);
