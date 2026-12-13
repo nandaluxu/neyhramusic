@@ -1,23 +1,62 @@
+import IORedis from 'ioredis';
+
 const TTL_MS = 45 * 1000;
 const localOnline = new Map();
 const localListening = new Map();
 const localPlViews = new Map();
 const localPlViewers = new Map();
 
-export function isRedisConfigured() {
-  return Boolean(
-    process.env.UPSTASH_REDIS_REST_URL?.trim() &&
-      process.env.UPSTASH_REDIS_REST_TOKEN?.trim()
-  );
+let tcpClient = null;
+
+function getTcpUrl() {
+  return String(process.env.REDIS_URL || '').trim();
 }
 
-async function upstashPipeline(commands) {
-  const base = process.env.UPSTASH_REDIS_REST_URL.trim().replace(/\/+$/, '');
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN.trim();
-  const res = await fetch(`${base}/pipeline`, {
+function getUpstashConfig() {
+  const url = String(process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '').trim();
+  const token = String(process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '').trim();
+  return url && token ? { url: url.replace(/\/+$/, ''), token } : null;
+}
+
+export function isRedisConfigured() {
+  return Boolean(getTcpUrl() || getUpstashConfig());
+}
+
+function getTcpClient() {
+  if (tcpClient) return tcpClient;
+  const url = getTcpUrl();
+  if (!url) return null;
+  const opts = {
+    maxRetriesPerRequest: 2,
+    connectTimeout: 5000,
+    enableReadyCheck: false,
+    ...(url.startsWith('rediss://') ? { tls: {} } : {}),
+  };
+  tcpClient = new IORedis(url, opts);
+  tcpClient.on('error', (e) => console.error('[redis]', e.message));
+  return tcpClient;
+}
+
+async function runRedisPipeline(commands) {
+  const client = getTcpClient();
+  if (client) {
+    const p = client.pipeline();
+    for (const [cmd, ...args] of commands) {
+      p.call(cmd, ...args);
+    }
+    const rows = await p.exec();
+    return rows.map(([err, result]) => {
+      if (err) throw err;
+      return { result };
+    });
+  }
+
+  const upstash = getUpstashConfig();
+  if (!upstash) throw new Error('Redis is not configured');
+  const res = await fetch(`${upstash.url}/pipeline`, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${token}`,
+      Authorization: `Bearer ${upstash.token}`,
       'Content-Type': 'application/json'
     },
     body: JSON.stringify(commands),
@@ -46,7 +85,7 @@ export async function recordPresenceHeartbeat({ sessionId, playing = false }) {
       cmds.push(['ZREMRANGEBYSCORE', 'nm:listening', '0', String(cutoff)]);
       cmds.push(['ZCARD', 'nm:listening']);
 
-      const results = await upstashPipeline(cmds);
+      const results = await runRedisPipeline(cmds);
       const onlineIdx = sid ? 2 : 1;
       const listenIdx = results.length - 1;
       return {
@@ -78,8 +117,7 @@ export async function recordPresenceHeartbeat({ sessionId, playing = false }) {
   };
 }
 
-
-/* ---------- Playlist Visitor Tracking in Redis (Upstash REST + local Map fallback) ---------- */
+/* ---------- Playlist Visitor Tracking in Redis (REDIS_URL / Upstash REST + local Map fallback) ---------- */
 export async function recordPlaylistViewRedis(id, viewer = {}) {
   const cleanId = String(id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80);
   if (!cleanId) return { views: 0, viewers: [], backend: 'memory' };
@@ -93,7 +131,7 @@ export async function recordPlaylistViewRedis(id, viewer = {}) {
     try {
       const viewsKey = `nm:pl:views:${cleanId}`;
       const viewersKey = `nm:pl:viewers:${cleanId}`;
-      const res = await upstashPipeline([
+      const res = await runRedisPipeline([
         ['INCR', viewsKey],
         ['HSET', viewersKey, viewerKey, JSON.stringify(entry)],
         ['HGETALL', viewersKey]
@@ -123,7 +161,7 @@ export async function getPlaylistViewsRedis(id) {
 
   if (isRedisConfigured()) {
     try {
-      const res = await upstashPipeline([
+      const res = await runRedisPipeline([
         ['GET', `nm:pl:views:${cleanId}`],
         ['HGETALL', `nm:pl:viewers:${cleanId}`]
       ]);
