@@ -558,8 +558,11 @@
     S.playlists = loadStoredPlaylists();
   } catch (e) {}
 
+  const wasPlayingBeforeReload = Boolean(S.playing);
   if (S.playing && S.ts) {
-    S.pos += (Date.now() - S.ts) / 1000;
+    // Jangan lompat posisi jauh saat halaman sempat ditutup/refresh; pertahankan posisi terakhir yang akurat
+    const delta = (Date.now() - S.ts) / 1000;
+    if (delta > 0 && delta < 3) S.pos += delta;
   }
 
   const save = () => {
@@ -3638,29 +3641,55 @@
 
   function scheduleUpcomingPrefetch() {
     clearTimeout(prefetchTimer);
-    if (!window.NM_API || !S.queue.length || S.queue.length < 2) return;
+    if (!window.NM_API || !S.queue.length) return;
     if (isSlowOrSaveData()) return;
     const currentId = cur()?.id || loadedTrackId;
-    // Tunggu 4 detik agar buffer awal lagu aktif aman dulu, lalu preload HANYA lagu berikutnya di antrian
-    // (jangan pernah download ulang currentId saat sedang streaming agar bandwidth tidak rebutan di detik 8-10)
+    // Tunggu 4 detik agar buffer awal lagu aktif aman, lalu:
+    // 1) Preload 2 lagu berikutnya di antrian (plus lirik next1 jika panel lirik aktif)
+    // 2) Baru simpan lagu aktif ke browser Cache API (jika belum ter-cache) supaya habis refresh langsung instan tanpa muat ulang
     prefetchTimer = setTimeout(async () => {
       if (!S.playing) return;
       const len = S.queue.length;
-      if (len < 2) return;
-      const targets = [];
-      const next1 = S.queue[(S.i + 1) % len];
-      if (next1?.id && next1.id !== currentId) targets.push(next1.id);
-      if (len >= 3) {
-        const next2 = S.queue[(S.i + 2) % len];
-        if (next2?.id && next2.id !== currentId && !targets.includes(next2.id)) targets.push(next2.id);
+      const upcoming = [];
+      if (len >= 2) {
+        const next1 = S.queue[(S.i + 1) % len];
+        if (next1?.id && next1.id !== currentId) {
+          upcoming.push(next1.id);
+          // Prefetch lirik lagu berikutnya jika drawer/fullscreen lirik sedang terbuka
+          if ((lyrDrawerOpen || (F.open && F.panel === 'lyrics')) && typeof NM_API.lyrics === 'function') {
+            NM_API.lyrics({
+              id: next1.id,
+              title: next1.t || '',
+              artist: next1.a || '',
+              album: next1.al || '',
+              duration: next1.d || 0
+            }).catch(() => {});
+          }
+        }
+        if (len >= 3) {
+          const next2 = S.queue[(S.i + 2) % len];
+          if (next2?.id && next2.id !== currentId && !upcoming.includes(next2.id)) upcoming.push(next2.id);
+        }
       }
-      for (const vid of targets) {
-        if (!S.playing) break;
+
+      for (const vid of upcoming) {
+        if (!S.playing) return;
         if (typeof NM_API.preloadTrackAudio === 'function') {
           await NM_API.preloadTrackAudio(vid).catch(() => null);
         } else if (typeof NM_API.prefetchAudioUrl === 'function') {
           await NM_API.prefetchAudioUrl(vid).catch(() => null);
         }
+      }
+
+      // Setelah antrian aman & buffer lagu aktif sudah jauh di depan, simpan lagu aktif ke Cache API lokal
+      if (
+        S.playing &&
+        currentId &&
+        cur()?.id === currentId &&
+        typeof NM_API.preloadTrackAudio === 'function' &&
+        !NM_API.peekCachedAudioBlobUrl?.(currentId)
+      ) {
+        await NM_API.preloadTrackAudio(currentId).catch(() => null);
       }
     }, 4000);
   }
@@ -4876,6 +4905,30 @@
   });
 
   window.addEventListener('beforeunload', save);
+  window.addEventListener('pagehide', save);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') save();
+  });
+
+  // Hover / touch intent pre-resolve: saat kursor hover 150ms atau jari menyentuh baris lagu, langsung hangatkan URL stream
+  let hoverPrefetchTimer = null;
+  const triggerIntentPrefetch = (target) => {
+    if (!window.NM_API?.prefetchAudioUrl || isSlowOrSaveData()) return;
+    const row = target?.closest?.('.track-row[data-id]');
+    const id = row?.dataset?.id;
+    if (!id || id === loadedTrackId || NM_API.peekAudioUrl?.(id) || NM_API.peekCachedAudioBlobUrl?.(id)) return;
+    clearTimeout(hoverPrefetchTimer);
+    hoverPrefetchTimer = setTimeout(() => {
+      NM_API.prefetchAudioUrl(id);
+    }, 150);
+  };
+  document.addEventListener('pointerover', (e) => {
+    if (e.pointerType === 'mouse') triggerIntentPrefetch(e.target);
+  }, { passive: true });
+  document.addEventListener('touchstart', (e) => {
+    triggerIntentPrefetch(e.target);
+  }, { passive: true });
+
   if ('mediaSession' in navigator) {
     try {
       navigator.mediaSession.setActionHandler('play', () => NM.toggle());
@@ -4892,8 +4945,62 @@
     } catch (e) {}
   }
   hydrateMediaSlots(document);
-  paint();
-  if (S.playing && cur() && !cur().id) {
-    startSimTimer();
+
+  // Instant zero-reload hydration setelah refresh:
+  // Jika lagu terakhir sudah tersimpan di browser Cache API, langsung muat ke audio.src di posisi S.pos tanpa request jaringan!
+  async function hydrateRestoredTrack() {
+    const t = cur();
+    if (!t || !t.id || !window.NM_API) {
+      if (S.playing && t && !t.id) startSimTimer();
+      return;
+    }
+
+    // Cek local Cache API dulu (0ms, tanpa muat ulang dari server)
+    let blobUrl = null;
+    if (typeof NM_API.getCachedAudioBlobUrl === 'function') {
+      blobUrl = await NM_API.getCachedAudioBlobUrl(t.id).catch(() => null);
+    }
+
+    // Jika user sudah klik lagu lain saat async berjalan, batalkan
+    if (cur()?.id !== t.id || loadedTrackId) return;
+
+    if (blobUrl) {
+      loadedTrackId = t.id;
+      pendingSeekPos = S.pos > 0 ? S.pos : 0;
+      NM_API.setActiveBlobUrl?.(blobUrl);
+      audio.src = blobUrl;
+      applyAudioVolume();
+
+      if (wasPlayingBeforeReload) {
+        try {
+          await audio.play();
+          S.playing = true;
+          paint();
+          scheduleUpcomingPrefetch();
+          return;
+        } catch {
+          // Browser memblokir autoplay setelah refresh: tampilkan tombol Play siap klik 1x (tanpa double-click & tanpa muat ulang)
+          S.playing = false;
+          paint();
+          save();
+          return;
+        }
+      }
+      return;
+    }
+
+    // Belum ada di Cache API lokal: pastikan tombol tidak nyangkut di ikon Pause setelah refresh,
+    // dan hangatkan URL stream di background supaya 1x klik Play langsung jalan cepat
+    if (wasPlayingBeforeReload) {
+      S.playing = false;
+      paint();
+      save();
+    }
+    if (!isSlowOrSaveData() && typeof NM_API.prefetchAudioUrl === 'function') {
+      NM_API.prefetchAudioUrl(t.id);
+    }
   }
+
+  paint();
+  hydrateRestoredTrack();
 })();

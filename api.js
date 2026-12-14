@@ -191,16 +191,26 @@
     } catch {}
   }
 
+  const AUDIO_SS_TTL_MS = 20 * 60 * 1000; // tahan refresh tab selama 20 menit (token VPS valid 2 jam)
+
   function readAudioCache(videoId) {
     if (!videoId) return null;
     const mem = audioMemCache.get(videoId);
-    if (!mem) return null;
-    if (mem.exp > Date.now() && mem.data?.url) {
+    if (mem) {
+      if (mem.exp > Date.now() && mem.data?.url) {
+        audioMemCache.delete(videoId);
+        audioMemCache.set(videoId, mem);
+        return mem.data;
+      }
       audioMemCache.delete(videoId);
-      audioMemCache.set(videoId, mem);
-      return mem.data;
     }
-    audioMemCache.delete(videoId);
+    try {
+      const ss = storageGet(sessionStorage, `nm-au:${videoId}`);
+      if (ss && ss.url) {
+        audioMemCache.set(videoId, { exp: Date.now() + AUDIO_SS_TTL_MS, data: ss });
+        return ss;
+      }
+    } catch {}
     return null;
   }
 
@@ -214,17 +224,22 @@
       audioMemCache.delete(oldest);
     }
     audioMemCache.set(videoId, entry);
+    try {
+      storageSet(sessionStorage, `nm-au:${videoId}`, data, Math.min(ttlMs, AUDIO_SS_TTL_MS));
+    } catch {}
     return data;
   }
 
   function invalidateAudioUrl(videoId) {
     if (!videoId) return;
     audioMemCache.delete(videoId);
+    try { sessionStorage.removeItem(`nm-au:${videoId}`); } catch {}
   }
 
   function evictCachedAudio(videoId) {
     if (!videoId) return;
     audioMemCache.delete(videoId);
+    try { sessionStorage.removeItem(`nm-au:${videoId}`); } catch {}
     const hit = audioBlobCache.get(videoId);
     if (hit) {
       audioBlobCache.delete(videoId);
