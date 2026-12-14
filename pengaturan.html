@@ -171,6 +171,27 @@
                   <option value="piano">Piano (Tuts)</option>
                 </select>
               </div>
+              <div class="setting-row" id="rowChordTranspose">
+                <div class="setting-copy">
+                  <label class="setting-name" for="setChordTranspose">Transpose Chord Bawaan</label>
+                  <span class="setting-desc">Geser nada dasar chord secara otomatis saat chord ditampilkan di atas lirik</span>
+                </div>
+                <select class="setting-select" id="setChordTranspose">
+                  <option value="-6">-6 (Turun 6 semitone)</option>
+                  <option value="-5">-5</option>
+                  <option value="-4">-4</option>
+                  <option value="-3">-3</option>
+                  <option value="-2">-2</option>
+                  <option value="-1">-1</option>
+                  <option value="0">0 (Nada Asli)</option>
+                  <option value="1">+1</option>
+                  <option value="2">+2</option>
+                  <option value="3">+3</option>
+                  <option value="4">+4</option>
+                  <option value="5">+5</option>
+                  <option value="6">+6 (Naik 6 semitone)</option>
+                </select>
+              </div>
               <div class="setting-row">
                 <div class="setting-copy">
                   <label class="setting-name" for="setPlaybackRate">Kecepatan Putar</label>
@@ -283,6 +304,8 @@
       const setChordsEnabled = document.getElementById('setChordsEnabled');
       const setChordInstrument = document.getElementById('setChordInstrument');
       const rowChordInstrument = document.getElementById('rowChordInstrument');
+      const setChordTranspose = document.getElementById('setChordTranspose');
+      const rowChordTranspose = document.getElementById('rowChordTranspose');
       const setVol = document.getElementById('setVol');
       const setVolVal = document.getElementById('setVolVal');
       const themeGrid = document.getElementById('themeGrid');
@@ -336,6 +359,8 @@
         setChordsEnabled.setAttribute('aria-checked', String(chOn));
         setChordInstrument.value = p.chordInstrument || 'guitar';
         if (rowChordInstrument) rowChordInstrument.style.opacity = chOn ? '1' : '0.52';
+        setChordTranspose.value = String(Number(p.chordTranspose) || 0);
+        if (rowChordTranspose) rowChordTranspose.style.opacity = chOn ? '1' : '0.52';
         renderSleepTimerStatus();
         NM.syncCustomSelects?.();
         const vol = Number(p.defaultVol ?? NM.get().vol ?? 75);
@@ -467,6 +492,13 @@
         syncAll();
         const label = setChordInstrument.options[setChordInstrument.selectedIndex]?.text || setChordInstrument.value;
         say(`Instrumen diagram chord diubah ke ${label}.`);
+      });
+
+      setChordTranspose.addEventListener('change', () => {
+        const val = Number(setChordTranspose.value) || 0;
+        NM.setPref('chordTranspose', val);
+        syncAll();
+        say(val === 0 ? 'Transpose chord dikembalikan ke Nada Asli.' : `Transpose chord diatur ke ${val > 0 ? '+' : ''}${val} semitone.`);
       });
 
       setVol.addEventListener('input', () => {

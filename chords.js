@@ -331,9 +331,259 @@
     };
   }
 
+
+  function isChordOnlyLine(line) {
+    const tokens = String(line || '').trim().split(/\s+/).filter(Boolean);
+    if (!tokens.length) return false;
+    return tokens.every((tok) => CHORD_TOKEN_RE.test(tok));
+  }
+
+  /* ---------- Inline Lyric-Chord Alignment Engine (Apple Music / Musixmatch style) ---------- */
+  function normWord(w) {
+    return String(w || '')
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, '');
+  }
+
+  function tokenizeNorm(text) {
+    return String(text || '')
+      .trim()
+      .split(/\s+/)
+      .map(normWord)
+      .filter(Boolean);
+  }
+
+  function mapColToWordIndex(lyricLine, col) {
+    const str = String(lyricLine || '');
+    const spans = [];
+    const re = /\S+/g;
+    let m;
+    while ((m = re.exec(str)) !== null) {
+      spans.push({ start: m.index, end: m.index + m[0].length });
+    }
+    if (!spans.length) return 0;
+    for (let i = 0; i < spans.length; i++) {
+      if (col <= spans[i].end) return i;
+    }
+    return spans.length - 1;
+  }
+
+  function parseChordSheetEntries(rawContent, transposeSteps = 0) {
+    const rawLines = String(rawContent || '').replace(/\r\n?/g, '\n').split('\n');
+    const entries = [];
+    const uniqueSet = new Set();
+    let inTab = false;
+    let pendingChords = null;
+
+    const addUnique = (c) => {
+      if (c && !uniqueSet.has(c)) uniqueSet.add(c);
+    };
+
+    for (let i = 0; i < rawLines.length; i++) {
+      const raw = rawLines[i];
+      const trimmed = raw.trim();
+      if (/^\[tab\]/i.test(trimmed)) { inTab = true; pendingChords = null; continue; }
+      if (/^\[\/tab\]/i.test(trimmed)) { inTab = false; pendingChords = null; continue; }
+      if (inTab || !trimmed) { pendingChords = null; continue; }
+
+      if (/^\[[^\]]+\]$/.test(trimmed) && !/^\[ch\]/i.test(trimmed)) {
+        pendingChords = null;
+        continue;
+      }
+
+      const hasChTag = /\[ch\]/i.test(raw);
+      if (hasChTag) {
+        const stripped = raw.replace(/\[ch\](.*?)\[\/ch\]/gi, '').trim();
+        if (!stripped) {
+          const list = [];
+          let visualCol = 0;
+          let cursor = 0;
+          const re = /\[ch\](.*?)\[\/ch\]/gi;
+          let m;
+          while ((m = re.exec(raw)) !== null) {
+            visualCol += m.index - cursor;
+            const tr = transposeChord(m[1].trim(), transposeSteps);
+            addUnique(tr);
+            list.push({ chord: tr, col: visualCol });
+            visualCol += m[1].trim().length;
+            cursor = re.lastIndex;
+          }
+          pendingChords = list.length ? list : null;
+          continue;
+        } else {
+          const list = [];
+          let lyricAcc = '';
+          let cursor = 0;
+          const re = /\[ch\](.*?)\[\/ch\]/gi;
+          let m;
+          while ((m = re.exec(raw)) !== null) {
+            lyricAcc += raw.slice(cursor, m.index);
+            const tr = transposeChord(m[1].trim(), transposeSteps);
+            addUnique(tr);
+            list.push({ chord: tr, col: lyricAcc.length });
+            cursor = re.lastIndex;
+          }
+          lyricAcc += raw.slice(cursor);
+          const cleanLyr = lyricAcc.trim();
+          const mapped = list.map((c) => ({
+            chord: c.chord,
+            wordIdx: mapColToWordIndex(cleanLyr, c.col)
+          }));
+          entries.push({
+            text: cleanLyr,
+            normWords: tokenizeNorm(cleanLyr),
+            chords: mapped
+          });
+          pendingChords = null;
+          continue;
+        }
+      }
+
+      if (isChordOnlyLine(raw)) {
+        const list = [];
+        const re = /\S+/g;
+        let m;
+        while ((m = re.exec(raw)) !== null) {
+          const tr = transposeChord(m[0], transposeSteps);
+          addUnique(tr);
+          list.push({ chord: tr, col: m.index });
+        }
+        pendingChords = list.length ? list : null;
+        continue;
+      }
+
+      if (pendingChords && pendingChords.length) {
+        const mapped = pendingChords.map((c) => ({
+          chord: c.chord,
+          wordIdx: mapColToWordIndex(raw, c.col)
+        }));
+        entries.push({
+          text: trimmed,
+          normWords: tokenizeNorm(trimmed),
+          chords: mapped
+        });
+        pendingChords = null;
+      } else {
+        entries.push({
+          text: trimmed,
+          normWords: tokenizeNorm(trimmed),
+          chords: []
+        });
+      }
+    }
+
+    return {
+      entries: entries.filter((e) => e.normWords.length > 0 && e.chords.length > 0),
+      uniqueChords: Array.from(uniqueSet)
+    };
+  }
+
+  function matchLineToEntry(lyrWords, entry) {
+    const ew = entry.normWords;
+    if (!lyrWords.length || !ew.length) return null;
+
+    if (ew.length >= lyrWords.length) {
+      let bestOffset = -1;
+      let bestHits = 0;
+      for (let off = 0; off <= ew.length - lyrWords.length; off++) {
+        let hits = 0;
+        for (let k = 0; k < lyrWords.length; k++) {
+          if (ew[off + k] === lyrWords[k]) hits++;
+        }
+        if (hits > bestHits) {
+          bestHits = hits;
+          bestOffset = off;
+        }
+      }
+      const ratio = bestHits / lyrWords.length;
+      if (ratio >= 0.65 && bestOffset >= 0) {
+        const sliced = entry.chords
+          .filter((c) => c.wordIdx >= bestOffset && c.wordIdx < bestOffset + lyrWords.length)
+          .map((c) => ({ wordIdx: c.wordIdx - bestOffset, chord: c.chord }));
+        if (sliced.length) {
+          return { score: ratio + 0.25, chords: sliced };
+        }
+      }
+    }
+
+    const setE = new Set(ew);
+    let overlap = 0;
+    for (const w of lyrWords) {
+      if (setE.has(w)) overlap++;
+    }
+    const recall = overlap / lyrWords.length;
+    const prec = overlap / ew.length;
+    const f1 = recall + prec > 0 ? (2 * recall * prec) / (recall + prec) : 0;
+    if (f1 < 0.42 && recall < 0.6) return null;
+
+    const scale = ew.length > 1 ? (lyrWords.length - 1) / (ew.length - 1) : 0;
+    const mapped = entry.chords.map((c) => ({
+      wordIdx: Math.max(0, Math.min(lyrWords.length - 1, Math.round(c.wordIdx * scale))),
+      chord: c.chord
+    }));
+    return { score: f1, chords: mapped };
+  }
+
+  function alignChordsToLyrics(rawContent, lyricLines = [], transposeSteps = 0) {
+    const { entries, uniqueChords } = parseChordSheetEntries(rawContent, transposeSteps);
+    const lineChords = new Array(lyricLines.length).fill(null);
+    if (!entries.length || !lyricLines.length) {
+      return { lineChords, matchedCount: 0, uniqueChords, detectedKey: uniqueChords[0] || '' };
+    }
+
+    let cursor = 0;
+    let matchedCount = 0;
+
+    for (let i = 0; i < lyricLines.length; i++) {
+      const lyrText = typeof lyricLines[i] === 'string' ? lyricLines[i] : (lyricLines[i]?.text || '');
+      const lyrWords = tokenizeNorm(lyrText);
+      if (!lyrWords.length) continue;
+
+      let best = null;
+      let bestIdx = -1;
+
+      for (let j = 0; j < entries.length; j++) {
+        const res = matchLineToEntry(lyrWords, entries[j]);
+        if (!res) continue;
+        const dist = j >= cursor ? (j - cursor) : (cursor - j + 8);
+        const proxBonus = dist <= 6 ? (0.18 - dist * 0.02) : 0;
+        const total = res.score + proxBonus;
+        if (!best || total > best.total) {
+          best = { total, chords: res.chords };
+          bestIdx = j;
+        }
+      }
+
+      if (best && best.chords.length) {
+        const seen = new Set();
+        const dedup = [];
+        for (const c of best.chords) {
+          const k = `${c.wordIdx}|${c.chord}`;
+          if (!seen.has(k)) {
+            seen.add(k);
+            dedup.push(c);
+          }
+        }
+        lineChords[i] = dedup;
+        matchedCount++;
+        if (bestIdx >= cursor && bestIdx - cursor <= 8) {
+          cursor = bestIdx;
+        }
+      }
+    }
+
+    return {
+      lineChords,
+      matchedCount,
+      uniqueChords,
+      detectedKey: uniqueChords[0] || ''
+    };
+  }
+
   window.NM_CHORDS = {
     transposeChord,
     formatChordSheet,
+    alignChordsToLyrics,
     renderDiagramSvg
   };
 })();

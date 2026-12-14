@@ -93,7 +93,8 @@
     lyricOffsetMs: 0,
     playbackRate: 1,
     chordsEnabled: false,
-    chordInstrument: 'guitar'
+    chordInstrument: 'guitar',
+    chordTranspose: 0
   };
   try {
     Object.assign(P, JSON.parse(localStorage.getItem(PREF_KEY) || '{}'));
@@ -1852,7 +1853,6 @@
       fullChordBtn.hidden = !P.chordsEnabled;
       fullChordBtn.setAttribute('aria-pressed', String(Boolean(P.chordsEnabled && F.chordOn)));
     }
-    fullTransBtn.hidden = Boolean(P.chordsEnabled && F.chordOn);
   }
 
   function openFullPlayer(initialPanel = 'none', trigger = null) {
@@ -1920,7 +1920,7 @@
 
   function showLyricsLoadingUI() {
     const loadSig = `LOAD|${F.trackKey}|${F.panel}`;
-    if (F.open && F.panel !== 'none' && !(F.panel === 'lyrics' && P.chordsEnabled && F.chordOn) && lastFullRenderSig !== loadSig) {
+    if (F.open && F.panel !== 'none' && lastFullRenderSig !== loadSig) {
       lastFullRenderSig = loadSig;
       fullSyncPaused = false;
       setSyncPillVisible(fullSyncBtn, false);
@@ -1932,7 +1932,7 @@
         </div>`;
     }
     const dLoadSig = `DLOAD|${F.trackKey}`;
-    if (lyrDrawerOpen && !(P.chordsEnabled && lyrDrawerChordOn) && lyrDrawerBody && lastDrawerRenderSig !== dLoadSig) {
+    if (lyrDrawerOpen && lyrDrawerBody && lastDrawerRenderSig !== dLoadSig) {
       lastDrawerRenderSig = dLoadSig;
       drawerSyncPaused = false;
       setSyncPillVisible(lyrDrawerSyncBtn, false);
@@ -2137,9 +2137,8 @@
     }
   }
 
-  /* ---------- Optional Song Chords Controller (lazy-loaded chords.js) ---------- */
+  /* ---------- Optional Inline Song Chords Overlay (lazy-loaded chords.js) ---------- */
   let chordsScriptPromise = null;
-  let chordAutoScrollTimer = null;
   let chordPopoverCurrentName = '';
 
   function ensureChordsModule() {
@@ -2161,35 +2160,6 @@
 
   function stopChordAutoScroll() {
     F.chordAutoScroll = false;
-    if (chordAutoScrollTimer) {
-      clearInterval(chordAutoScrollTimer);
-      chordAutoScrollTimer = null;
-    }
-    document.querySelectorAll('[data-ch-autoscroll]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
-  }
-
-  function toggleChordAutoScroll(container) {
-    if (F.chordAutoScroll) {
-      stopChordAutoScroll();
-      return;
-    }
-    F.chordAutoScroll = true;
-    document.querySelectorAll('[data-ch-autoscroll]').forEach((b) => b.setAttribute('aria-pressed', 'true'));
-    if (chordAutoScrollTimer) clearInterval(chordAutoScrollTimer);
-    chordAutoScrollTimer = setInterval(() => {
-      if (!F.chordAutoScroll) return;
-      if (!container || !container.isConnected) {
-        stopChordAutoScroll();
-        return;
-      }
-      if (!S.playing) return;
-      const maxScroll = container.scrollHeight - container.clientHeight;
-      if (maxScroll <= 0 || container.scrollTop >= maxScroll - 2) {
-        stopChordAutoScroll();
-        return;
-      }
-      container.scrollTop += 1;
-    }, 55);
   }
 
   function closeChordPopover() {
@@ -2243,17 +2213,10 @@
       fullChordBtn.hidden = !enabled;
       fullChordBtn.setAttribute('aria-pressed', String(enabled && F.chordOn));
     }
-    if (fullTransBtn) {
-      fullTransBtn.hidden = Boolean(enabled && F.chordOn);
-    }
     const dChord = $('#nmLyrDrawerChord');
     if (dChord) {
       dChord.hidden = !enabled;
       dChord.setAttribute('aria-pressed', String(enabled && lyrDrawerChordOn));
-    }
-    const dTrans = $('#nmLyrDrawerTrans');
-    if (dTrans) {
-      dTrans.hidden = Boolean(enabled && lyrDrawerChordOn);
     }
   }
 
@@ -2262,20 +2225,20 @@
     const key = trackIdentity(t);
     if (!t || !key) return;
     if (!forceRetry && F.chordTrackKey === key && F.chordData && !F.chordData.error) {
+      lastFullRenderSig = '';
+      lastDrawerRenderSig = '';
       if (F.open && F.panel === 'lyrics' && F.chordOn) renderFullPanel();
       if (lyrDrawerOpen && lyrDrawerChordOn) renderLyricsDrawer();
       return;
     }
-    if (!forceRetry && F.chordTrackKey === key && F.chordLoading) {
-      if (F.open && F.panel === 'lyrics' && F.chordOn) renderFullPanel();
-      if (lyrDrawerOpen && lyrDrawerChordOn) renderLyricsDrawer();
-      return;
-    }
+    if (!forceRetry && F.chordTrackKey === key && F.chordLoading) return;
 
     const seq = ++F.chordSeq;
     F.chordTrackKey = key;
     F.chordLoading = true;
     F.chordData = null;
+    lastFullRenderSig = '';
+    lastDrawerRenderSig = '';
     if (F.open && F.panel === 'lyrics' && F.chordOn) renderFullPanel();
     if (lyrDrawerOpen && lyrDrawerChordOn) renderLyricsDrawer();
 
@@ -2292,148 +2255,56 @@
     } finally {
       if (seq === F.chordSeq && trackIdentity(cur()) === key) {
         F.chordLoading = false;
+        lastFullRenderSig = '';
+        lastDrawerRenderSig = '';
         if (F.open && F.panel === 'lyrics' && F.chordOn) renderFullPanel();
         if (lyrDrawerOpen && lyrDrawerChordOn) renderLyricsDrawer();
       }
     }
   }
 
-  function renderChordView(container, mode = 'full') {
-    if (!container) return;
+  function getChordOverlayForLyrics(lyricsData, active) {
+    if (!P.chordsEnabled || !active) return null;
     const curKey = trackIdentity(cur());
-    if (mode === 'full') {
-      fullSyncPaused = false;
-      setSyncPillVisible(fullSyncBtn, false);
-      fullPanelMeta.textContent = '';
-    } else {
-      drawerSyncPaused = false;
-      setSyncPillVisible(lyrDrawerSyncBtn, false);
-    }
-
-    if (F.chordLoading && F.chordTrackKey === curKey) {
-      const loadSig = `CHLOAD|${mode}|${curKey}`;
-      if ((mode === 'full' ? lastFullRenderSig : lastDrawerRenderSig) === loadSig) return;
-      if (mode === 'full') lastFullRenderSig = loadSig;
-      else lastDrawerRenderSig = loadSig;
-      container.innerHTML = `
-        <div class="loading-banner visible" role="status">
-          <span class="spinner" aria-hidden="true"></span>
-          <span>Mencari chord lagu...</span>
-        </div>`;
-      return;
-    }
-
-    const data = F.chordData;
-    if (!data || data.trackKey !== curKey) {
-      fetchCurrentTrackChords(false);
-      return;
-    }
-
-    if (data.error || !data.content) {
-      const emptySig = `CHEMPTY|${mode}|${curKey}|${data.error || ''}`;
-      if ((mode === 'full' ? lastFullRenderSig : lastDrawerRenderSig) === emptySig) return;
-      if (mode === 'full') lastFullRenderSig = emptySig;
-      else lastDrawerRenderSig = emptySig;
-      container.innerHTML = `
-        <div class="state-box${data.error ? ' state-box--error' : ''}">
-          <div class="state-title">${data.error ? 'Gagal memuat chord' : 'Chord belum tersedia'}</div>
-          <p class="state-desc">${esc(data.error || 'Chord untuk lagu ini belum ditemukan di katalog.')}</p>
-          <button type="button" class="btn-secondary" data-retry-chords style="margin-top:0.75rem">Coba cari ulang</button>
-        </div>`;
-      container.querySelector('[data-retry-chords]')?.addEventListener('click', () => fetchCurrentTrackChords(true));
-      return;
-    }
-
-    const mod = window.NM_CHORDS;
-    if (!mod) {
-      ensureChordsModule().then(() => renderChordView(container, mode)).catch(() => {});
-      return;
-    }
-
     const inst = P.chordInstrument || 'guitar';
-    const tr = F.chordTranspose || 0;
-    const sig = `CHVIEW|${mode}|${curKey}|${tr}|${inst}|${F.chordAutoScroll ? 1 : 0}|${data.content.length}`;
-    if ((mode === 'full' ? lastFullRenderSig : lastDrawerRenderSig) === sig && container.childElementCount > 0) return;
-    if (mode === 'full') lastFullRenderSig = sig;
-    else lastDrawerRenderSig = sig;
-
-    const formatted = mod.formatChordSheet(data.content, tr);
-    const trLabel = tr === 0 ? '0' : (tr > 0 ? `+${tr}` : `${tr}`);
-    const keyInfo = data.tonality ? mod.transposeChord(data.tonality, tr) : '';
-    const capoInfo = data.capo && Number(data.capo) > 0 ? `Capo ${data.capo}` : '';
-    const metaBadges = [
-      keyInfo ? `<span class="ch-meta-pill">Nada ${esc(keyInfo)}</span>` : '',
-      capoInfo ? `<span class="ch-meta-pill">${esc(capoInfo)}</span>` : ''
-    ].filter(Boolean).join('');
-
-    const uniqueHtml = formatted.uniqueChords.length
-      ? `<div class="ch-unique-strip" aria-label="Daftar chord dalam lagu">
-          ${formatted.uniqueChords.map((c) => `<button type="button" class="ch-pill" data-chord="${esc(c)}">${esc(c)}</button>`).join('')}
-        </div>`
-      : '';
-
-    container.innerHTML = `
-      <div class="ch-wrap ch-wrap--${mode}">
-        <div class="ch-toolbar">
-          <div class="ch-transpose-group" role="group" aria-label="Transpose chord">
-            <span class="ch-tool-label">Transpose</span>
-            <button type="button" class="ch-step-btn" data-ch-tr="-1" aria-label="Turunkan setengah nada">−</button>
-            <button type="button" class="ch-tr-val" data-ch-tr="0" title="Reset transpose">${trLabel}</button>
-            <button type="button" class="ch-step-btn" data-ch-tr="1" aria-label="Naikkan setengah nada">+</button>
-          </div>
-          <div class="ch-tool-right">
-            ${metaBadges}
-            <button type="button" class="ch-action-pill" data-ch-autoscroll aria-pressed="${F.chordAutoScroll ? 'true' : 'false'}" title="Gulir otomatis saat lagu diputar">Auto-scroll</button>
-          </div>
-        </div>
-        <div class="ch-subbar">
-          <div class="ch-inst-seg" role="group" aria-label="Instrumen diagram chord">
-            <button type="button" class="ch-inst-btn" data-ch-inst="guitar" aria-pressed="${inst === 'guitar'}">Gitar</button>
-            <button type="button" class="ch-inst-btn" data-ch-inst="ukulele" aria-pressed="${inst === 'ukulele'}">Ukulele</button>
-            <button type="button" class="ch-inst-btn" data-ch-inst="piano" aria-pressed="${inst === 'piano'}">Piano</button>
-          </div>
-          <span class="ch-hint">Klik chord untuk lihat diagram</span>
-        </div>
-        ${uniqueHtml}
-        <div class="ch-sheet">${formatted.html}</div>
-      </div>`;
-
-    container.querySelectorAll('[data-ch-tr]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const delta = Number(btn.dataset.chTr);
-        if (delta === 0) F.chordTranspose = 0;
-        else F.chordTranspose = Math.max(-11, Math.min(11, (F.chordTranspose || 0) + delta));
+    const tr = Number(P.chordTranspose) || 0;
+    if (F.chordLoading && F.chordTrackKey === curKey) {
+      return { loading: true, instrument: inst, transpose: tr };
+    }
+    const cd = F.chordData;
+    if (!cd || cd.trackKey !== curKey) {
+      fetchCurrentTrackChords(false);
+      return { loading: true, instrument: inst, transpose: tr };
+    }
+    if (cd.error || !cd.content) {
+      return { loading: false, found: false, error: cd.error || '', instrument: inst, transpose: tr };
+    }
+    const mod = window.NM_CHORDS;
+    if (!mod || typeof mod.alignChordsToLyrics !== 'function') {
+      ensureChordsModule().then(() => {
+        lastFullRenderSig = '';
+        lastDrawerRenderSig = '';
         if (F.open && F.panel === 'lyrics' && F.chordOn) renderFullPanel();
         if (lyrDrawerOpen && lyrDrawerChordOn) renderLyricsDrawer();
-      });
-    });
-
-    container.querySelectorAll('[data-ch-inst]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const nextInst = btn.dataset.chInst;
-        if (nextInst) NM.setPref('chordInstrument', nextInst);
-      });
-    });
-
-    container.querySelector('[data-ch-autoscroll]')?.addEventListener('click', () => {
-      toggleChordAutoScroll(container);
-    });
-
-    container.querySelectorAll('[data-chord]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const ch = btn.dataset.chord;
-        if (ch) openChordPopover(ch);
-      });
-    });
+      }).catch(() => {});
+      return { loading: true, instrument: inst, transpose: tr };
+    }
+    const aligned = mod.alignChordsToLyrics(cd.content, lyricsData?.lines || [], tr);
+    const rawKey = cd.tonality || aligned.detectedKey || '';
+    const key = rawKey ? mod.transposeChord(rawKey, tr) : '';
+    return {
+      loading: false,
+      found: true,
+      instrument: inst,
+      transpose: tr,
+      capo: Number(cd.capo) || 0,
+      key,
+      aligned
+    };
   }
 
   function renderFullPanel() {
     if (!F.open || F.panel === 'none') return;
-    if (F.panel === 'lyrics' && P.chordsEnabled && F.chordOn) {
-      updateWordSyncLoopState();
-      renderChordView(fullPanelBody, 'full');
-      return;
-    }
     const curKey = trackIdentity(cur());
     if (F.loading && F.trackKey === curKey) {
       showLyricsLoadingUI();
@@ -2551,7 +2422,8 @@
     const useBlur = P.lyricBlur !== false && data.synced;
     const useRoman = P.lyricRomanize !== false;
     const animMode = P.lyricAnim || 'wipe';
-    const lyrSig = `lyrics|${curKey}|${data.provider || ''}|${data.wordSynced ? 1 : 0}|${data.lines.length}|${data.synced ? 1 : 0}|${useBlur ? 1 : 0}|${useRoman ? 1 : 0}|${animMode}|${F.transOn ? F.transLang : 'off'}|${transEntry ? (transEntry.translations?.length || 0) : 0}`;
+    const fChordKey = P.chordsEnabled && F.chordOn ? `${P.chordInstrument || 'guitar'}:${P.chordTranspose || 0}:${F.chordLoading ? 'L' : (F.chordData?.content ? 'Y' : 'N')}` : 'off';
+    const lyrSig = `lyrics|${curKey}|${data.provider || ''}|${data.wordSynced ? 1 : 0}|${data.lines.length}|${data.synced ? 1 : 0}|${useBlur ? 1 : 0}|${useRoman ? 1 : 0}|${animMode}|${F.transOn ? F.transLang : 'off'}|${transEntry ? (transEntry.translations?.length || 0) : 0}|ch:${fChordKey}`;
     fullPanelBody.dataset.lyricAnim = animMode;
     if (lastFullRenderSig === lyrSig && fullPanelBody.childElementCount > 0) {
       updateWordSyncLoopState();
@@ -2563,12 +2435,15 @@
     const offsetLabel = Number(P.lyricOffsetMs) ? ` · Offset ${Number(P.lyricOffsetMs) > 0 ? '+' : ''}${P.lyricOffsetMs}ms` : '';
     fullPanelMeta.textContent = `${syncLabel}${transLabel}${offsetLabel}`;
 
+    const chordOverlay = getChordOverlayForLyrics(data, F.chordOn);
     fullPanelBody.classList.toggle('has-lyric-blur', useBlur);
+    fullPanelBody.classList.toggle('has-chord-overlay', Boolean(chordOverlay));
     fullPanelBody.classList.remove('is-browsing');
     fullPanelBody.innerHTML = buildLyricsHtml(data, {
       transLines: transEntry?.translations || null,
       mode: 'full',
-      useRoman
+      useRoman,
+      chordOverlay
     });
 
     bindLyricsInteractions(fullPanelBody, data, (sec) => {
@@ -2587,14 +2462,52 @@
     return Math.max(0, baseSec * 1000 + (Number(P.lyricOffsetMs) || 0));
   }
 
-  function renderWordsSpans(words, fallbackText) {
-    if (!Array.isArray(words) || words.length < 1) return `<span>${esc(fallbackText)}</span>`;
-    return `<span class="lyric-words">${words
-      .map((w) => `<span class="lyric-word" data-s="${Math.round(w.startMs || 0)}" data-e="${Math.round(w.endMs || w.startMs || 0)}">${esc(w.text || '')}</span>`)
-      .join('')}</span>`;
+  function renderWordsSpans(words, fallbackText, lineChords = null) {
+    const chordMap = new Map();
+    if (Array.isArray(lineChords) && lineChords.length) {
+      for (const item of lineChords) {
+        const wi = Math.max(0, Number(item.wordIdx) || 0);
+        if (!chordMap.has(wi)) chordMap.set(wi, []);
+        chordMap.get(wi).push(item.chord);
+      }
+    }
+    const tagHtml = (list) =>
+      list.map((ch) => `<span class="lyr-ch-tag" role="button" tabindex="0" data-chord="${esc(ch)}">${esc(ch)}</span>`).join('');
+
+    if (!Array.isArray(words) || words.length < 1) {
+      if (!chordMap.size) return `<span>${esc(fallbackText)}</span>`;
+      const tokens = String(fallbackText || '').split(/(\s+)/);
+      let wIdx = 0;
+      const out = tokens.map((tok) => {
+        if (!tok || /^\s+$/.test(tok)) return esc(tok);
+        const list = chordMap.get(wIdx);
+        wIdx++;
+        if (!list) return esc(tok);
+        return `<span class="lyr-cw">${tagHtml(list)}<span class="lyr-cw-txt">${esc(tok)}</span></span>`;
+      });
+      return `<span class="lyric-plain-chords">${out.join('')}</span>`;
+    }
+
+    if (!chordMap.size) {
+      return `<span class="lyric-words">${words
+        .map((w) => `<span class="lyric-word" data-s="${Math.round(w.startMs || 0)}" data-e="${Math.round(w.endMs || w.startMs || 0)}">${esc(w.text || '')}</span>`)
+        .join('')}</span>`;
+    }
+
+    let wIdx = 0;
+    const html = words.map((w) => {
+      const txt = String(w.text || '');
+      const hasWord = /\S/.test(txt);
+      const list = hasWord ? chordMap.get(wIdx) : null;
+      if (hasWord) wIdx++;
+      const span = `<span class="lyric-word" data-s="${Math.round(w.startMs || 0)}" data-e="${Math.round(w.endMs || w.startMs || 0)}">${esc(txt)}</span>`;
+      if (!list) return span;
+      return `<span class="lyr-cw">${tagHtml(list)}${span}</span>`;
+    }).join('');
+    return `<span class="lyric-words">${html}</span>`;
   }
 
-  function buildLyricsHtml(data, { transLines = null, mode = 'full', useRoman = true } = {}) {
+  function buildLyricsHtml(data, { transLines = null, mode = 'full', useRoman = true, chordOverlay = null } = {}) {
     const isFull = mode === 'full';
     const lineCls = isFull ? 'lyric-line' : 'drawer-lyric-line';
     const transCls = isFull ? 'lyric-trans' : 'drawer-lyric-trans';
@@ -2602,6 +2515,25 @@
     const timeAttr = isFull ? 'data-time-ms' : 'data-ms';
     const parts = [];
     const lines = data.lines || [];
+
+    if (chordOverlay) {
+      const instNames = { guitar: 'Gitar', ukulele: 'Ukulele', piano: 'Piano' };
+      const instLbl = instNames[chordOverlay.instrument] || 'Gitar';
+      if (chordOverlay.loading) {
+        parts.push(`<div class="lyr-ch-sticky"><div class="lyr-ch-pill"><span class="spinner lyr-ch-spin" aria-hidden="true"></span><span>Memuat chord (${esc(instLbl)})...</span></div></div>`);
+      } else if (!chordOverlay.found) {
+        parts.push(`<div class="lyr-ch-sticky"><div class="lyr-ch-pill lyr-ch-pill--muted">${I.guitar}<span>Chord belum tersedia</span><button type="button" class="lyr-ch-retry" data-retry-chords>Coba lagi</button></div></div>`);
+      } else {
+        const metaParts = [instLbl];
+        if (chordOverlay.capo > 0) metaParts.push(`Capo ${chordOverlay.capo}`);
+        if (chordOverlay.key) metaParts.push(`Kunci dasar: ${chordOverlay.key}`);
+        if (chordOverlay.transpose) metaParts.push(`${chordOverlay.transpose > 0 ? '+' : ''}${chordOverlay.transpose}`);
+        const fallbackStrip = (!chordOverlay.aligned?.matchedCount && chordOverlay.aligned?.uniqueChords?.length)
+          ? `<div class="lyr-ch-fallback-strip">${chordOverlay.aligned.uniqueChords.slice(0, 10).map((c) => `<button type="button" class="lyr-ch-fb-btn" data-chord="${esc(c)}">${esc(c)}</button>`).join('')}</div>`
+          : '';
+        parts.push(`<div class="lyr-ch-sticky"><div class="lyr-ch-pill">${I.guitar}<span>${esc(metaParts.join(' · '))}</span></div>${fallbackStrip}</div>`);
+      }
+    }
 
     if (data.synced && lines.length && lines[0].timeMs >= 5000) {
       parts.push(`<button type="button" class="lyric-gap" data-gap-start="0" data-gap-end="${lines[0].timeMs}" aria-label="Intro instrumental"><span></span><span></span><span></span></button>`);
@@ -2623,14 +2555,16 @@
       const hasWords = Boolean(data.wordSynced && Array.isArray(line.words) && line.words.length >= 1);
       const duetCls = line.opposite ? ' is-duet-end' : '';
       const wsCls = hasWords ? ' is-word-synced' : '';
+      const lineChords = chordOverlay?.found ? chordOverlay.aligned?.lineChords?.[idx] : null;
+      const chCls = lineChords && lineChords.length ? ' has-chords' : '';
 
       const bgHtml = line.bgText
         ? `<span class="lyric-bg-vocal">${renderWordsSpans(line.bgWords, line.bgText)}</span>`
         : '';
 
       parts.push(`
-        <button type="button" class="${lineCls}${duetCls}${wsCls}" ${idxAttr}="${idx}" ${timeAttr}="${line.timeMs}">
-          ${renderWordsSpans(line.words, line.text)}
+        <button type="button" class="${lineCls}${duetCls}${wsCls}${chCls}" ${idxAttr}="${idx}" ${timeAttr}="${line.timeMs}">
+          ${renderWordsSpans(line.words, line.text, lineChords)}
           ${bgHtml}
           ${showRoman ? `<span class="lyric-roman">${esc(line.romanized)}</span>` : ''}
           ${showTrans ? `<span class="${transCls}">${esc(transText)}</span>` : ''}
@@ -2663,6 +2597,23 @@
       gapBtn.addEventListener('click', () => {
         seekToMs(gapBtn.dataset.gapStart || 0);
       });
+    });
+    container.querySelectorAll('[data-chord]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (el.dataset.chord) openChordPopover(el.dataset.chord);
+      });
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (el.dataset.chord) openChordPopover(el.dataset.chord);
+        }
+      });
+    });
+    container.querySelector('[data-retry-chords]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      fetchCurrentTrackChords(true);
     });
   }
 
@@ -2715,6 +2666,37 @@
         g.style.setProperty('--gp', `${gp.toFixed(1)}%`);
       }
     }
+    if (container.classList.contains('has-chord-overlay')) {
+      const prevTags = container.querySelectorAll('.lyr-ch-tag.is-chord-active');
+      let targetTag = null;
+      if (activeLine && activeLine.classList.contains('has-chords')) {
+        const wraps = activeLine.querySelectorAll('.lyr-cw');
+        if (activeLine.classList.contains('is-word-synced') && wraps.length) {
+          for (let i = 0; i < wraps.length; i++) {
+            const w = wraps[i].querySelector('.lyric-word');
+            if (w && (w.classList.contains('is-word-active') || w.classList.contains('is-word-done'))) {
+              targetTag = wraps[i].querySelector('.lyr-ch-tag');
+            }
+          }
+          if (!targetTag) targetTag = wraps[0]?.querySelector('.lyr-ch-tag') || null;
+        } else if (wraps.length) {
+          const curIdx = Number(activeLine.dataset.lyricIdx ?? activeLine.dataset.didx ?? -1);
+          const lines = F.lyrics?.lines || [];
+          const startMs = lines[curIdx]?.timeMs || 0;
+          const nextMs = lines[curIdx + 1]?.timeMs || (startMs + 4000);
+          const span = Math.max(800, nextMs - startMs);
+          const frac = Math.min(0.999, Math.max(0, (nowMs - startMs) / span));
+          const pick = Math.min(wraps.length - 1, Math.floor(frac * wraps.length));
+          targetTag = wraps[pick]?.querySelector('.lyr-ch-tag') || null;
+        }
+      }
+      for (let i = 0; i < prevTags.length; i++) {
+        if (prevTags[i] !== targetTag) prevTags[i].classList.remove('is-chord-active');
+      }
+      if (targetTag && !targetTag.classList.contains('is-chord-active')) {
+        targetTag.classList.add('is-chord-active');
+      }
+    }
   }
 
   let wordSyncRafId = 0;
@@ -2726,9 +2708,7 @@
   }
   function wordSyncFrame() {
     wordSyncRafId = 0;
-    const fullLyrVis = F.open && F.panel === 'lyrics' && !(P.chordsEnabled && F.chordOn);
-    const drawerLyrVis = lyrDrawerOpen && !(P.chordsEnabled && lyrDrawerChordOn);
-    const lyricsVisible = (fullLyrVis || drawerLyrVis) && F.lyrics?.synced;
+    const lyricsVisible = ((F.open && F.panel === 'lyrics') || lyrDrawerOpen) && F.lyrics?.synced;
     if (!S.playing || document.visibilityState !== 'visible' || !lyricsVisible) return;
     const nowMs = getLyricClockMs();
     if (F.open && F.panel === 'lyrics') {
@@ -2752,7 +2732,7 @@
   document.addEventListener('visibilitychange', updateWordSyncLoopState);
 
   function syncActiveLyricLine(currentMs, forceScroll = false) {
-    if (!F.open || F.panel !== 'lyrics' || (P.chordsEnabled && F.chordOn) || !F.lyrics?.synced || !F.lyrics.lines.length || F.lyrics.trackKey !== trackIdentity(cur())) return;
+    if (!F.open || F.panel !== 'lyrics' || !F.lyrics?.synced || !F.lyrics.lines.length || F.lyrics.trackKey !== trackIdentity(cur())) return;
     const lines = F.lyrics.lines;
     let idx = -1;
     for (let i = 0; i < lines.length; i++) {
@@ -3345,11 +3325,6 @@
 
   function renderLyricsDrawer() {
     if (!lyrDrawerOpen) return;
-    if (P.chordsEnabled && lyrDrawerChordOn) {
-      updateWordSyncLoopState();
-      renderChordView(lyrDrawerBody, 'drawer');
-      return;
-    }
     const curKey = trackIdentity(cur());
     if (F.loading && F.trackKey === curKey) {
       showLyricsLoadingUI();
@@ -3395,17 +3370,21 @@
     const trans = lyrDrawerTransOn ? F.transCache[tKey]?.translations : null;
     const useRoman = P.lyricRomanize !== false;
     const animMode = P.lyricAnim || 'wipe';
-    const dSig = `dlyr|${curKey}|${data.provider || ''}|${data.wordSynced ? 1 : 0}|${data.lines.length}|${data.synced ? 1 : 0}|${useRoman ? 1 : 0}|${animMode}|${lyrDrawerTransOn ? lang : 'off'}|${trans ? trans.length : 0}`;
+    const dChordKey = P.chordsEnabled && lyrDrawerChordOn ? `${P.chordInstrument || 'guitar'}:${P.chordTranspose || 0}:${F.chordLoading ? 'L' : (F.chordData?.content ? 'Y' : 'N')}` : 'off';
+    const dSig = `dlyr|${curKey}|${data.provider || ''}|${data.wordSynced ? 1 : 0}|${data.lines.length}|${data.synced ? 1 : 0}|${useRoman ? 1 : 0}|${animMode}|${lyrDrawerTransOn ? lang : 'off'}|${trans ? trans.length : 0}|ch:${dChordKey}`;
     lyrDrawerBody.dataset.lyricAnim = animMode;
     if (lastDrawerRenderSig === dSig && lyrDrawerBody.childElementCount > 0) {
       updateWordSyncLoopState();
       return;
     }
     lastDrawerRenderSig = dSig;
+    const dChordOverlay = getChordOverlayForLyrics(data, lyrDrawerChordOn);
+    lyrDrawerBody.classList.toggle('has-chord-overlay', Boolean(dChordOverlay));
     lyrDrawerBody.innerHTML = buildLyricsHtml(data, {
       transLines: trans || null,
       mode: 'drawer',
-      useRoman
+      useRoman,
+      chordOverlay: dChordOverlay
     });
     bindLyricsInteractions(lyrDrawerBody, data, (sec) => {
       syncDrawerLyricLine(getLyricClockMs(sec), true);
@@ -3416,7 +3395,7 @@
   }
 
   function syncDrawerLyricLine(ms, forceScroll = false) {
-    if (!lyrDrawerOpen || (P.chordsEnabled && lyrDrawerChordOn) || !F.lyrics?.synced || !F.lyrics.lines.length || F.lyrics.trackKey !== trackIdentity(cur())) return;
+    if (!lyrDrawerOpen || !F.lyrics?.synced || !F.lyrics.lines.length || F.lyrics.trackKey !== trackIdentity(cur())) return;
     const lines = F.lyrics.lines;
     let idx = -1;
     for (let i = 0; i < lines.length; i++) {
@@ -3507,11 +3486,8 @@
     if (!lyrDrawerChordOn) stopChordAutoScroll();
     lastDrawerRenderSig = '';
     syncChordButtonsVisibility();
-    if (lyrDrawerChordOn) {
-      fetchCurrentTrackChords(false);
-    } else {
-      renderLyricsDrawer();
-    }
+    renderLyricsDrawer();
+    if (lyrDrawerChordOn) fetchCurrentTrackChords(false);
   });
 
   lyrDrawerTrans?.addEventListener('click', () => {
@@ -3965,11 +3941,8 @@
     lastFullRenderSig = '';
     updateFullControls();
     syncChordButtonsVisibility();
-    if (F.chordOn) {
-      fetchCurrentTrackChords(false);
-    } else {
-      renderFullPanel();
-    }
+    renderFullPanel();
+    if (F.chordOn) fetchCurrentTrackChords(false);
   });
 
   fullTransBtn?.addEventListener('click', () => {
@@ -5234,7 +5207,7 @@
         if (F.open && F.panel === 'lyrics') renderFullPanel();
         if (lyrDrawerOpen) renderLyricsDrawer();
       }
-      if (key === 'chordInstrument') {
+      if (key === 'chordInstrument' || key === 'chordTranspose') {
         lastFullRenderSig = '';
         lastDrawerRenderSig = '';
         if (F.open && F.panel === 'lyrics' && F.chordOn) renderFullPanel();

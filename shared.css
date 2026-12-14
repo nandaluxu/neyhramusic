@@ -8744,7 +8744,7 @@ body.reduced-fx .lyric-gap.is-active span {
 }
 
 
-/* ---------- Optional Song Chords & SVG Diagrams (Swiss Zen) ---------- */
+/* ---------- Optional Inline Song Chords & SVG Diagrams (Swiss Zen) ---------- */
 .lyr-chord-fab {
   position: absolute;
   right: 3.95rem;
@@ -8760,7 +8760,7 @@ body.reduced-fx .lyric-gap.is-active span {
   color: var(--text);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.56);
   backdrop-filter: blur(10px);
-  transition: right 0.2s cubic-bezier(0.22, 1, 0.36, 1), transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
 .lyr-chord-fab[hidden] {
   display: none !important;
@@ -8775,7 +8775,6 @@ body.reduced-fx .lyric-gap.is-active span {
   border-color: var(--lime);
 }
 .lyr-chord-fab[aria-pressed='true'] {
-  right: 0.9rem;
   background: var(--lime);
   border-color: var(--lime);
   color: var(--lime-ink);
@@ -8784,234 +8783,150 @@ body.reduced-fx .lyric-gap.is-active span {
   transform: scale(0.965);
 }
 
-.ch-wrap {
+/* Sticky frosted info pill at top of synced lyrics */
+.lyr-ch-sticky {
+  position: sticky;
+  top: 0.35rem;
+  z-index: 8;
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
-  padding: 0.25rem 0.2rem 3.5rem;
-  color: var(--text);
-}
-
-.ch-toolbar {
-  display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.55rem;
-  padding: 0.65rem 0.8rem;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  gap: 0.45rem;
+  margin-bottom: 1rem;
+  pointer-events: none;
 }
 
-.ch-transpose-group {
+.lyr-ch-pill {
+  pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-}
-
-.ch-tool-label {
-  font-size: 0.72rem;
-  font-weight: 600;
-  color: var(--muted);
-  margin-right: 0.2rem;
-}
-
-.ch-step-btn,
-.ch-tr-val {
-  height: 28px;
-  min-width: 28px;
-  padding: 0 0.45rem;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text);
-  font-size: 0.82rem;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-}
-.ch-step-btn:hover,
-.ch-tr-val:hover {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: var(--lime);
-}
-.ch-tr-val {
-  min-width: 38px;
-  font-variant-numeric: tabular-nums;
-  color: var(--lime);
-}
-
-.ch-tool-right {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.ch-meta-pill {
-  font-size: 0.72rem;
-  font-weight: 600;
-  padding: 0.24rem 0.55rem;
+  gap: 0.45rem;
+  padding: 0.42rem 0.95rem;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  color: var(--muted);
-}
-
-.ch-action-pill {
-  height: 28px;
-  padding: 0 0.65rem;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text);
-  font-size: 0.72rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-}
-.ch-action-pill:hover {
-  border-color: var(--lime);
-}
-.ch-action-pill[aria-pressed='true'] {
-  background: var(--lime);
-  border-color: var(--lime);
-  color: var(--lime-ink);
-}
-
-.ch-subbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.ch-inst-seg {
-  display: inline-flex;
-  padding: 2px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.ch-inst-btn {
-  padding: 0.28rem 0.72rem;
-  border-radius: 999px;
-  border: none;
-  background: transparent;
-  color: var(--muted);
-  font-size: 0.74rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-.ch-inst-btn:hover {
-  color: var(--text);
-}
-.ch-inst-btn[aria-pressed='true'] {
-  background: var(--lime);
-  color: var(--lime-ink);
-}
-
-.ch-hint {
-  font-size: 0.72rem;
-  color: var(--muted);
-}
-
-.ch-unique-strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  padding: 0.15rem 0;
-}
-
-.ch-pill {
-  padding: 0.3rem 0.65rem;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: var(--lime);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.8rem;
-  font-weight: 700;
-  cursor: pointer;
-  transition: transform 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
-}
-.ch-pill:hover {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: var(--lime);
-  transform: translateY(-1px);
-}
-
-.ch-sheet {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.86rem;
-  line-height: 1.68;
-  padding: 0.9rem 1rem;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.025);
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  overflow-x: auto;
-  color: rgba(255, 255, 255, 0.88);
-}
-
-.ch-wrap--drawer .ch-sheet {
+  background: rgba(18, 18, 20, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  color: rgba(255, 255, 255, 0.92);
   font-size: 0.78rem;
-  padding: 0.75rem 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
+  max-width: 100%;
 }
-
-.ch-section-head {
-  font-family: var(--font-sans, 'Plus Jakarta Sans', sans-serif);
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+.lyr-ch-pill svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--lime);
+}
+.lyr-ch-pill--muted {
   color: var(--muted);
-  margin: 1rem 0 0.3rem;
-  padding-bottom: 0.25rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
-.ch-section-head:first-child {
-  margin-top: 0;
+.lyr-ch-spin {
+  width: 13px !important;
+  height: 13px !important;
+  border-width: 2px !important;
+}
+.lyr-ch-retry {
+  margin-left: 0.25rem;
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.lyr-ch-retry:hover {
+  border-color: var(--lime);
+  color: var(--lime);
 }
 
-.ch-line {
-  white-space: pre;
-  min-height: 1.25em;
+.lyr-ch-fallback-strip {
+  pointer-events: auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.35rem;
+  max-width: 100%;
 }
-.ch-line--chord {
+.lyr-ch-fb-btn {
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(18, 18, 20, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(12px);
   color: var(--lime);
-  font-weight: 700;
-  margin-top: 0.25rem;
-}
-.ch-line--lyric {
-  color: rgba(255, 255, 255, 0.86);
-}
-.ch-gap {
-  height: 0.65rem;
-}
-
-.ch-inline-btn {
-  display: inline;
-  padding: 0.04rem 0.26rem;
-  margin: 0 0.02rem;
-  border-radius: 5px;
-  border: 1px solid transparent;
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--lime);
-  font: inherit;
+  font-size: 0.74rem;
   font-weight: 700;
   cursor: pointer;
-  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
-.ch-inline-btn:hover {
-  background: rgba(255, 255, 255, 0.14);
+.lyr-ch-fb-btn:hover {
   border-color: var(--lime);
+}
+
+/* Inline chords merged directly above synced lyrics words */
+.lyric-line.has-chords {
+  padding-top: 1.05em;
+  line-height: 2.02;
+}
+.drawer-lyric-line.has-chords {
+  padding-top: 1.1em;
+  line-height: 2.08;
+}
+
+.lyr-cw {
+  position: relative;
+  display: inline-block;
+  vertical-align: baseline;
+}
+
+.lyr-ch-tag {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 2px);
+  font-family: var(--font-sans, 'Plus Jakarta Sans', sans-serif);
+  font-size: 0.48em;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+  color: var(--lime);
+  opacity: 0.72;
+  white-space: nowrap;
+  padding: 0.12em 0.36em;
+  margin-left: -0.36em;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  user-select: none;
+  transition: opacity 0.22s ease, background-color 0.22s ease, border-color 0.22s ease, transform 0.22s ease, box-shadow 0.22s ease;
+}
+
+.drawer-lyric-line .lyr-ch-tag {
+  font-size: 0.64em;
+  bottom: calc(100% + 1px);
+}
+
+.lyr-ch-tag:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.1);
+  border-color: color-mix(in srgb, var(--lime) 55%, transparent);
+}
+
+.lyric-line.is-active .lyr-ch-tag,
+.drawer-lyric-line.is-active .lyr-ch-tag {
+  opacity: 0.88;
+}
+
+.lyr-ch-tag.is-chord-active {
+  opacity: 1 !important;
+  background: color-mix(in srgb, var(--lime) 18%, rgba(255, 255, 255, 0.06));
+  border-color: color-mix(in srgb, var(--lime) 62%, rgba(255, 255, 255, 0.25));
+  box-shadow: 0 0 14px color-mix(in srgb, var(--lime) 24%, transparent);
+  transform: translateY(-1px);
 }
 
 /* Floating SVG Chord Diagram Popover */
@@ -9060,13 +8975,36 @@ body.reduced-fx .lyric-gap.is-active span {
   color: var(--muted);
 }
 
+.ch-inst-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
 .ch-inst-seg--pop {
   width: 100%;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
 }
-.ch-inst-seg--pop .ch-inst-btn {
+.ch-inst-btn {
+  padding: 0.28rem 0.72rem;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 600;
   text-align: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.ch-inst-btn:hover {
+  color: var(--text);
+}
+.ch-inst-btn[aria-pressed='true'] {
+  background: var(--lime);
+  color: var(--lime-ink);
 }
 
 .ch-popover-svg {
