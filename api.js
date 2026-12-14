@@ -557,7 +557,28 @@
       inFlight.set(ck, p);
       return p;
     },
-    forYou: (seedIds, topArtists, artistIds = {}) =>
+    statsHeartbeat: (payload, authHeaders = {}, useBeacon = false) => {
+      if (useBeacon && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+        try {
+          const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+          if (navigator.sendBeacon('/api/stats/heartbeat', blob)) return Promise.resolve({ success: true, beacon: true });
+        } catch (e) {}
+      }
+      return fetch('/api/stats/heartbeat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify(payload),
+        keepalive: Boolean(useBeacon)
+      })
+        .then((r) => r.json().catch(() => ({})))
+        .catch(() => ({}));
+    },
+    statsMe: (authHeaders = {}) =>
+      fetch('/api/stats/me', { headers: { ...authHeaders } })
+        .then((r) => r.json()),
+    statsLeaderboard: (sort = 'time', limit = 25) =>
+      request('/api/stats/leaderboard', { sort, limit }, { timeoutMs: 12000 }),
+        forYou: (seedIds, topArtists, artistIds = {}) =>
       postJson('/api/music/for-you', { seedIds, topArtists, artistIds }, { timeoutMs: 18000 }),
     importPlaylist: ({ url = '', text = '', rawTracks = null, offset = 0, limit = 25, retryMode = false } = {}) =>
       postJson('/api/music/import-playlist', { url, text, rawTracks, offset, limit, retryMode }, { timeoutMs: 35000 }),

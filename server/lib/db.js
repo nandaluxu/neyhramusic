@@ -13,7 +13,7 @@ export function isMongoConfigured() {
   return Boolean(process.env.MONGODB_URI && process.env.MONGODB_URI.trim());
 }
 
-async function getDb() {
+export async function getDb() {
   if (!isMongoConfigured()) return null;
   if (!globalThis.__nmMongoPromise) {
     const client = new MongoClient(process.env.MONGODB_URI.trim(), {

@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0d0d0d">
+  <title>Statistik &amp; Leaderboard — NeyhraMusic</title>
+  <meta name="description" content="Lacak total waktu mendengarkan musik, artis teratas, lagu paling sering diputar, streak harian, dan leaderboard global NeyhraMusic.">
+  <meta name="robots" content="index,follow">
+  <link rel="icon" type="image/png" href="/assets/logo.png">
+  <link rel="apple-touch-icon" href="/assets/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/shared.css">
+</head>
+<body data-page="stats">
+  <div class="app-shell">
+    <aside class="rail" id="nmRail" aria-label="Navigasi utama"></aside>
+
+    <div class="workspace" id="nmWorkspace">
+      <main class="main" id="main-content">
+        <header class="page-head stats-head">
+          <div>
+            <p class="eyebrow">Pelacakan Khusus Akun Masuk</p>
+            <h1 class="page-title">Statistik &amp; Leaderboard</h1>
+            <p class="page-subtitle">Pantau total waktu dengarmu, artis dan lagu favorit, streak harian, serta peringkat pendengar global.</p>
+          </div>
+          <div class="stats-tabs" role="tablist" aria-label="Tampilan statistik">
+            <button type="button" class="stats-tab is-active" role="tab" id="tabMyStats" aria-selected="true" data-tab="me">Statistik Saya</button>
+            <button type="button" class="stats-tab" role="tab" id="tabLeaderboard" aria-selected="false" data-tab="leaderboard">Leaderboard Global</button>
+          </div>
+        </header>
+
+        <!-- TAB 1: STATISTIK SAYA -->
+        <section id="panelMyStats" class="stats-panel" role="tabpanel" aria-labelledby="tabMyStats">
+          <div id="myStatsRoot">
+            <div class="state-box">
+              <div class="state-title">Memuat statistik...</div>
+              <p class="state-desc">Mengambil data riwayat dengarmu.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: LEADERBOARD GLOBAL -->
+        <section id="panelLeaderboard" class="stats-panel" role="tabpanel" aria-labelledby="tabLeaderboard" hidden>
+          <div class="lb-toolbar">
+            <div class="lb-sort-pills" role="group" aria-label="Urutkan leaderboard">
+              <button type="button" class="lb-pill is-active" data-sort="time">Waktu Dengar</button>
+              <button type="button" class="lb-pill" data-sort="plays">Total Putaran</button>
+              <button type="button" class="lb-pill" data-sort="streak">Streak Terpanjang</button>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="lbRefreshBtn">Muat ulang</button>
+          </div>
+          <div id="leaderboardRoot">
+            <div class="state-box">
+              <div class="state-title">Memuat leaderboard...</div>
+              <p class="state-desc">Mengambil peringkat pendengar teratas.</p>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="/api.js" defer></script>
+  <script src="/shared.js" defer></script>
+  <script>
+    window.addEventListener('DOMContentLoaded', () => {
+      const myStatsRoot = document.getElementById('myStatsRoot');
+      const leaderboardRoot = document.getElementById('leaderboardRoot');
+      const panelMyStats = document.getElementById('panelMyStats');
+      const panelLeaderboard = document.getElementById('panelLeaderboard');
+      const tabs = document.querySelectorAll('.stats-tab');
+      const sortPills = document.querySelectorAll('.lb-pill');
+      let currentTab = new URLSearchParams(location.search).get('tab') === 'leaderboard' ? 'leaderboard' : 'me';
+      let currentSort = 'time';
+
+      function fmtDurationLong(sec) {
+        const s = Math.max(0, Math.round(Number(sec) || 0));
+        if (s < 60) return `${s} dtk`;
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        if (h === 0) return `${m} mnt`;
+        return m > 0 ? `${h} jam ${m} mnt` : `${h} jam`;
+      }
+
+      function fmtShortDay(dateStr) {
+        try {
+          const [y, m, d] = dateStr.split('-').map(Number);
+          const dt = new Date(Date.UTC(y, m - 1, d));
+          return dt.toLocaleDateString('id-ID', { weekday: 'short', timeZone: 'UTC' });
+        } catch {
+          return dateStr.slice(5);
+        }
+      }
+
+      function initials(name) {
+        return String(name || 'N').trim().slice(0, 2).toUpperCase();
+      }
+
+      function setTab(tab) {
+        currentTab = tab;
+        tabs.forEach((btn) => {
+          const act = btn.dataset.tab === tab;
+          btn.classList.toggle('is-active', act);
+          btn.setAttribute('aria-selected', String(act));
+        });
+        panelMyStats.hidden = tab !== 'me';
+        panelLeaderboard.hidden = tab !== 'leaderboard';
+        if (tab === 'me') loadMyStats();
+        else loadLeaderboard();
+      }
+
+      async function loadMyStats() {
+        if (!NM.isLoggedIn?.()) {
+          myStatsRoot.innerHTML = `
+            <div class="stats-gate bento-card">
+              <div class="stats-gate-icon" aria-hidden="true">${NM.icons.stats}</div>
+              <h2>Masuk untuk Melacak Statistik Musikmu</h2>
+              <p>Pelacakan durasi dengar, artis teratas, jumlah putaran lagu, streak harian, dan entri leaderboard aktif otomatis hanya untuk pengguna yang sudah masuk.</p>
+              <div class="stats-gate-actions">
+                <button type="button" class="btn btn-primary" id="statsLoginCta">Masuk / Daftar Gratis</button>
+                <button type="button" class="btn btn-secondary" id="statsSeeLbCta">Lihat Leaderboard Global</button>
+              </div>
+            </div>`;
+          document.getElementById('statsLoginCta')?.addEventListener('click', () => {
+            NM.promptLogin?.('melacak statistik mendengarkan');
+          });
+          document.getElementById('statsSeeLbCta')?.addEventListener('click', () => setTab('leaderboard'));
+          return;
+        }
+
+        NM.flushListeningStats?.(false);
+        try {
+          const res = await NM_API.statsMe(NM.getStatsAuthHeaders?.() || {});
+          if (!res?.success || !res.stats) {
+            myStatsRoot.innerHTML = `
+              <div class="state-box">
+                <div class="state-title">Statistik belum tersedia</div>
+                <p class="state-desc">${NM.esc(res?.error || 'Putar lagu beberapa saat untuk mulai mengumpulkan statistik.')}</p>
+              </div>`;
+            return;
+          }
+          renderMyStats(res.stats);
+        } catch (err) {
+          myStatsRoot.innerHTML = `
+            <div class="state-box state-box--error">
+              <div class="state-title">Gagal memuat statistik</div>
+              <p class="state-desc">${NM.esc(err?.message || 'Terjadi gangguan jaringan.')}</p>
+            </div>`;
+        }
+      }
+
+      function renderMyStats(st) {
+        const last7 = Array.isArray(st.last7Days) ? st.last7Days : [];
+        const maxDaySec = Math.max(60, ...last7.map((d) => Number(d.seconds) || 0));
+        const total7Sec = last7.reduce((sum, d) => sum + (Number(d.seconds) || 0), 0);
+        const avgDailySec = Math.round(total7Sec / 7);
+
+        const maxArtistSec = Math.max(1, ...(st.topArtists || []).map((a) => Number(a.seconds) || 0));
+
+        const badgesHtml = (st.badges || []).length
+          ? st.badges.map((b) => `<span class="stats-badge" title="${NM.esc(b.desc)}"><strong>${NM.esc(b.name)}</strong> · ${NM.esc(b.desc)}</span>`).join('')
+          : `<span class="stats-muted">Putar minimal 10 menit untuk membuka lencana pertamamu.</span>`;
+
+        const artistsHtml = (st.topArtists || []).length
+          ? st.topArtists.map((a, idx) => {
+              const pct = Math.max(6, Math.round(((Number(a.seconds) || 0) / maxArtistSec) * 100));
+              const href = NM.artistHref ? NM.artistHref(a.name, a.artistId || '') : `/artis?q=${encodeURIComponent(a.name)}`;
+              const av = a.img
+                ? `<img src="${NM.esc(a.img)}" alt="" loading="lazy">`
+                : `<span>${NM.esc(initials(a.name))}</span>`;
+              return `
+                <a class="stats-rank-row" href="${NM.esc(href)}">
+                  <span class="stats-rank-num">#${idx + 1}</span>
+                  <span class="stats-avatar">${av}</span>
+                  <span class="stats-row-main">
+                    <span class="stats-row-title">${NM.esc(a.name)}</span>
+                    <span class="stats-bar-track"><span class="stats-bar-fill" style="width:${pct}%"></span></span>
+                  </span>
+                  <span class="stats-row-metrics">
+                    <strong>${fmtDurationLong(a.seconds)}</strong>
+                    <span>${Number(a.plays) || 0}x diputar</span>
+                  </span>
+                </a>`;
+            }).join('')
+          : `<p class="stats-muted">Belum ada artis yang tercatat. Mulai putar musik untuk mengisi daftar ini.</p>`;
+
+        const tracksHtml = (st.topTracks || []).length
+          ? st.topTracks.map((t, idx) => {
+              const av = t.img
+                ? `<img src="${NM.esc(t.img)}" alt="" loading="lazy">`
+                : `<span>${NM.esc(initials(t.title))}</span>`;
+              return `
+                <button type="button" class="stats-rank-row stats-track-btn" data-play-idx="${idx}">
+                  <span class="stats-rank-num">#${idx + 1}</span>
+                  <span class="stats-avatar stats-avatar--sq">${av}</span>
+                  <span class="stats-row-main">
+                    <span class="stats-row-title">${NM.esc(t.title)}</span>
+                    <span class="stats-row-sub">${NM.esc(t.artist || '')}</span>
+                  </span>
+                  <span class="stats-row-metrics">
+                    <strong>${Number(t.plays) || 0}x</strong>
+                    <span>${fmtDurationLong(t.seconds)}</span>
+                  </span>
+                </button>`;
+            }).join('')
+          : `<p class="stats-muted">Belum ada lagu yang tercatat (lagu dihitung setelah diputar minimal 15 detik).</p>`;
+
+        myStatsRoot.innerHTML = `
+          <div class="stats-kpi-grid">
+            <article class="stats-kpi-card">
+              <span class="stats-kpi-label">Total Waktu Dengar</span>
+              <strong class="stats-kpi-value">${fmtDurationLong(st.totalSeconds)}</strong>
+              <span class="stats-kpi-sub">Rata-rata ${fmtDurationLong(avgDailySec)} / hari (7 hari terakhir)</span>
+            </article>
+            <article class="stats-kpi-card">
+              <span class="stats-kpi-label">Total Putaran</span>
+              <strong class="stats-kpi-value">${(Number(st.totalPlays) || 0).toLocaleString('id-ID')}x</strong>
+              <span class="stats-kpi-sub">${st.uniqueTracks || 0} lagu unik · ${st.uniqueArtists || 0} artis</span>
+            </article>
+            <article class="stats-kpi-card">
+              <span class="stats-kpi-label">Streak Harian</span>
+              <strong class="stats-kpi-value">${st.streak?.currentDays || 0} Hari</strong>
+              <span class="stats-kpi-sub">Rekor terpanjang: ${st.streak?.longestDays || 0} hari</span>
+            </article>
+            <article class="stats-kpi-card">
+              <span class="stats-kpi-label">Gaya Pendengar</span>
+              <strong class="stats-kpi-value">${NM.esc(st.persona?.title || 'Pendengar Baru')}</strong>
+              <span class="stats-kpi-sub">${NM.esc(st.persona?.desc || '')}${st.myRank ? ` · Peringkat #${st.myRank}` : ''}</span>
+            </article>
+          </div>
+
+          <div class="stats-bento-row">
+            <section class="stats-card">
+              <div class="stats-card-head">
+                <h2>Aktivitas 7 Hari Terakhir</h2>
+                <span class="stats-muted">Total ${fmtDurationLong(total7Sec)}</span>
+              </div>
+              <div class="stats-chart">
+                ${last7.map((d) => {
+                  const hPct = d.seconds > 0 ? Math.max(8, Math.round((d.seconds / maxDaySec) * 100)) : 3;
+                  return `
+                    <div class="stats-chart-col" title="${NM.esc(d.date)}: ${fmtDurationLong(d.seconds)}">
+                      <span class="stats-chart-val">${d.seconds >= 60 ? Math.round(d.seconds / 60) + 'm' : ''}</span>
+                      <div class="stats-chart-bar-wrap">
+                        <div class="stats-chart-bar${d.seconds > 0 ? ' is-filled' : ''}" style="height:${hPct}%"></div>
+                      </div>
+                      <span class="stats-chart-day">${NM.esc(fmtShortDay(d.date))}</span>
+                    </div>`;
+                }).join('')}
+              </div>
+            </section>
+
+            <section class="stats-card">
+              <div class="stats-card-head">
+                <h2>Lencana Pencapaian</h2>
+                <span class="stats-muted">${(st.badges || []).length} terbuka</span>
+              </div>
+              <div class="stats-badges-wrap">${badgesHtml}</div>
+            </section>
+          </div>
+
+          <div class="stats-bento-row">
+            <section class="stats-card">
+              <div class="stats-card-head">
+                <h2>Artis Teratas</h2>
+                <span class="stats-muted">Berdasarkan durasi dengar</span>
+              </div>
+              <div class="stats-rank-list">${artistsHtml}</div>
+            </section>
+
+            <section class="stats-card">
+              <div class="stats-card-head">
+                <h2>Lagu Paling Sering Diputar</h2>
+                <span class="stats-muted">Klik untuk langsung putar</span>
+              </div>
+              <div class="stats-rank-list">${tracksHtml}</div>
+            </section>
+          </div>
+        `;
+
+        const playable = (st.topTracks || []).map((t) => ({
+          id: t.id,
+          t: t.title,
+          a: t.artist,
+          artistId: t.artistId || '',
+          d: Number(t.duration) || 0,
+          img: t.img || ''
+        }));
+        myStatsRoot.querySelectorAll('.stats-track-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.dataset.playIdx);
+            if (playable[idx]?.id) NM.play(playable, idx);
+          });
+        });
+      }
+
+      async function loadLeaderboard() {
+        leaderboardRoot.innerHTML = `<div class="state-box"><div class="state-title">Memuat leaderboard...</div></div>`;
+        try {
+          const res = await NM_API.statsLeaderboard(currentSort, 30);
+          const list = Array.isArray(res?.leaderboard) ? res.leaderboard : [];
+          if (!list.length) {
+            leaderboardRoot.innerHTML = `
+              <div class="state-box">
+                <div class="state-title">Leaderboard masih kosong</div>
+                <p class="state-desc">Jadilah pendengar pertama yang tercatat dengan masuk ke akunmu dan memutar musik!</p>
+              </div>`;
+            return;
+          }
+          const myAcct = (NM.getProfile?.().accountId || '').toUpperCase();
+          const podium = list.slice(0, 3);
+          const rest = list.slice(3);
+
+          const metricFor = (row) => {
+            if (currentSort === 'plays') return `${(row.totalPlays || 0).toLocaleString('id-ID')} putaran`;
+            if (currentSort === 'streak') return `${row.streakDays || 0} hari streak`;
+            return fmtDurationLong(row.totalSeconds);
+          };
+
+          const podiumHtml = `
+            <div class="lb-podium">
+              ${podium.map((row) => {
+                const isMe = myAcct && row.accountId && row.accountId.toUpperCase() === myAcct;
+                const av = row.avatar
+                  ? `<img src="${NM.esc(row.avatar)}" alt="" loading="lazy">`
+                  : `<span>${NM.esc(initials(row.name))}</span>`;
+                return `
+                  <article class="lb-podium-card lb-rank-${row.rank}${isMe ? ' is-me' : ''}">
+                    <span class="lb-crown">#${row.rank}</span>
+                    <span class="stats-avatar stats-avatar--lg">${av}</span>
+                    <strong class="lb-name">${NM.esc(row.name)}${isMe ? ' <span class="lb-me-tag">Kamu</span>' : ''}</strong>
+                    <span class="lb-metric">${NM.esc(metricFor(row))}</span>
+                    <span class="lb-sub">${row.topArtistName ? `Favorit: ${NM.esc(row.topArtistName)}` : `${row.totalPlays || 0}x diputar`}</span>
+                  </article>`;
+              }).join('')}
+            </div>`;
+
+          const listHtml = rest.length
+            ? `<div class="stats-card lb-table-card">
+                <div class="stats-rank-list">
+                  ${rest.map((row) => {
+                    const isMe = myAcct && row.accountId && row.accountId.toUpperCase() === myAcct;
+                    const av = row.avatar
+                      ? `<img src="${NM.esc(row.avatar)}" alt="" loading="lazy">`
+                      : `<span>${NM.esc(initials(row.name))}</span>`;
+                    return `
+                      <div class="stats-rank-row${isMe ? ' is-me' : ''}">
+                        <span class="stats-rank-num">#${row.rank}</span>
+                        <span class="stats-avatar">${av}</span>
+                        <span class="stats-row-main">
+                          <span class="stats-row-title">${NM.esc(row.name)}${isMe ? ' <span class="lb-me-tag">Kamu</span>' : ''}</span>
+                          <span class="stats-row-sub">${row.topArtistName ? `Artis teratas: ${NM.esc(row.topArtistName)}` : `${row.uniqueArtists || 0} artis`}</span>
+                        </span>
+                        <span class="stats-row-metrics">
+                          <strong>${NM.esc(metricFor(row))}</strong>
+                          <span>${fmtDurationLong(row.totalSeconds)} · ${row.totalPlays || 0}x</span>
+                        </span>
+                      </div>`;
+                  }).join('')}
+                </div>
+              </div>`
+            : '';
+
+          leaderboardRoot.innerHTML = podiumHtml + listHtml;
+        } catch (err) {
+          leaderboardRoot.innerHTML = `
+            <div class="state-box state-box--error">
+              <div class="state-title">Gagal memuat leaderboard</div>
+              <p class="state-desc">${NM.esc(err?.message || 'Coba muat ulang beberapa saat lagi.')}</p>
+            </div>`;
+        }
+      }
+
+      tabs.forEach((btn) => btn.addEventListener('click', () => setTab(btn.dataset.tab)));
+      sortPills.forEach((pill) => {
+        pill.addEventListener('click', () => {
+          currentSort = pill.dataset.sort;
+          sortPills.forEach((p) => p.classList.toggle('is-active', p === pill));
+          loadLeaderboard();
+        });
+      });
+      document.getElementById('lbRefreshBtn')?.addEventListener('click', loadLeaderboard);
+      document.addEventListener('nm:profile', () => {
+        if (currentTab === 'me') loadMyStats();
+      });
+
+      setTab(currentTab);
+    });
+  </script>
+</body>
+</html>

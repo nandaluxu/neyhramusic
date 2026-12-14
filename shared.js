@@ -42,6 +42,7 @@
     expand: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',
     down: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="m6 9 6 6 6-6"/></svg>',
     translate: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M4 5h9M8.5 3v2M6 12c2.5-1.5 4.2-4 5-7M6 7c1 2.2 2.8 4 5 5M14 19l3.5-9L21 19M15.2 16h4.6"/></svg>',
+    stats: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M5 20V11M12 20V5M19 20v-7"/></svg>',
     settings: '<svg aria-hidden="true" viewBox="0 0 24 24"><circle class="s" cx="12" cy="12" r="3"/><path class="s" d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
     pencil: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
     share: '<svg aria-hidden="true" viewBox="0 0 24 24"><circle class="s" cx="18" cy="5" r="2.5"/><circle class="s" cx="6" cy="12" r="2.5"/><circle class="s" cx="18" cy="19" r="2.5"/><path class="s" d="M8.3 10.8 15.7 6.2M8.3 13.2l7.4 4.6"/></svg>',
@@ -798,6 +799,11 @@
               ${I.heart}<span class="nav-label">Lagu Disukai</span><span class="nav-badge" id="nmLikedBadge">0</span>
             </a>
           </li>
+          <li>
+            <a class="nav-link${page === 'stats' ? ' active' : ''}" href="/statistik"${page === 'stats' ? ' aria-current="page"' : ''}>
+              ${I.stats}<span class="nav-label">Statistik</span>
+            </a>
+          </li>
         </ul>
       </nav>
 
@@ -859,6 +865,7 @@
         <nav class="footer-links" aria-label="Tautan bawah">
           <a href="/">Beranda</a>
           <a href="/artis">Artis</a>
+          <a href="/statistik">Statistik</a>
           <a href="/pengaturan">Pengaturan</a>
           <a href="#main-content">Ke atas</a>
         </nav>
@@ -4487,6 +4494,121 @@
     return { mode: sleepTimer.mode, endsAt: sleepTimer.endsAt, remainingSec };
   }
 
+  /* ---------- Listening Statistics Tracker (Logged-In Users Only) ---------- */
+  function isLoggedInUser() {
+    return Boolean(S.user && String(S.user).trim());
+  }
+
+  function getStatsAuthHeaders() {
+    if (!isLoggedInUser()) return {};
+    const prof = loadProfile();
+    const hdrs = {};
+    if (prof.accountId) hdrs['x-nm-account-id'] = prof.accountId;
+    if (prof.handle || S.user) hdrs['x-nm-handle'] = prof.handle || S.user;
+    if (prof.name || S.user) hdrs['x-nm-name'] = prof.name || S.user;
+    return hdrs;
+  }
+
+  const listenStats = {
+    trackKey: '',
+    track: null,
+    accumSec: 0,
+    trackListenSec: 0,
+    playCounted: false,
+    pendingPlay: false,
+    lastTickMs: 0
+  };
+
+  function resetListenStatsForTrack(t) {
+    const nextKey = t ? trackIdentity(t) : '';
+    if (listenStats.trackKey && listenStats.trackKey !== nextKey) {
+      flushListeningStats(false);
+    }
+    if (listenStats.trackKey !== nextKey) {
+      listenStats.trackKey = nextKey;
+      listenStats.track = t
+        ? {
+            id: t.id || '',
+            title: t.t || '',
+            artist: t.a || '',
+            artistId: t.artistId || '',
+            img: t.img || '',
+            duration: Number(t.d) || 0
+          }
+        : null;
+      listenStats.accumSec = 0;
+      listenStats.trackListenSec = 0;
+      listenStats.playCounted = false;
+      listenStats.pendingPlay = false;
+      listenStats.lastTickMs = Date.now();
+    }
+  }
+
+  function flushListeningStats(useBeacon = false) {
+    if (!isLoggedInUser()) {
+      listenStats.accumSec = 0;
+      listenStats.pendingPlay = false;
+      return;
+    }
+    const deltaSec = Math.round(listenStats.accumSec);
+    const countPlay = Boolean(listenStats.pendingPlay);
+    if ((deltaSec < 1 && !countPlay) || !listenStats.track) return;
+    listenStats.accumSec = 0;
+    listenStats.pendingPlay = false;
+
+    const prof = loadProfile();
+    const payload = {
+      deltaSec: Math.min(65, Math.max(0, deltaSec)),
+      countPlay,
+      track: listenStats.track,
+      accountId: prof.accountId || '',
+      handle: prof.handle || S.user || '',
+      name: prof.name || S.user || '',
+      avatar: prof.avatar || ''
+    };
+    window.NM_API?.statsHeartbeat?.(payload, getStatsAuthHeaders(), useBeacon);
+  }
+
+  setInterval(() => {
+    if (!isLoggedInUser()) {
+      listenStats.lastTickMs = 0;
+      return;
+    }
+    const t = cur();
+    const activelyPlaying = Boolean(t && S.playing && loadedTrackId && !isDummySilentSrc() && !audio.paused);
+    if (!activelyPlaying) {
+      listenStats.lastTickMs = 0;
+      return;
+    }
+    resetListenStatsForTrack(t);
+    const now = Date.now();
+    if (!listenStats.lastTickMs) {
+      listenStats.lastTickMs = now;
+      return;
+    }
+    const elapsed = (now - listenStats.lastTickMs) / 1000;
+    listenStats.lastTickMs = now;
+    if (elapsed <= 0 || elapsed > 5) return;
+
+    listenStats.accumSec += elapsed;
+    listenStats.trackListenSec += elapsed;
+
+    if (!listenStats.playCounted && listenStats.trackListenSec >= 15) {
+      listenStats.playCounted = true;
+      listenStats.pendingPlay = true;
+      flushListeningStats(false);
+      return;
+    }
+    if (listenStats.accumSec >= 20) {
+      flushListeningStats(false);
+    }
+  }, 1000);
+
+  window.addEventListener('pagehide', () => flushListeningStats(true));
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushListeningStats(true);
+  });
+
   audio.addEventListener('loadedmetadata', () => {
     if (!loadedTrackId || isDummySilentSrc()) return;
     applyPlaybackRate();
@@ -4528,6 +4650,13 @@
     ) {
       recoverAudioStream(loadedTrackId, audio.currentTime);
       return;
+    }
+    if (isLoggedInUser() && listenStats.track) {
+      if (!listenStats.playCounted && listenStats.trackListenSec >= 5) {
+        listenStats.playCounted = true;
+        listenStats.pendingPlay = true;
+      }
+      flushListeningStats(false);
     }
     if (sleepTimer.mode === 'end-of-track') {
       clearSleepTimer(false);
@@ -4574,6 +4703,7 @@
   audio.addEventListener('pause', () => {
     nmPlayerEl?.classList.remove('is-buffering');
     clearStallWatchdog();
+    flushListeningStats(false);
     updateWordSyncLoopState();
   });
   audio.addEventListener('playing', () => {
@@ -4666,6 +4796,10 @@
     getPrefs: () => ({ ...P }),
     setSleepTimer,
     getSleepTimer,
+    isLoggedIn: isLoggedInUser,
+    getStatsAuthHeaders,
+    flushListeningStats,
+    promptLogin: (reason) => requireAuth(reason || 'mengakses statistik', document.activeElement),
     setPref(key, val) {
       P[key] = val;
       savePrefs();

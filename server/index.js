@@ -9,6 +9,7 @@ import { Readable } from 'node:stream';
 import { TtlCache } from './lib/cache.js';
 import { HttpError, extractVideoId } from './lib/http.js';
 import { mountAuthRoutes, getSessionUser } from './lib/auth.js';
+import { recordListeningHeartbeat, getUserListeningStats, getListeningLeaderboard } from './lib/stats.js';
 import { recordPresenceHeartbeat, redisGetJson, redisSetJson, redisDel } from './lib/redis.js';
 import {
   listPublicPlaylists,
@@ -296,6 +297,63 @@ api.get('/music/suggestions', asyncHandler(async (req, res) => {
   const q = requireQuery(req.query.q || req.query.query, 'q');
   setEdgeCache(res, 300, 1800);
   res.json({ success: true, ...(await cachedSuggestions(q)) });
+}));
+
+function resolveStatsUser(req) {
+  const sess = getSessionUser(req);
+  if (sess && sess.uid) {
+    return {
+      userKey: String(sess.uid),
+      accountId: String(sess.accountId || '').trim().toUpperCase(),
+      name: String(sess.name || 'Pengguna Neyhra').trim().slice(0, 60),
+      handle: String(sess.handle || sess.name || '').trim().slice(0, 60),
+      avatar: String(sess.avatar || ''),
+      verified: Boolean(sess.verified)
+    };
+  }
+  const acct = String(req.headers['x-nm-account-id'] || req.body?.accountId || '').trim().toUpperCase();
+  const handle = String(req.headers['x-nm-handle'] || req.body?.handle || '').trim().slice(0, 60);
+  const name = String(req.headers['x-nm-name'] || req.body?.name || handle).trim().slice(0, 60);
+  const avatar = String(req.body?.avatar || '').slice(0, 250000);
+  if (/^[A-Z0-9]{6}$/.test(acct) && handle) {
+    return {
+      userKey: `acct:${acct}`,
+      accountId: acct,
+      name: name || handle,
+      handle,
+      avatar,
+      verified: false
+    };
+  }
+  return null;
+}
+
+api.post('/stats/heartbeat', asyncHandler(async (req, res) => {
+  const user = resolveStatsUser(req);
+  if (!user) {
+    return res.status(401).json({ success: false, tracked: false, reason: 'login_required' });
+  }
+  const result = await recordListeningHeartbeat(user, req.body || {});
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, ...result });
+}));
+
+api.get('/stats/me', asyncHandler(async (req, res) => {
+  const user = resolveStatsUser(req);
+  if (!user) {
+    return res.status(401).json({ success: false, error: 'Masuk terlebih dahulu untuk melihat statistik pribadi.' });
+  }
+  const stats = await getUserListeningStats(user);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, stats });
+}));
+
+api.get('/stats/leaderboard', asyncHandler(async (req, res) => {
+  const sort = String(req.query.sort || 'time').toLowerCase();
+  const limit = Number(req.query.limit) || 25;
+  const leaderboard = await getListeningLeaderboard({ sort, limit });
+  setEdgeCache(res, 30, 120);
+  res.json({ success: true, sort, leaderboard });
 }));
 
 api.get('/music/song', asyncHandler(async (req, res) => {
@@ -768,7 +826,7 @@ app.use((req, res, next) => {
     if (/^\/index\.html$/i.test(req.path)) {
       return res.redirect(301, '/' + qs);
     }
-    const cleanMatch = req.path.match(/^\/(cari|artis|playlist|pengaturan|profil|terbaru|embed)\.html$/i);
+    const cleanMatch = req.path.match(/^\/(cari|artis|playlist|pengaturan|profil|terbaru|embed|statistik)\.html$/i);
     if (cleanMatch) {
       return res.redirect(301, '/' + cleanMatch[1].toLowerCase() + qs);
     }
@@ -786,6 +844,7 @@ const HTML_PAGES = new Map([
   ['/playlist', 'playlist.html'],
   ['/pengaturan', 'pengaturan.html'],
   ['/profil', 'profil.html'],
+  ['/statistik', 'statistik.html'],
   ['/terbaru', 'terbaru.html'],
   ['/embed', 'embed.html']
 ]);
