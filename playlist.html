@@ -345,6 +345,8 @@
               cover: NM.getPlaylistMedia()[pl.id]?.cover || '',
               ownerName: prof.name,
               ownerAvatar: prof.avatar || '',
+              ownerAccountId: prof.accountId || '',
+              ownerHandle: prof.handle || prof.name || '',
               tracks: pl.tracks || []
             });
           }
@@ -431,6 +433,11 @@
         const mins = totalMinutes(tracks);
         plMetaEl.textContent = `${tracks.length} lagu${mins ? ` · ${mins} mnt` : ''}${pl.desc ? ` · ${pl.desc}` : ''}`;
         plAddToggleBtn.hidden = !canEdit;
+        const covBtn = document.getElementById('plCoverEditBtn');
+        const banBtn = document.getElementById('plBannerEditBtn');
+        if (covBtn) covBtn.hidden = !canEdit;
+        if (banBtn) banBtn.hidden = !canEdit;
+        if (!canEdit && plResetMediaBtn) plResetMediaBtn.hidden = true;
         const prof = NM.getProfile ? NM.getProfile() : {};
         const VERIFIED_NAMES = new Set(['neyhra', 'nanda', 'nandaluxu1']);
         const isVerifiedMod =
@@ -470,6 +477,7 @@
           return;
         }
 
+        const canReorder = isOwnedLocally() && !isLikedPage && !searchQuery && visibleTracks.length > 1;
         plTrackList.innerHTML = visibleTracks
           .map((t, i) => {
             const rowHtml = NM.trackRow({ ...t, al: t.a }, i, { wide: true });
@@ -477,6 +485,39 @@
           })
           .join('');
         NM.hydrateMediaSlots(plTrackList);
+
+        if (canReorder && typeof NM.bindSortableList === 'function') {
+          plTrackList.querySelectorAll('.track-row').forEach((row) => {
+            row.classList.add('is-sortable');
+            const idxCell = row.querySelector('.track-index');
+            if (idxCell && !row.querySelector('.nm-drag-handle')) {
+              const handle = document.createElement('button');
+              handle.type = 'button';
+              handle.className = 'nm-drag-handle track-index';
+              handle.setAttribute('aria-label', 'Seret untuk ubah urutan lagu');
+              handle.title = 'Seret untuk ubah urutan';
+              handle.innerHTML = NM.dragGripSvg || '⋮⋮';
+              idxCell.replaceWith(handle);
+            }
+          });
+          NM.bindSortableList(plTrackList, {
+            itemSelector: '.track-row',
+            handleSelector: '.nm-drag-handle',
+            onReorder(fromIdx, toIdx) {
+              const all = NM.getPlaylists();
+              const target = all.find((p) => p.id === plId);
+              if (!target || !Array.isArray(target.tracks)) return;
+              if (fromIdx < 0 || toIdx < 0 || fromIdx >= target.tracks.length || toIdx >= target.tracks.length) return;
+              const [moved] = target.tracks.splice(fromIdx, 1);
+              target.tracks.splice(toIdx, 0, moved);
+              NM.savePlaylists(all);
+              tracks = target.tracks.map(normalizeTrack);
+              renderMedia();
+              renderTracks();
+              NM.announce(`Urutan "${moved.t || 'lagu'}" di playlist diperbarui.`);
+            }
+          });
+        }
       }
 
       /* Hydrate missing thumbnails for top 4 tracks so 2x2 collage always displays real HD covers */
@@ -510,10 +551,17 @@
       const coverFile = document.getElementById('plCoverFile');
       const bannerFile = document.getElementById('plBannerFile');
 
-      document.getElementById('plCoverEditBtn').addEventListener('click', () => coverFile.click());
-      document.getElementById('plBannerEditBtn').addEventListener('click', () => bannerFile.click());
+      document.getElementById('plCoverEditBtn').addEventListener('click', () => {
+        if (!isOwnedLocally()) return;
+        coverFile.click();
+      });
+      document.getElementById('plBannerEditBtn').addEventListener('click', () => {
+        if (!isOwnedLocally()) return;
+        bannerFile.click();
+      });
 
       coverFile.addEventListener('change', async () => {
+        if (!isOwnedLocally()) { coverFile.value = ''; return; }
         const file = coverFile.files?.[0];
         if (!file) return;
         try {
@@ -532,6 +580,7 @@
       });
 
       bannerFile.addEventListener('change', async () => {
+        if (!isOwnedLocally()) { bannerFile.value = ''; return; }
         const file = bannerFile.files?.[0];
         if (!file) return;
         try {
@@ -549,6 +598,7 @@
       });
 
       plResetMediaBtn.addEventListener('click', () => {
+        if (!isOwnedLocally()) return;
         const prev = NM.getPlaylistMedia()[plId] || {};
         const toDel = [prev.cover, prev.banner].filter(Boolean);
         if (toDel.length) NM_API.deleteMedia(toDel);

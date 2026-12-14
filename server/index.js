@@ -200,7 +200,14 @@ api.get('/playlists/public/:id', asyncHandler(async (req, res) => {
 }));
 
 api.post('/playlists/public', asyncHandler(async (req, res) => {
-  const saved = await publishPublicPlaylist(req.body || {});
+  const sess = getSessionUser(req);
+  const caller = sess
+    ? { uid: sess.uid, accountId: sess.accountId, handle: sess.name }
+    : {};
+  const saved = await publishPublicPlaylist(req.body || {}, caller);
+  if (saved?.forbidden) {
+    throw new HttpError('Kamu tidak memiliki izin untuk mengubah playlist milik orang lain.', 403);
+  }
   if (!saved) throw new HttpError('Data playlist tidak valid', 400);
   res.json({ success: true, playlist: saved });
 }));

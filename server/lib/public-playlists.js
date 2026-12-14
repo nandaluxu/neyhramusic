@@ -62,6 +62,24 @@ function saveLocalStore(store) {
   } catch (e) {}
 }
 
+function mergeViewersList(primary = [], secondary = []) {
+  const byKey = new Map();
+  for (const list of [primary, secondary]) {
+    if (!Array.isArray(list)) continue;
+    for (const v of list) {
+      if (!v || !v.name) continue;
+      const k = String(v.key || v.name.toLowerCase()).trim();
+      const prev = byKey.get(k);
+      if (!prev || Number(v.viewedAt || 0) >= Number(prev.viewedAt || 0)) {
+        byKey.set(k, v);
+      }
+    }
+  }
+  return Array.from(byKey.values())
+    .sort((a, b) => Number(b.viewedAt || 0) - Number(a.viewedAt || 0))
+    .slice(0, 50);
+}
+
 export async function listPublicPlaylists(q = '') {
   const query = String(q || '').trim().toLowerCase();
   const col = await getMongoCollection().catch(() => null);
@@ -107,8 +125,8 @@ export async function listPublicPlaylists(q = '') {
         ownerAvatar: p.ownerAvatar || '',
         trackCount: Array.isArray(p.tracks) ? p.tracks.length : 0,
         previewImg: p.cover || (Array.isArray(p.tracks) ? p.tracks.find((t) => t?.img)?.img || '' : ''),
-        views: vStats.views || Number(p.views || 0),
-        viewerCount: vStats.viewers?.length || 0,
+        views: Math.max(Number(p.views || 0), Number(vStats.views || 0)),
+        viewerCount: mergeViewersList(p.viewers, vStats.viewers).length,
         updatedAt: p.updatedAt || 0
       };
     })
@@ -122,10 +140,30 @@ export async function getPublicPlaylist(id) {
   const doc = col ? await col.findOne({ _id: cleanId }) : loadLocalStore()[cleanId] || null;
   if (!doc || doc.moderated) return null;
   const vStats = await getPlaylistViewsRedis(cleanId).catch(() => ({ views: 0, viewers: [] }));
-  return { ...doc, views: vStats.views, viewers: vStats.viewers };
+  const mergedViews = Math.max(Number(doc.views || 0), Number(vStats.views || 0));
+  const mergedViewers = mergeViewersList(doc.viewers, vStats.viewers);
+  return { ...doc, views: mergedViews, viewers: mergedViewers };
 }
 
-export async function publishPublicPlaylist(payload) {
+function isSamePlaylistOwner(existing, incoming, caller = {}) {
+  if (!existing) return true;
+  if (isCreatorAccount({ uid: caller.uid, accountId: caller.accountId || incoming.ownerAccountId, handle: caller.handle || incoming.ownerHandle || incoming.ownerName })) {
+    return true;
+  }
+  const exAcc = String(existing.ownerAccountId || '').trim().toLowerCase();
+  const inAcc = String(caller.accountId || incoming.ownerAccountId || '').trim().toLowerCase();
+  if (exAcc) {
+    return Boolean(inAcc && exAcc === inAcc);
+  }
+  const exHandle = normalizeHandle(existing.ownerHandle || existing.ownerName || '');
+  const inHandle = normalizeHandle(caller.handle || incoming.ownerHandle || incoming.ownerName || '');
+  if (exHandle && exHandle !== 'penggunaneyhra') {
+    return Boolean(inHandle && exHandle === inHandle);
+  }
+  return true;
+}
+
+export async function publishPublicPlaylist(payload, caller = {}) {
   const id = String(payload?.id || '').trim();
   const name = String(payload?.name || '').trim();
   if (!id || !name) return null;
@@ -141,25 +179,36 @@ export async function publishPublicPlaylist(payload) {
       }))
     : [];
 
+  const ownerAccountId = String(caller.accountId || payload.ownerAccountId || '').trim().slice(0, 80);
+  const ownerHandle = normalizeHandle(caller.handle || payload.ownerHandle || payload.ownerName || '');
   const now = Date.now();
   const col = await getMongoCollection().catch(() => null);
 
   if (col) {
-    const existingDoc = await col.findOne({ _id: id }, { projection: { moderated: 1 } }).catch(() => null);
+    const existingDoc = await col.findOne(
+      { _id: id },
+      { projection: { moderated: 1, ownerAccountId: 1, ownerHandle: 1, ownerName: 1 } }
+    ).catch(() => null);
     if (existingDoc?.moderated) return null;
+    if (existingDoc && !isSamePlaylistOwner(existingDoc, payload, caller)) {
+      return { forbidden: true };
+    }
+    const setFields = {
+      id,
+      name: name.slice(0, 60),
+      desc: String(payload.desc || '').slice(0, 200),
+      cover: String(payload.cover || '').slice(0, 250000),
+      ownerName: String(payload.ownerName || 'Pengguna Neyhra').slice(0, 40),
+      ownerAvatar: String(payload.ownerAvatar || '').slice(0, 250000),
+      tracks,
+      updatedAt: now
+    };
+    if (!existingDoc?.ownerAccountId && ownerAccountId) setFields.ownerAccountId = ownerAccountId;
+    if (!existingDoc?.ownerHandle && ownerHandle) setFields.ownerHandle = ownerHandle;
     await col.updateOne(
       { _id: id },
       {
-        $set: {
-          id,
-          name: name.slice(0, 60),
-          desc: String(payload.desc || '').slice(0, 200),
-          cover: String(payload.cover || '').slice(0, 250000),
-          ownerName: String(payload.ownerName || 'Pengguna Neyhra').slice(0, 40),
-          ownerAvatar: String(payload.ownerAvatar || '').slice(0, 250000),
-          tracks,
-          updatedAt: now
-        },
+        $set: setFields,
         $setOnInsert: {
           _id: id,
           views: 0,
@@ -174,6 +223,9 @@ export async function publishPublicPlaylist(payload) {
 
   const store = loadLocalStore();
   if (store[id]?.moderated) return null;
+  if (store[id] && !isSamePlaylistOwner(store[id], payload, caller)) {
+    return { forbidden: true };
+  }
   const existing = store[id] || { views: 0, viewers: [], createdAt: now };
   store[id] = {
     ...existing,
@@ -183,6 +235,8 @@ export async function publishPublicPlaylist(payload) {
     cover: String(payload.cover || '').slice(0, 250000),
     ownerName: String(payload.ownerName || 'Pengguna Neyhra').slice(0, 40),
     ownerAvatar: String(payload.ownerAvatar || '').slice(0, 250000),
+    ownerAccountId: existing.ownerAccountId || ownerAccountId,
+    ownerHandle: existing.ownerHandle || ownerHandle,
     tracks,
     updatedAt: now
   };
@@ -222,7 +276,35 @@ export async function unpublishPublicPlaylist(id, { moderated = false, deletedBy
 }
 
 export async function recordPlaylistViewer(id, viewer = {}) {
-  return recordPlaylistViewRedis(id, viewer);
+  const cleanId = String(id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80);
+  if (!cleanId) return { views: 0, viewers: [], backend: 'memory' };
+  const viewerName = String(viewer.name || 'Tamu').trim().slice(0, 40) || 'Tamu';
+  const viewerAvatar = String(viewer.avatar || '').slice(0, 120000);
+  const viewerKey = String(viewer.key || viewerName.toLowerCase()).replace(/[^A-Za-z0-9_:@.-]/g, '').slice(0, 64);
+  const entry = { key: viewerKey, name: viewerName, avatar: viewerAvatar, viewedAt: Date.now() };
+
+  // Simpan permanen di MongoDB agar jumlah pengunjung TIDAK pernah reset saat deploy/cold-start
+  const [col, redisStats] = await Promise.all([
+    getMongoCollection().catch(() => null),
+    recordPlaylistViewRedis(cleanId, viewer).catch(() => ({ views: 0, viewers: [] }))
+  ]);
+
+  if (col) {
+    try {
+      const doc = await col.findOne({ _id: cleanId }, { projection: { views: 1, viewers: 1 } });
+      if (doc) {
+        const nextViews = Math.max(Number(doc.views || 0) + 1, Number(redisStats.views || 0));
+        const nextViewers = mergeViewersList([entry], mergeViewersList(doc.viewers, redisStats.viewers));
+        await col.updateOne(
+          { _id: cleanId },
+          { $set: { views: nextViews, viewers: nextViewers } }
+        );
+        return { views: nextViews, viewers: nextViewers, backend: 'mongodb' };
+      }
+    } catch {}
+  }
+
+  return redisStats;
 }
 
 

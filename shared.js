@@ -155,6 +155,8 @@
           cover: mediaMap[pl.id]?.cover || '',
           ownerName,
           ownerAvatar,
+          ownerAccountId: prof.accountId || '',
+          ownerHandle: prof.handle || ownerName,
           tracks: pl.tracks || []
         }).catch(() => {});
       }
@@ -2954,7 +2956,7 @@
     let moved = false;
 
     fgEl.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('button.queue-remove-btn')) return;
+      if (e.target.closest('button.queue-remove-btn, .nm-drag-handle')) return;
       startX = e.clientX;
       startY = e.clientY;
       dx = 0;
@@ -2996,6 +2998,103 @@
 
     fgEl.addEventListener('pointerup', endDrag);
     fgEl.addEventListener('pointercancel', endDrag);
+  }
+
+  const DRAG_GRIP_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"></circle><circle cx="15" cy="6" r="1.6"></circle><circle cx="9" cy="12" r="1.6"></circle><circle cx="15" cy="12" r="1.6"></circle><circle cx="9" cy="18" r="1.6"></circle><circle cx="15" cy="18" r="1.6"></circle></svg>';
+
+  function bindSortableList(container, { itemSelector, handleSelector = '.nm-drag-handle', onReorder }) {
+    if (!container || typeof onReorder !== 'function') return;
+    let active = null;
+
+    const clearIndicators = () => {
+      container.querySelectorAll('.is-drop-before, .is-drop-after').forEach((el) => {
+        el.classList.remove('is-drop-before', 'is-drop-after');
+      });
+    };
+
+    const getScrollParent = (el) => {
+      let p = el?.parentElement;
+      while (p && p !== document.body) {
+        const st = getComputedStyle(p);
+        if (/(auto|scroll)/.test(st.overflowY) && p.scrollHeight > p.clientHeight + 4) return p;
+        p = p.parentElement;
+      }
+      return document.scrollingElement || document.documentElement;
+    };
+
+    const onMove = (e) => {
+      if (!active || e.pointerId !== active.pointerId) return;
+      e.preventDefault();
+      const y = e.clientY;
+      const scroller = active.scroller;
+      if (scroller) {
+        const rect = scroller === document.documentElement || scroller === document.body
+          ? { top: 0, bottom: window.innerHeight }
+          : scroller.getBoundingClientRect();
+        if (y < rect.top + 54) scroller.scrollTop -= 12;
+        else if (y > rect.bottom - 54) scroller.scrollTop += 12;
+      }
+
+      clearIndicators();
+      const items = Array.from(container.querySelectorAll(itemSelector));
+      let targetIdx = active.fromIdx;
+      for (let i = 0; i < items.length; i++) {
+        const r = items[i].getBoundingClientRect();
+        const mid = r.top + r.height / 2;
+        if (y < mid) {
+          if (i !== active.fromIdx) items[i].classList.add('is-drop-before');
+          targetIdx = i > active.fromIdx ? i - 1 : i;
+          active.toIdx = targetIdx;
+          return;
+        }
+      }
+      if (items.length) {
+        const last = items.length - 1;
+        if (last !== active.fromIdx) items[last].classList.add('is-drop-after');
+        active.toIdx = last;
+      }
+    };
+
+    const onUp = (e) => {
+      if (!active || e.pointerId !== active.pointerId) return;
+      const { fromIdx, toIdx, itemEl } = active;
+      active = null;
+      clearIndicators();
+      itemEl.classList.remove('is-drag-sorting');
+      document.body.classList.remove('nm-is-reordering');
+      window.removeEventListener('pointermove', onMove, { passive: false });
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      if (Number.isInteger(fromIdx) && Number.isInteger(toIdx) && fromIdx !== toIdx) {
+        onReorder(fromIdx, toIdx);
+      }
+    };
+
+    container.querySelectorAll(handleSelector).forEach((handle) => {
+      handle.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        const itemEl = handle.closest(itemSelector);
+        if (!itemEl) return;
+        const items = Array.from(container.querySelectorAll(itemSelector));
+        const fromIdx = items.indexOf(itemEl);
+        if (fromIdx < 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        active = {
+          pointerId: e.pointerId,
+          fromIdx,
+          toIdx: fromIdx,
+          itemEl,
+          scroller: getScrollParent(container)
+        };
+        itemEl.classList.add('is-drag-sorting');
+        document.body.classList.add('nm-is-reordering');
+        handle.setPointerCapture?.(e.pointerId);
+        window.addEventListener('pointermove', onMove, { passive: false });
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
+      });
+    });
   }
 
   function renderQueueDrawer() {
@@ -3047,6 +3146,7 @@
                       <div class="queue-swipe-wrap">
                         <div class="queue-swipe-bg" aria-hidden="true">${I.trash}<span>Hapus</span></div>
                         <div class="queue-item-fg" data-qidx="${qIdx}">
+                          <button type="button" class="nm-drag-handle" aria-label="Seret untuk ubah urutan ${esc(item.t)}" title="Seret untuk ubah urutan">${DRAG_GRIP_SVG}</button>
                           <button type="button" class="queue-item-play" data-qplay="${qIdx}">
                             ${mediaSlot({ src: item.img, alt: item.t, label: '', cls: 'queue-thumb media-slot--sm', width: 46, height: 46, icon: 'note' })}
                             <span class="queue-info">
@@ -3103,6 +3203,25 @@
         removeUpcomingAt(qIdx, fg);
       });
     });
+
+    const queueListEl = queueBody.querySelector('.queue-list');
+    if (queueListEl && upcoming.length > 1) {
+      bindSortableList(queueListEl, {
+        itemSelector: '.queue-swipe-wrap',
+        handleSelector: '.nm-drag-handle',
+        onReorder(fromOffset, toOffset) {
+          const fromIdx = S.i + 1 + fromOffset;
+          const toIdx = S.i + 1 + toOffset;
+          if (fromIdx <= S.i || toIdx <= S.i || fromIdx >= S.queue.length || toIdx >= S.queue.length) return;
+          const [moved] = S.queue.splice(fromIdx, 1);
+          S.queue.splice(toIdx, 0, moved);
+          save();
+          renderQueueDrawer();
+          scheduleUpcomingPrefetch();
+          announce(`Urutan "${moved.t}" di antrean diperbarui.`);
+        }
+      });
+    }
   }
 
   queueBtn?.addEventListener('click', (e) => {
@@ -4129,6 +4248,8 @@
   const NM = (window.NM = {
     THEMES,
     icons: I,
+    dragGripSvg: DRAG_GRIP_SVG,
+    bindSortableList,
     fmt,
     esc,
     toast,
