@@ -134,6 +134,7 @@
       localStorage.setItem(PL_KEY, JSON.stringify(list));
     } catch (e) {}
     syncPublicPlaylistsToServer(list);
+    scheduleCloudSync();
   }
 
   function syncPublicPlaylistsToServer(list = S.playlists) {
@@ -189,10 +190,119 @@
     }
   }
 
+  let cloudSessionActive = false;
+  let cloudSyncTimer = null;
+
+  function scheduleCloudSync(immediate = false) {
+    if (!cloudSessionActive) return;
+    clearTimeout(cloudSyncTimer);
+    const run = () => {
+      try {
+        fetch('/api/auth/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            playlists: S.playlists || [],
+            liked: S.liked || {},
+            following: loadFollowedMap(),
+            history: loadHistory().slice(0, 60),
+            taste: loadTaste()
+          })
+        }).catch(() => {});
+      } catch (e) {}
+    };
+    if (immediate) run();
+    else cloudSyncTimer = setTimeout(run, 1200);
+  }
+
+  function mergeCloudTaste(cloudTaste, cloudPlaylists, cloudFollowing, cloudHistory) {
+    const local = loadTaste();
+    const prevTop = Object.keys(local.artistScores).sort((a, b) => local.artistScores[b] - local.artistScores[a]).slice(0, 5).join('|');
+    const prevSeeds = local.recent.slice(0, 3).map((r) => r.id).join('|');
+
+    const mergedScores = { ...(local.artistScores || {}) };
+    const mergedIds = { ...(local.artistIds || {}) };
+    const recentMap = new Map();
+    const pushRecent = (item) => {
+      if (!item?.id || !item?.t || recentMap.has(item.id)) return;
+      recentMap.set(item.id, {
+        id: item.id,
+        t: item.t,
+        a: item.a || '',
+        artistId: item.artistId || '',
+        al: item.al || '',
+        d: item.d || 0,
+        img: item.img || ''
+      });
+    };
+
+    if (cloudTaste && typeof cloudTaste === 'object') {
+      const cScores = cloudTaste.artistScores && typeof cloudTaste.artistScores === 'object' ? cloudTaste.artistScores : {};
+      for (const [artist, score] of Object.entries(cScores)) {
+        const num = Number(score || 0);
+        if (artist && num > 0) mergedScores[artist] = Math.max(mergedScores[artist] || 0, num);
+      }
+      const cIds = cloudTaste.artistIds && typeof cloudTaste.artistIds === 'object' ? cloudTaste.artistIds : {};
+      for (const [artist, id] of Object.entries(cIds)) {
+        if (artist && id && !mergedIds[artist]) mergedIds[artist] = id;
+      }
+      if (Array.isArray(cloudTaste.recent)) cloudTaste.recent.forEach(pushRecent);
+    }
+
+    /* Fallback derivation for existing accounts whose cloud taste wasn't saved yet */
+    if (!Object.keys(mergedScores).length) {
+      if (Array.isArray(cloudPlaylists)) {
+        cloudPlaylists.forEach((pl) => {
+          (pl?.tracks || []).slice(0, 20).forEach((tr) => {
+            const name = String(tr?.a || '').split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0]?.trim();
+            if (name && name !== 'NeyhraMusic') {
+              mergedScores[name] = Math.min(18, (mergedScores[name] || 0) + 3);
+              if (tr.artistId) mergedIds[name] = tr.artistId;
+            }
+            pushRecent(tr);
+          });
+        });
+      }
+      if (cloudFollowing && typeof cloudFollowing === 'object') {
+        Object.values(cloudFollowing).forEach((ar) => {
+          if (ar?.name) {
+            mergedScores[ar.name] = Math.max(mergedScores[ar.name] || 0, 8);
+            if (ar.id) mergedIds[ar.name] = ar.id;
+          }
+        });
+      }
+      if (Array.isArray(cloudHistory)) {
+        cloudHistory.slice(0, 12).forEach((h) => {
+          const name = String(h?.a || '').split(',')[0]?.trim();
+          if (name && name !== 'NeyhraMusic') {
+            mergedScores[name] = (mergedScores[name] || 0) + 2;
+            if (h.artistId) mergedIds[name] = h.artistId;
+          }
+          pushRecent(h);
+        });
+      }
+    }
+
+    (local.recent || []).forEach(pushRecent);
+    const merged = {
+      artistScores: mergedScores,
+      artistIds: mergedIds,
+      recent: Array.from(recentMap.values()).slice(0, 20)
+    };
+    try {
+      localStorage.setItem(TASTE_KEY, JSON.stringify(merged));
+    } catch (e) {}
+
+    const nextTop = Object.keys(merged.artistScores).sort((a, b) => merged.artistScores[b] - merged.artistScores[a]).slice(0, 5).join('|');
+    const nextSeeds = merged.recent.slice(0, 3).map((r) => r.id).join('|');
+    return prevTop !== nextTop || prevSeeds !== nextSeeds;
+  }
+
   function saveTaste(taste) {
     try {
       localStorage.setItem(TASTE_KEY, JSON.stringify(taste));
     } catch (e) {}
+    scheduleCloudSync();
   }
 
   function recordTasteEvent(track, weight = 2) {
@@ -1356,6 +1466,7 @@
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!data?.user) return;
+        cloudSessionActive = true;
         const u = data.user;
         S.user = u.name || u.email || 'User';
         const curP = loadProfile();
@@ -1369,14 +1480,36 @@
         window.dispatchEvent(new CustomEvent('nm:profile-updated'));
         if (Array.isArray(u.playlists) && u.playlists.length) {
           S.playlists = u.playlists;
-          saveStoredPlaylists(u.playlists);
+          try {
+            localStorage.setItem(PL_KEY, JSON.stringify(u.playlists));
+          } catch (e) {}
+          syncPublicPlaylistsToServer(u.playlists);
           renderPlaylists();
         }
-        if (u.following && typeof u.following === 'object') {
-          saveFollowedMap(u.following);
+        if (u.liked && typeof u.liked === 'object') {
+          S.liked = { ...u.liked, ...(S.liked || {}) };
         }
+        if (u.following && typeof u.following === 'object') {
+          saveFollowedMap({ ...u.following, ...loadFollowedMap() });
+        }
+        if (Array.isArray(u.history) && u.history.length) {
+          const localHist = loadHistory();
+          const seen = new Set(localHist.map((h) => `${h.id || h.t}|${h.playedAt || 0}`));
+          const mergedHist = [...localHist, ...u.history.filter((h) => h && !seen.has(`${h.id || h.t}|${h.playedAt || 0}`))]
+            .sort((a, b) => Number(b.playedAt || 0) - Number(a.playedAt || 0))
+            .slice(0, 120);
+          try {
+            localStorage.setItem(HISTORY_KEY, JSON.stringify(mergedHist));
+          } catch (e) {}
+        }
+        const tasteChanged = mergeCloudTaste(u.taste, u.playlists || S.playlists, u.following, u.history);
         save();
         renderAuthArea();
+        /* Push merged state back so cloud always has up-to-date taste across devices */
+        scheduleCloudSync(false);
+        if (tasteChanged) {
+          document.dispatchEvent(new CustomEvent('nm:taste-updated', { detail: { ...getTasteProfile(), fromCloud: true } }));
+        }
       })
       .catch(() => {});
 
@@ -3459,6 +3592,11 @@
     },
     getTasteProfile,
     recordTasteBatch: recordImportedTracksToTaste,
+    syncCloud: () => scheduleCloudSync(true),
+    getAccountCacheKey: () => {
+      const p = loadProfile();
+      return p.accountId || p.handle || 'guest';
+    },
     resetSession() {
       try {
         sessionStorage.removeItem(KEY);

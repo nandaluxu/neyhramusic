@@ -44,6 +44,7 @@ export async function upsertOAuthUser({ provider, providerId, email, name, avata
     liked: null,
     following: null,
     history: null,
+    taste: null,
     prefs: null
   };
   const db = await getDb();
@@ -71,6 +72,7 @@ export async function upsertOAuthUser({ provider, providerId, email, name, avata
         liked: null,
         following: null,
         history: null,
+        taste: null,
         prefs: null
       }
     },
@@ -99,6 +101,34 @@ export async function syncUserData(uid, patch = {}) {
   if (patch.liked && typeof patch.liked === 'object') allowed.liked = patch.liked;
   if (patch.following && typeof patch.following === 'object') allowed.following = patch.following;
   if (Array.isArray(patch.history)) allowed.history = patch.history.slice(0, 120);
+  if (patch.taste && typeof patch.taste === 'object') {
+    const rawScores = patch.taste.artistScores && typeof patch.taste.artistScores === 'object' ? patch.taste.artistScores : {};
+    const topEntries = Object.entries(rawScores)
+      .filter(([k, v]) => k && Number.isFinite(Number(v)) && Number(v) > 0)
+      .sort((a, b) => Number(b[1]) - Number(a[1]))
+      .slice(0, 80);
+    const artistScores = Object.fromEntries(topEntries.map(([k, v]) => [String(k).slice(0, 120), Number(v)]));
+    const rawIds = patch.taste.artistIds && typeof patch.taste.artistIds === 'object' ? patch.taste.artistIds : {};
+    const artistIds = {};
+    for (const [k] of topEntries) {
+      if (rawIds[k]) artistIds[k] = String(rawIds[k]).slice(0, 120);
+    }
+    const recent = Array.isArray(patch.taste.recent)
+      ? patch.taste.recent
+          .filter((r) => r && r.id && r.t)
+          .slice(0, 20)
+          .map((r) => ({
+            id: String(r.id).slice(0, 80),
+            t: String(r.t).slice(0, 160),
+            a: String(r.a || '').slice(0, 160),
+            artistId: String(r.artistId || '').slice(0, 120),
+            al: String(r.al || '').slice(0, 160),
+            d: Number(r.d || 0),
+            img: String(r.img || '').slice(0, 500)
+          }))
+      : [];
+    allowed.taste = { artistScores, artistIds, recent };
+  }
   if (patch.prefs && typeof patch.prefs === 'object') allowed.prefs = patch.prefs;
   allowed.updatedAt = new Date();
 

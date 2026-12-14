@@ -7101,3 +7101,48 @@ body.reduced-fx .public-pl-card:hover .public-pl-cover img {
     justify-content: center;
   }
 }
+
+/* ---------- Beranda Tabs Row & Refresh Icon Button ---------- */
+.tabs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.tabs-row .tabs {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.home-refresh-btn {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  transition: color 0.16s var(--ease), background 0.16s var(--ease), border-color 0.16s var(--ease);
+}
+
+.home-refresh-btn:hover {
+  color: var(--text);
+}
+
+.home-refresh-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.home-refresh-btn.is-spinning svg {
+  animation: spin 0.8s linear infinite;
+}
+
+@media (max-width: 600px) {
+  .home-refresh-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+  }
+}

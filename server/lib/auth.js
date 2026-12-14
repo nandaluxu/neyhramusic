@@ -168,6 +168,7 @@ export function mountAuthRoutes(api) {
         liked: cloud?.liked || null,
         following: cloud?.following || null,
         history: cloud?.history || null,
+        taste: cloud?.taste || null,
         prefs: cloud?.prefs || null
       }
     });
