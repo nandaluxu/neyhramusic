@@ -408,7 +408,10 @@
             releases: fetchedReleases
           });
         } catch (err) {
-          apiBannerTextEl.innerHTML = `<strong>Mode profil contoh.</strong> Server NeyhraMusic belum aktif (${NM.esc(err.message)}). Jalankan <code>npm start</code> lalu buka <code>http://localhost:3000</code>.`;
+          const isLocalEnv = location.protocol === 'file:' || ['localhost', '127.0.0.1'].includes(location.hostname);
+          apiBannerTextEl.innerHTML = isLocalEnv
+            ? `<strong>Mode profil contoh.</strong> Server NeyhraMusic belum aktif (${NM.esc(err.message)}). Jalankan <code>npm start</code> lalu buka <code>http://localhost:3000</code>.`
+            : `<strong>Gagal memuat profil artis dari API.</strong> (${NM.esc(err.message)}). Coba muat ulang halaman beberapa saat lagi.`;
           apiBannerEl.classList.add('visible');
           applyArtistProfile(fallbackArtist);
         } finally {

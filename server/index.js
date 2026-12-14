@@ -510,6 +510,14 @@ api.get('/music/play', asyncHandler(async (req, res) => {
   }
 }));
 
+api.get('/', (req, res) => {
+  res.json({ success: true, name: 'NeyhraMusic API', health: '/api/health' });
+});
+
+api.use((req, res) => {
+  res.status(404).json({ success: false, error: 'Endpoint API tidak ditemukan' });
+});
+
 app.use('/api', api);
 
 /* ---------- Serve NeyhraMusic Frontend (Clean URLs, no .html) ---------- */

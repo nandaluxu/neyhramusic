@@ -228,7 +228,10 @@
 
       function showOfflineBanner(reason) {
         apiOnline = false;
-        apiBannerTextEl.innerHTML = `<strong>Mode contoh lokal.</strong> Server NeyhraMusic belum aktif (${NM.esc(reason)}). Jalankan <code>npm start</code> lalu buka <code>http://localhost:3000</code>.`;
+        const isLocalEnv = location.protocol === 'file:' || ['localhost', '127.0.0.1'].includes(location.hostname);
+        apiBannerTextEl.innerHTML = isLocalEnv
+          ? `<strong>Mode contoh lokal.</strong> Server NeyhraMusic belum aktif (${NM.esc(reason)}). Jalankan <code>npm start</code> lalu buka <code>http://localhost:3000</code>.`
+          : `<strong>Koneksi API sedang bermasalah.</strong> (${NM.esc(reason)}). Coba muat ulang halaman beberapa saat lagi.`;
         apiBannerEl.classList.add('visible');
       }
 
