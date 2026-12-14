@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import compression from 'compression';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -28,35 +29,77 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
 const PORT = Number(process.env.PORT) || 3000;
 
-const cache = new TtlCache(500);
+const cache = new TtlCache(800);
 const TTL_MS = 5 * 60 * 1000;
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+const SEVEN_DAYS_SEC = 7 * 24 * 3600;
+const VPS_API_BASE = (process.env.MUSIC_API_BASE || 'https://api.neyhraplayground.my.id').replace(/\/+$/, '');
+const VPS_API_KEY = String(process.env.MUSIC_API_KEY || '').trim();
 
-function cachedFn(keyFn, resolver, ttl = TTL_MS) {
+async function vpsCacheGet(key) {
+  if (!VPS_API_KEY) return undefined;
+  try {
+    const r = await fetch(`${VPS_API_BASE}/api/music/cache?key=${encodeURIComponent(key)}`, {
+      headers: { 'X-Music-Key': VPS_API_KEY },
+      signal: AbortSignal.timeout(2500)
+    });
+    if (!r.ok) return undefined;
+    const data = await r.json().catch(() => null);
+    return data && data.hit ? data.value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function vpsCacheSet(key, value, ttlSeconds = SEVEN_DAYS_SEC) {
+  if (!VPS_API_KEY) return;
+  fetch(`${VPS_API_BASE}/api/music/cache`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Music-Key': VPS_API_KEY },
+    body: JSON.stringify({ key, value, ttlSeconds }),
+    signal: AbortSignal.timeout(4000)
+  }).catch(() => {});
+}
+
+function setEdgeCache(res, sMaxAge, swr = sMaxAge * 4) {
+  res.setHeader('Cache-Control', `public, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}`);
+}
+
+function cachedFn(keyFn, resolver, ttl = TTL_MS, vpsTtlSec = 0) {
   return async (...args) => {
     const key = keyFn(...args);
     const hit = cache.get(key);
     if (hit !== undefined) return hit;
+    if (vpsTtlSec > 0) {
+      const vpsHit = await vpsCacheGet(key);
+      if (vpsHit !== undefined) {
+        cache.set(key, vpsHit, ttl);
+        return vpsHit;
+      }
+    }
     const value = await resolver(...args);
     cache.set(key, value, ttl);
+    if (vpsTtlSec > 0) vpsCacheSet(key, value, vpsTtlSec);
     return value;
   };
 }
 
-const cachedHome = cachedFn(() => 'mhome', () => music.musicHome());
-const cachedExplore = cachedFn(() => 'mexplore', () => music.musicExplore());
-const cachedCharts = cachedFn(() => 'mcharts', () => music.musicCharts());
-const cachedMoods = cachedFn(() => 'mmoods', () => music.musicMoods());
-const cachedMood = cachedFn((b, p) => `mmood|${b}|${p}`, (b, p) => music.musicMoodPlaylists(b, p));
+const cachedHome = cachedFn(() => 'mhome', () => music.musicHome(), 10 * 60 * 1000, 900);
+const cachedExplore = cachedFn(() => 'mexplore', () => music.musicExplore(), 10 * 60 * 1000, 900);
+const cachedCharts = cachedFn(() => 'mcharts', () => music.musicCharts(), 15 * 60 * 1000, 1800);
+const cachedMoods = cachedFn(() => 'mmoods', () => music.musicMoods(), 30 * 60 * 1000, 3600);
+const cachedMood = cachedFn((b, p) => `mmood|${b}|${p}`, (b, p) => music.musicMoodPlaylists(b, p), 15 * 60 * 1000, 1800);
 const cachedSearch = cachedFn((q, f, t) => `msearch|${q}|${f}|${t || ''}`, (q, f, t) => music.musicSearch(q, f, 1, t), 180000);
 const cachedSuggestions = cachedFn((q) => `msugg|${q}`, (q) => music.musicSuggestions(q));
-const cachedArtist = cachedFn((id) => `martist|${id}`, (id) => music.musicArtist(id), 30 * 60 * 1000);
-const cachedAlbum = cachedFn((id, t) => `malbum|${id}|${t || ''}`, (id, t) => music.musicAlbum(id, 1, t), 15 * 60 * 1000);
-const cachedPlaylist = cachedFn((id, t) => `mplaylist|${id}|${t || ''}`, (id, t) => music.musicPlaylist(id, 1, t), 15 * 60 * 1000);
-const cachedSong = cachedFn((id, ly) => `msong|${id}|${ly}`, (id, ly) => music.musicSong(id, ly));
+const cachedArtist = cachedFn((id) => `martist|${id}`, (id) => music.musicArtist(id), 30 * 60 * 1000, 6 * 3600);
+const cachedAlbum = cachedFn((id, t) => `malbum|${id}|${t || ''}`, (id, t) => music.musicAlbum(id, 1, t), 30 * 60 * 1000, 6 * 3600);
+const cachedPlaylist = cachedFn((id, t) => `mplaylist|${id}|${t || ''}`, (id, t) => music.musicPlaylist(id, 1, t), 15 * 60 * 1000, 3600);
+const cachedSong = cachedFn((id, ly) => `msong|${id}|${ly}`, (id, ly) => music.musicSong(id, ly), 30 * 60 * 1000, 24 * 3600);
 const cachedLyrics = cachedFn(
-  (id, title, artist, album, dur) => `mlyrics|${id}|${title}|${artist}|${dur}`,
+  (id, title, artist, album, dur) => `mlyrics|${id || `${title.toLowerCase()}|${artist.toLowerCase()}`}|${dur || 0}`,
   (id, title, artist, album, dur) => getSyncedLyrics({ id, title, artist, album, duration: dur }),
-  30 * 60 * 1000
+  SEVEN_DAYS_MS,
+  SEVEN_DAYS_SEC
 );
 const cachedStream = cachedFn((id) => `mstream|${id}`, (id) => music.musicStream(id), 45 * 60 * 1000);
 
@@ -161,24 +204,29 @@ api.post('/users/profile', asyncHandler(async (req, res) => {
 }));
 
 api.get('/music/home', asyncHandler(async (req, res) => {
+  setEdgeCache(res, 300, 3600);
   res.json({ success: true, ...(await cachedHome()) });
 }));
 
 api.get('/music/explore', asyncHandler(async (req, res) => {
+  setEdgeCache(res, 300, 3600);
   res.json({ success: true, ...(await cachedExplore()) });
 }));
 
 api.get('/music/charts', asyncHandler(async (req, res) => {
+  setEdgeCache(res, 600, 3600);
   res.json({ success: true, ...(await cachedCharts()) });
 }));
 
 api.get('/music/moods', asyncHandler(async (req, res) => {
+  setEdgeCache(res, 1800, 86400);
   res.json({ success: true, ...(await cachedMoods()) });
 }));
 
 api.get('/music/mood', asyncHandler(async (req, res) => {
   const browseId = requireQuery(req.query.browseId, 'browseId');
   const params = requireQuery(req.query.params, 'params');
+  setEdgeCache(res, 600, 3600);
   res.json({ success: true, ...(await cachedMood(browseId, params)) });
 }));
 
@@ -189,11 +237,13 @@ api.get('/music/search', asyncHandler(async (req, res) => {
   const data = token
     ? await music.musicSearch(q, filter, 1, token)
     : await cachedSearch(q, filter, '');
+  if (!token) setEdgeCache(res, 180, 1800);
   res.json({ success: true, ...data });
 }));
 
 api.get('/music/suggestions', asyncHandler(async (req, res) => {
   const q = requireQuery(req.query.q || req.query.query, 'q');
+  setEdgeCache(res, 300, 1800);
   res.json({ success: true, ...(await cachedSuggestions(q)) });
 }));
 
@@ -202,6 +252,7 @@ api.get('/music/song', asyncHandler(async (req, res) => {
   if (!id) throw new HttpError('ID lagu tidak valid', 400);
   const withLyrics = !['false', '0', 'no'].includes(String(req.query.lyrics ?? 'true').toLowerCase());
   const song = await cachedSong(id, withLyrics);
+  setEdgeCache(res, 1800, 86400);
   res.json({ success: true, song });
 }));
 
@@ -213,6 +264,7 @@ api.get('/music/lyrics', asyncHandler(async (req, res) => {
   const duration = Number(req.query.duration) || 0;
   if (!id && !title) throw new HttpError("Parameter 'id' atau 'title' wajib diisi", 400);
   const lyrics = await cachedLyrics(id, title, artist, album, duration);
+  setEdgeCache(res, SEVEN_DAYS_SEC, 2592000);
   res.json({ success: true, lyrics });
 }));
 
@@ -220,11 +272,17 @@ api.post('/music/translate', asyncHandler(async (req, res) => {
   const lines = Array.isArray(req.body?.lines) ? req.body.lines : [];
   const target = req.body?.target ? String(req.body.target) : 'id';
   if (!lines.length) throw new HttpError("Body 'lines' wajib berupa array teks", 400);
-  const key = `mtrans|${target}|${lines.slice(0, 3).join('|')}|${lines.length}`;
+  const hash = crypto.createHash('sha256').update(`${target}\n${lines.join('\n')}`).digest('hex').slice(0, 24);
+  const key = `mtrans|${target}|${hash}`;
   let result = cache.get(key);
   if (!result) {
+    result = await vpsCacheGet(key);
+    if (result) cache.set(key, result, SEVEN_DAYS_MS);
+  }
+  if (!result) {
     result = await translateLyricLines(lines, target);
-    cache.set(key, result, 60 * 60 * 1000);
+    cache.set(key, result, SEVEN_DAYS_MS);
+    vpsCacheSet(key, result, SEVEN_DAYS_SEC);
   }
   res.json({ success: true, ...result });
 }));
@@ -347,6 +405,7 @@ api.post('/music/import-playlist', asyncHandler(async (req, res) => {
 api.get('/music/artist', asyncHandler(async (req, res) => {
   const id = requireQuery(req.query.id, 'id');
   const artist = await cachedArtist(id);
+  setEdgeCache(res, 1800, 86400);
   res.json({ success: true, artist });
 }));
 
@@ -354,6 +413,7 @@ api.get('/music/album', asyncHandler(async (req, res) => {
   const id = requireQuery(req.query.id, 'id');
   const token = req.query.continuation ? String(req.query.continuation) : '';
   const album = token ? await music.musicAlbum(id, 1, token) : await cachedAlbum(id, '');
+  if (!token) setEdgeCache(res, 1800, 86400);
   res.json({ success: true, album });
 }));
 
@@ -361,6 +421,7 @@ api.get('/music/playlist', asyncHandler(async (req, res) => {
   const id = requireQuery(req.query.id, 'id');
   const token = req.query.continuation ? String(req.query.continuation) : '';
   const playlist = token ? await music.musicPlaylist(id, 1, token) : await cachedPlaylist(id, '');
+  if (!token) setEdgeCache(res, 900, 43200);
   res.json({ success: true, playlist });
 }));
 
