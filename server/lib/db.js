@@ -42,6 +42,7 @@ export async function upsertOAuthUser({ provider, providerId, email, name, avata
     avatar: avatar || '',
     playlists: null,
     liked: null,
+    likedItems: null,
     following: null,
     history: null,
     taste: null,
@@ -70,6 +71,7 @@ export async function upsertOAuthUser({ provider, providerId, email, name, avata
         createdAt: now,
         playlists: null,
         liked: null,
+        likedItems: null,
         following: null,
         history: null,
         taste: null,
@@ -99,6 +101,25 @@ export async function syncUserData(uid, patch = {}) {
   if (typeof patch.avatar === 'string') allowed.avatar = patch.avatar.slice(0, 250000);
   if (Array.isArray(patch.playlists)) allowed.playlists = patch.playlists.slice(0, 60);
   if (patch.liked && typeof patch.liked === 'object') allowed.liked = patch.liked;
+  if (patch.likedItems && typeof patch.likedItems === 'object') {
+    const cleanItems = {};
+    for (const [k, v] of Object.entries(patch.likedItems).slice(0, 500)) {
+      if (!k || !v || typeof v !== 'object') continue;
+      const t = String(v.t || k).trim().slice(0, 180);
+      const a = String(v.a || '').trim().slice(0, 160);
+      if (!t) continue;
+      cleanItems[String(k).slice(0, 180)] = {
+        id: String(v.id || '').slice(0, 80),
+        t,
+        a: a || 'NeyhraMusic',
+        artistId: String(v.artistId || '').slice(0, 120),
+        al: String(v.al || '').slice(0, 160),
+        d: Number(v.d || 0),
+        img: String(v.img || '').slice(0, 500)
+      };
+    }
+    allowed.likedItems = cleanItems;
+  }
   if (patch.following && typeof patch.following === 'object') allowed.following = patch.following;
   if (Array.isArray(patch.history)) allowed.history = patch.history.slice(0, 120);
   if (patch.taste && typeof patch.taste === 'object') {
@@ -134,4 +155,71 @@ export async function syncUserData(uid, patch = {}) {
 
   await db.collection('users').updateOne({ _id: uid }, { $set: allowed }, { upsert: true });
   return { saved: true };
+}
+
+
+export function normalizeTrackTitle(t = '') {
+  return String(t || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+export async function upsertTracksCatalog(tracks = []) {
+  if (!Array.isArray(tracks) || !tracks.length) return { saved: 0 };
+  const db = await getDb();
+  if (!db) return { saved: 0 };
+  const now = new Date();
+  const ops = [];
+  for (const raw of tracks.slice(0, 100)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const id = String(raw.id || '').trim().slice(0, 80);
+    const t = String(raw.t || raw.title || '').trim().slice(0, 180);
+    const a = String(raw.a || raw.artist || '').trim().slice(0, 160);
+    const img = String(raw.img || '').trim().slice(0, 500);
+    if (!id || !t || !a || a === 'NeyhraMusic') continue;
+    const normTitle = normalizeTrackTitle(t);
+    ops.push({
+      updateOne: {
+        filter: { _id: id },
+        update: {
+          $set: {
+            id,
+            t,
+            normTitle,
+            a,
+            artistId: String(raw.artistId || '').slice(0, 120),
+            al: String(raw.al || '').slice(0, 160),
+            albumId: String(raw.albumId || '').slice(0, 120),
+            d: Number(raw.d || 0),
+            e: raw.e ? 1 : 0,
+            img,
+            updatedAt: now
+          },
+          $setOnInsert: { createdAt: now }
+        },
+        upsert: true
+      }
+    });
+  }
+  if (!ops.length) return { saved: 0 };
+  try {
+    await db.collection('tracks').bulkWrite(ops, { ordered: false });
+    return { saved: ops.length };
+  } catch (err) {
+    return { saved: 0 };
+  }
+}
+
+export async function findTracksInDb({ ids = [], titles = [] } = {}) {
+  const db = await getDb();
+  if (!db) return [];
+  const cleanIds = [...new Set((ids || []).map((x) => String(x || '').trim()).filter(Boolean))].slice(0, 60);
+  const cleanTitles = [...new Set((titles || []).map(normalizeTrackTitle).filter(Boolean))].slice(0, 60);
+  if (!cleanIds.length && !cleanTitles.length) return [];
+  const or = [];
+  if (cleanIds.length) or.push({ _id: { $in: cleanIds } });
+  if (cleanTitles.length) or.push({ normTitle: { $in: cleanTitles } });
+  try {
+    return await db.collection('tracks').find({ $or: or }).limit(120).toArray();
+  } catch {
+    return [];
+  }
 }

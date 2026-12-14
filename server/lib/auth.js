@@ -166,6 +166,7 @@ export function mountAuthRoutes(api) {
         verified,
         playlists: cloud?.playlists || null,
         liked: cloud?.liked || null,
+        likedItems: cloud?.likedItems || null,
         following: cloud?.following || null,
         history: cloud?.history || null,
         taste: cloud?.taste || null,

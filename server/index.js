@@ -24,6 +24,7 @@ import {
 import * as music from './scrapers/music.js';
 import { getSyncedLyrics, normalizeLyricsSource, translateLyricLines } from './scrapers/lyrics.js';
 import { getSongChords } from './scrapers/chords.js';
+import { upsertTracksCatalog, findTracksInDb, normalizeTrackTitle } from './lib/db.js';
 import { resolveVerifiedAudio, fetchFromCachedCandidate } from './scrapers/stream-resolver.js';
 import { importExternalPlaylist } from './scrapers/playlist-import.js';
 
@@ -449,6 +450,160 @@ api.get('/music/chords', asyncHandler(async (req, res) => {
     ? { found: false, provider: chords.provider || 'none', title: chords.title || title, artist: chords.artist || artist, content: '' }
     : chords;
   res.json({ success: true, chords: clean });
+}));
+
+/* ---------- Global Persistent Track Identity Registry (L1 + External VPS KV + MongoDB) ---------- */
+const THIRTY_DAYS_SEC = 30 * 24 * 3600;
+const THIRTY_DAYS_MS = THIRTY_DAYS_SEC * 1000;
+
+function sanitizeVaultTrack(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = String(raw.id || '').trim().slice(0, 80);
+  const t = String(raw.t || raw.title || '').trim().slice(0, 180);
+  const a = String(raw.a || raw.artist || (Array.isArray(raw.artists) ? raw.artists.map((x) => x.name).join(', ') : '') || '').trim().slice(0, 160);
+  let img = String(raw.img || '').trim().slice(0, 500);
+  if (!img && Array.isArray(raw.thumbnails) && raw.thumbnails.length) {
+    const sorted = [...raw.thumbnails].sort((x, y) => (y.width || 0) - (x.width || 0));
+    img = String(sorted[0]?.url || '').slice(0, 500);
+  }
+  if (!id || !t || !a || a === 'NeyhraMusic') return null;
+  return {
+    id,
+    t,
+    a,
+    artistId: String(raw.artistId || raw.artists?.[0]?.id || raw.channelId || '').slice(0, 120),
+    al: String(raw.al || raw.album?.name || '').slice(0, 160),
+    albumId: String(raw.albumId || raw.album?.id || '').slice(0, 120),
+    d: Number(raw.d || raw.durationSeconds || 0),
+    e: raw.e || raw.explicit ? 1 : 0,
+    img
+  };
+}
+
+function saveTracksToVaultAsync(list = []) {
+  const valid = [];
+  const seen = new Set();
+  for (const raw of list) {
+    const clean = sanitizeVaultTrack(raw);
+    if (!clean || seen.has(clean.id)) continue;
+    seen.add(clean.id);
+    valid.push(clean);
+    const idKey = `mtrack|id|${clean.id}`;
+    const titleKey = `mtrack|t|${normalizeTrackTitle(clean.t)}`;
+    cache.set(idKey, clean, THIRTY_DAYS_MS);
+    cache.set(titleKey, clean, THIRTY_DAYS_MS);
+    vpsCacheSet(idKey, clean, THIRTY_DAYS_SEC);
+    vpsCacheSet(titleKey, clean, THIRTY_DAYS_SEC);
+  }
+  if (valid.length) {
+    upsertTracksCatalog(valid).catch(() => {});
+  }
+  return valid.length;
+}
+
+api.post('/music/tracks/register', asyncHandler(async (req, res) => {
+  const list = Array.isArray(req.body?.tracks) ? req.body.tracks.slice(0, 80) : [];
+  const saved = saveTracksToVaultAsync(list);
+  res.json({ success: true, saved });
+}));
+
+api.post('/music/tracks/resolve', asyncHandler(async (req, res) => {
+  const items = Array.isArray(req.body?.items) ? req.body.items.slice(0, 25) : [];
+  if (!items.length) return res.json({ success: true, resolved: {} });
+
+  const resolved = {};
+  const needDbIds = [];
+  const needDbTitles = [];
+  const pending = [];
+
+  for (const raw of items) {
+    if (!raw || typeof raw !== 'object') continue;
+    const id = String(raw.id || '').trim();
+    const t = String(raw.t || '').trim();
+    const key = id || t;
+    if (!key) continue;
+
+    // 1. Check L1 RAM cache
+    let hit = (id && cache.get(`mtrack|id|${id}`)) || (t && cache.get(`mtrack|t|${normalizeTrackTitle(t)}`));
+    if (hit && hit.id && hit.a && hit.a !== 'NeyhraMusic') {
+      resolved[key] = hit;
+      continue;
+    }
+
+    // 2. Check External VPS KV cache
+    if (id) {
+      hit = await vpsCacheGet(`mtrack|id|${id}`).catch(() => null);
+    }
+    if (!hit && t) {
+      hit = await vpsCacheGet(`mtrack|t|${normalizeTrackTitle(t)}`).catch(() => null);
+    }
+    if (hit && hit.id && hit.a && hit.a !== 'NeyhraMusic') {
+      cache.set(`mtrack|id|${hit.id}`, hit, THIRTY_DAYS_MS);
+      cache.set(`mtrack|t|${normalizeTrackTitle(hit.t)}`, hit, THIRTY_DAYS_MS);
+      resolved[key] = hit;
+      continue;
+    }
+
+    if (id) needDbIds.push(id);
+    if (t) needDbTitles.push(t);
+    pending.push({ key, id, t, a: String(raw.a || '').trim() });
+  }
+
+  // 3. Check MongoDB permanent tracks collection
+  if (pending.length) {
+    const dbRows = await findTracksInDb({ ids: needDbIds, titles: needDbTitles });
+    const byId = new Map();
+    const byTitle = new Map();
+    for (const row of dbRows) {
+      const clean = sanitizeVaultTrack(row);
+      if (!clean) continue;
+      byId.set(clean.id, clean);
+      byTitle.set(normalizeTrackTitle(clean.t), clean);
+    }
+    const stillMissing = [];
+    for (const item of pending) {
+      const hit = (item.id && byId.get(item.id)) || (item.t && byTitle.get(normalizeTrackTitle(item.t)));
+      if (hit) {
+        resolved[item.key] = hit;
+        cache.set(`mtrack|id|${hit.id}`, hit, THIRTY_DAYS_MS);
+        cache.set(`mtrack|t|${normalizeTrackTitle(hit.t)}`, hit, THIRTY_DAYS_MS);
+        vpsCacheSet(`mtrack|id|${hit.id}`, hit, THIRTY_DAYS_SEC);
+        vpsCacheSet(`mtrack|t|${normalizeTrackTitle(hit.t)}`, hit, THIRTY_DAYS_SEC);
+      } else {
+        stillMissing.push(item);
+      }
+    }
+
+    // 4. Live YouTube Music self-healing for tracks missing from DB/KV (max 8 per call to stay fast)
+    const toHeal = stillMissing.slice(0, 8);
+    await Promise.all(
+      toHeal.map(async (item) => {
+        try {
+          if (item.id) {
+            const song = await cachedSong(item.id, false).catch(() => null);
+            const clean = sanitizeVaultTrack(song);
+            if (clean) {
+              resolved[item.key] = clean;
+              saveTracksToVaultAsync([clean]);
+              return;
+            }
+          }
+          if (item.t) {
+            const q = item.a && item.a !== 'NeyhraMusic' ? `${item.t} ${item.a}` : item.t;
+            const sr = await music.musicSearch(q, 'songs').catch(() => null);
+            const first = (sr?.results || []).find((r) => r && r.id && r.title);
+            const clean = sanitizeVaultTrack(first);
+            if (clean) {
+              resolved[item.key] = clean;
+              saveTracksToVaultAsync([clean]);
+            }
+          }
+        } catch {}
+      })
+    );
+  }
+
+  res.json({ success: true, resolved });
 }));
 
 const translateInFlight = new Map();

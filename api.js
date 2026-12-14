@@ -676,6 +676,10 @@
     peekCachedAudioBlobUrl,
     getCachedAudioBlobUrl,
     preloadTrackAudio,
-    setActiveBlobUrl
+    setActiveBlobUrl,
+    registerTracks: (tracks) =>
+      postJson('/api/music/tracks/register', { tracks: Array.isArray(tracks) ? tracks.slice(0, 80) : [] }, { timeoutMs: 8000 }).catch(() => ({ success: false })),
+    resolveTracks: (items) =>
+      postJson('/api/music/tracks/resolve', { items: Array.isArray(items) ? items.slice(0, 25) : [] }, { timeoutMs: 18000 })
   };
 })();

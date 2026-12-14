@@ -60,6 +60,244 @@
   const KEY = 'nm-state-v2';
   const PL_KEY = 'nm-playlists-v1';
   const MEDIA_KEY = 'nm-playlist-media-v1';
+  const LIKED_ITEMS_KEY = 'nm-liked-items-v1';
+  const TRACK_VAULT_KEY = 'nm-track-vault-v1';
+  const TRACK_VAULT_MAX = 1000;
+
+  function normTrackTitle(t) {
+    return String(t || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  }
+
+  function isTrackComplete(t) {
+    return Boolean(t && typeof t === 'object' && t.id && t.t && t.a && t.a !== 'NeyhraMusic' && t.img);
+  }
+
+  function cleanTrackRecord(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const t = String(raw.t || raw.title || '').trim();
+    if (!t) return null;
+    return {
+      id: String(raw.id || '').trim(),
+      t,
+      a: String(raw.a || raw.artist || 'NeyhraMusic').trim() || 'NeyhraMusic',
+      artistId: String(raw.artistId || '').trim(),
+      al: String(raw.al || '').trim(),
+      albumId: String(raw.albumId || '').trim(),
+      d: Number(raw.d || 0),
+      e: raw.e ? 1 : 0,
+      img: String(raw.img || '').trim()
+    };
+  }
+
+  function loadLikedItemsStore() {
+    try {
+      const obj = JSON.parse(localStorage.getItem(LIKED_ITEMS_KEY) || '{}');
+      return obj && typeof obj === 'object' ? obj : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveLikedItemsStore(obj) {
+    try {
+      localStorage.setItem(LIKED_ITEMS_KEY, JSON.stringify(obj || {}));
+    } catch (e) {}
+  }
+
+  let trackVaultMem = null;
+  let trackVaultPendingPush = new Map();
+  let trackVaultPushTimer = null;
+  let trackVaultSaveTimer = null;
+
+  function loadTrackVault() {
+    if (trackVaultMem) return trackVaultMem;
+    try {
+      const parsed = JSON.parse(localStorage.getItem(TRACK_VAULT_KEY) || 'null');
+      if (parsed && typeof parsed === 'object' && parsed.byId && parsed.byTitle) {
+        trackVaultMem = parsed;
+        return trackVaultMem;
+      }
+    } catch (e) {}
+    trackVaultMem = { byId: {}, byTitle: {}, order: [] };
+    return trackVaultMem;
+  }
+
+  function flushTrackVaultToLocal() {
+    clearTimeout(trackVaultSaveTimer);
+    trackVaultSaveTimer = setTimeout(() => {
+      try {
+        const v = loadTrackVault();
+        while (v.order.length > TRACK_VAULT_MAX) {
+          const oldId = v.order.shift();
+          const old = v.byId[oldId];
+          if (old) {
+            delete v.byId[oldId];
+            const nt = normTrackTitle(old.t);
+            if (v.byTitle[nt] === oldId) delete v.byTitle[nt];
+          }
+        }
+        localStorage.setItem(TRACK_VAULT_KEY, JSON.stringify(v));
+      } catch (e) {}
+    }, 600);
+  }
+
+  function schedulePushTracksToServer() {
+    if (!window.NM_API?.registerTracks || !trackVaultPendingPush.size) return;
+    clearTimeout(trackVaultPushTimer);
+    trackVaultPushTimer = setTimeout(() => {
+      const batch = Array.from(trackVaultPendingPush.values()).slice(0, 60);
+      batch.forEach((tr) => trackVaultPendingPush.delete(tr.id));
+      if (batch.length) {
+        window.NM_API.registerTracks(batch).catch(() => {});
+      }
+      if (trackVaultPendingPush.size) schedulePushTracksToServer();
+    }, 2500);
+  }
+
+  function rememberTracksInVault(list, pushToServer = true) {
+    if (!Array.isArray(list) || !list.length) return;
+    const v = loadTrackVault();
+    let changed = false;
+    for (const raw of list) {
+      const clean = cleanTrackRecord(raw);
+      if (!clean || !clean.id || !clean.a || clean.a === 'NeyhraMusic') continue;
+      const prev = v.byId[clean.id];
+      if (!prev || (!prev.img && clean.img) || (!prev.d && clean.d) || (!prev.artistId && clean.artistId)) {
+        v.byId[clean.id] = { ...(prev || {}), ...clean, img: clean.img || prev?.img || '' };
+        v.byTitle[normTrackTitle(clean.t)] = clean.id;
+        if (!prev) v.order.push(clean.id);
+        changed = true;
+        if (pushToServer && clean.img) {
+          trackVaultPendingPush.set(clean.id, v.byId[clean.id]);
+        }
+      }
+    }
+    if (changed) flushTrackVaultToLocal();
+    if (pushToServer && trackVaultPendingPush.size) schedulePushTracksToServer();
+  }
+
+  function lookupTrackIdentity(trackOrTitle) {
+    const raw = typeof trackOrTitle === 'string' ? { t: trackOrTitle } : (trackOrTitle || {});
+    if (isTrackComplete(raw)) return raw;
+    const id = String(raw.id || '').trim();
+    const title = String(raw.t || raw.title || '').trim();
+    const nt = normTrackTitle(title);
+
+    // 1. Check S.likedItems
+    if (title && S?.likedItems?.[title] && isTrackComplete(S.likedItems[title])) {
+      return { ...raw, ...S.likedItems[title] };
+    }
+    // 2. Check persistent localStorage track vault
+    const v = loadTrackVault();
+    const hitId = (id && v.byId[id]) ? id : (nt ? v.byTitle[nt] : '');
+    if (hitId && v.byId[hitId]) {
+      return { ...raw, ...v.byId[hitId] };
+    }
+    // 3. Check in-memory catalog, playlists, queue, history, taste
+    const matchFn = (x) => x && typeof x === 'object' && x.a && x.a !== 'NeyhraMusic' && ((id && x.id === id) || (nt && normTrackTitle(x.t) === nt));
+    const pools = [
+      catalog,
+      S?.queue || [],
+      ...(Array.isArray(S?.playlists) ? S.playlists.map((pl) => pl?.tracks || []) : []),
+      loadHistory(),
+      loadTaste().recent || []
+    ];
+    for (const pool of pools) {
+      if (!Array.isArray(pool)) continue;
+      const found = pool.find(matchFn);
+      if (found) {
+        const merged = { ...raw, ...cleanTrackRecord(found) };
+        rememberTracksInVault([merged], false);
+        return merged;
+      }
+    }
+    return raw.t ? { id: raw.id || '', t: title, a: raw.a || 'NeyhraMusic', artistId: raw.artistId || '', al: raw.al || '', d: Number(raw.d || 0), img: raw.img || '' } : raw;
+  }
+
+  const healedAttemptedKeys = new Set();
+  let healInFlightPromise = null;
+
+  async function healMissingTracks(tracks = []) {
+    if (!window.NM_API?.resolveTracks || !Array.isArray(tracks) || !tracks.length) return 0;
+    const toAsk = [];
+    const seen = new Set();
+    for (const raw of tracks) {
+      const tr = typeof raw === 'string' ? { t: raw } : raw;
+      if (!tr || isTrackComplete(tr)) continue;
+      const key = String(tr.id || tr.t || '').trim();
+      if (!key || seen.has(key) || healedAttemptedKeys.has(key)) continue;
+      seen.add(key);
+      healedAttemptedKeys.add(key);
+      toAsk.push({ id: tr.id || '', t: tr.t || '', a: tr.a && tr.a !== 'NeyhraMusic' ? tr.a : '' });
+    }
+    if (!toAsk.length) return 0;
+
+    try {
+      const res = await window.NM_API.resolveTracks(toAsk.slice(0, 25));
+      const map = res?.resolved || {};
+      const entries = Object.entries(map);
+      if (!entries.length) return 0;
+
+      let healedCount = 0;
+      const healedTracks = [];
+      for (const [reqKey, full] of entries) {
+        const clean = cleanTrackRecord(full);
+        if (!clean || !clean.id || !clean.a || clean.a === 'NeyhraMusic') continue;
+        healedTracks.push(clean);
+        healedCount++;
+
+        // Heal S.likedItems if liked under either reqKey or clean.t
+        if (S.liked[reqKey]) {
+          S.likedItems[reqKey] = { ...clean, t: reqKey };
+        }
+        if (S.liked[clean.t]) {
+          S.likedItems[clean.t] = clean;
+        }
+      }
+
+      if (healedTracks.length) {
+        rememberTracksInVault(healedTracks, false);
+        NM.registerCatalog(healedTracks);
+
+        // Heal playlists & queue in place
+        let plChanged = false;
+        const byNt = new Map(healedTracks.map((x) => [normTrackTitle(x.t), x]));
+        const byId = new Map(healedTracks.map((x) => [x.id, x]));
+        (S.playlists || []).forEach((pl) => {
+          if (!Array.isArray(pl?.tracks)) return;
+          pl.tracks = pl.tracks.map((tr) => {
+            if (typeof tr === 'string') {
+              const hit = byNt.get(normTrackTitle(tr));
+              if (hit) { plChanged = true; return { ...hit }; }
+              return tr;
+            }
+            if (!isTrackComplete(tr)) {
+              const hit = (tr.id && byId.get(tr.id)) || byNt.get(normTrackTitle(tr.t));
+              if (hit) { plChanged = true; return { ...tr, ...hit }; }
+            }
+            return tr;
+          });
+        });
+        if (Array.isArray(S.queue)) {
+          S.queue = S.queue.map((tr) => {
+            if (!isTrackComplete(tr)) {
+              const hit = (tr.id && byId.get(tr.id)) || byNt.get(normTrackTitle(tr.t));
+              if (hit) return { ...tr, ...hit };
+            }
+            return tr;
+          });
+        }
+        saveLikedItemsStore(S.likedItems);
+        if (plChanged) saveStoredPlaylists(S.playlists);
+        save();
+        scheduleCloudSync(false);
+        document.dispatchEvent(new CustomEvent('nm:tracks-healed', { detail: { count: healedCount } }));
+      }
+      return healedCount;
+    } catch {
+      return 0;
+    }
+  }
   const defaultPlaylists = [];
   const LEGACY_BUILTIN_PL_IDS = new Set(['morning-vibes', 'sunny-days', 'tgif']);
   const CLEANUP_BUILTIN_KEY = 'nm-removed-builtins-v1';
@@ -217,6 +455,7 @@
           body: JSON.stringify({
             playlists: S.playlists || [],
             liked: S.liked || {},
+            likedItems: S.likedItems || {},
             following: loadFollowedMap(),
             history: loadHistory().slice(0, 60),
             taste: loadTaste()
@@ -568,6 +807,14 @@
     if (typeof S.following === 'boolean') S.following = { default: S.following };
     if (!S.following || typeof S.following !== 'object') S.following = {};
     if (!S.likedItems || typeof S.likedItems !== 'object') S.likedItems = {};
+    S.likedItems = { ...loadLikedItemsStore(), ...S.likedItems };
+    rememberTracksInVault([
+      ...Object.values(S.likedItems || {}),
+      ...(S.queue || []),
+      ...(S.playlists || []).flatMap((pl) => pl?.tracks || []),
+      ...loadHistory(),
+      ...(loadTaste().recent || [])
+    ], false);
     S.playlists = loadStoredPlaylists();
   } catch (e) {}
 
@@ -583,6 +830,7 @@
     try {
       sessionStorage.setItem(KEY, JSON.stringify(S));
     } catch (e) {}
+    saveLikedItemsStore(S.likedItems);
   };
 
   const cur = () => S.queue[S.i] || null;
@@ -1573,6 +1821,22 @@
         }
         if (u.liked && typeof u.liked === 'object') {
           S.liked = { ...u.liked, ...(S.liked || {}) };
+        }
+        if (u.likedItems && typeof u.likedItems === 'object') {
+          const mergedItems = { ...loadLikedItemsStore(), ...u.likedItems, ...(S.likedItems || {}) };
+          for (const [k, v] of Object.entries(u.likedItems)) {
+            if (isTrackComplete(v) && !isTrackComplete(mergedItems[k])) mergedItems[k] = v;
+          }
+          S.likedItems = mergedItems;
+          saveLikedItemsStore(S.likedItems);
+          rememberTracksInVault(Object.values(S.likedItems), false);
+        }
+        const brokenLiked = Object.keys(S.liked || {})
+          .filter((k) => !k.startsWith('card:') && S.liked[k])
+          .map((k) => lookupTrackIdentity(S.likedItems?.[k] || k))
+          .filter((tr) => !isTrackComplete(tr));
+        if (brokenLiked.length) {
+          healMissingTracks(brokenLiked);
         }
         if (u.following && typeof u.following === 'object') {
           saveFollowedMap({ ...u.following, ...loadFollowedMap() });
@@ -5414,12 +5678,16 @@
       });
     },
     getCatalog: () => catalog,
+    lookupTrack: lookupTrackIdentity,
+    healMissingTracks,
     registerCatalog(list) {
+      if (!Array.isArray(list)) return;
       list.forEach((item) => {
         if (!item) return;
         const exists = catalog.some((c) => (c.id && item.id ? c.id === item.id : c.t === item.t));
         if (!exists) catalog.push(item);
       });
+      rememberTracksInVault(list, true);
     },
     play(q, idx, sourceName) {
       if (q && q.length) {
@@ -5435,6 +5703,7 @@
       }
       if (!cur()) return;
       S.playing = true;
+      rememberTracksInVault([cur()], true);
       recordTasteEvent(cur(), 2);
       recordPlayHistory(cur(), S.sourceName);
       paint();
@@ -5468,9 +5737,11 @@
       S.liked[key] = !S.liked[key];
       if (!key.startsWith('card:')) {
         if (S.liked[key]) {
-          const found = trackObj || catalog.find((c) => c.t === key) || (cur()?.t === key ? cur() : null);
+          const found = lookupTrackIdentity(trackObj || catalog.find((c) => c.t === key) || (cur()?.t === key ? cur() : key));
           if (found) {
-            S.likedItems[key] = { id: found.id || '', t: found.t, a: found.a, artistId: found.artistId || '', al: found.al || '', d: found.d || 0, img: found.img || '' };
+            S.likedItems[key] = { id: found.id || '', t: found.t || key, a: found.a || 'NeyhraMusic', artistId: found.artistId || '', al: found.al || '', d: found.d || 0, img: found.img || '' };
+            rememberTracksInVault([S.likedItems[key]], true);
+            saveLikedItemsStore(S.likedItems);
             recordTasteEvent(found, 5);
           }
         } else {

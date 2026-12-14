@@ -246,19 +246,30 @@
         return !isLikedPage && NM.getPlaylists().some((p) => p.id === plId);
       }
 
+      function hydrateTrackList(rawList) {
+        const list = (Array.isArray(rawList) ? rawList : []).map((item) => {
+          return typeof NM.lookupTrack === 'function'
+            ? NM.lookupTrack(item)
+            : (typeof item === 'string' ? { t: item, a: 'NeyhraMusic', d: 0, img: '' } : item);
+        });
+        const needHeal = list.filter((tr) => tr && (!tr.id || !tr.img || !tr.a || tr.a === 'NeyhraMusic'));
+        if (needHeal.length && typeof NM.healMissingTracks === 'function') {
+          NM.healMissingTracks(needHeal);
+        }
+        return list;
+      }
+
       function getActivePlaylist() {
         if (isLikedPage) {
           const st = NM.get();
           const likedNames = Object.keys(st.liked || {}).filter((k) => !k.startsWith('card:') && st.liked[k]);
-          const list = likedNames.map((name) => {
-            return st.likedItems?.[name] || NM.getCatalog().find((c) => c.t === name) || { t: name, a: 'NeyhraMusic', d: 0, img: '' };
-          });
+          const list = hydrateTrackList(likedNames.map((name) => st.likedItems?.[name] || name));
           return { id: 'liked', name: 'Lagu Disukai', desc: 'Semua lagu yang kamu tandai suka', tracks: list };
         }
         const all = NM.getPlaylists();
         const local = all.find((p) => p.id === plId);
-        if (local) return local;
-        if (remotePublicPl) return remotePublicPl;
+        if (local) return { ...local, tracks: hydrateTrackList(local.tracks) };
+        if (remotePublicPl) return { ...remotePublicPl, tracks: hydrateTrackList(remotePublicPl.tracks) };
         return all[0] || { id: plId, name: 'Playlist', desc: '', tracks: [] };
       }
 
@@ -877,6 +888,7 @@
         else syncPlayBtn();
       });
       document.addEventListener('nm:playlist-updated', renderPage);
+      document.addEventListener('nm:tracks-healed', renderPage);
       window.addEventListener('nm:profile-updated', renderPage);
       document.addEventListener('nm:search', (e) => {
         searchQuery = e.detail.query || '';
