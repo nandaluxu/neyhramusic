@@ -898,15 +898,27 @@
       <div class="full-backdrop" id="nmFullBackdrop" aria-hidden="true"></div>
       <div class="full-scrim" aria-hidden="true"></div>
       <div class="full-topbar">
-        <button type="button" class="full-pill" id="nmFullUpNextBtn" aria-pressed="false">Lagu Serupa</button>
-        <button type="button" class="full-pill" id="nmFullLyricsBtn" aria-pressed="false">Lirik</button>
-        <button type="button" class="icon-control" id="nmFullScreenBtn" aria-label="Mode layar penuh browser">${I.expand}</button>
-        <button type="button" class="icon-control" id="nmFullCloseBtn" aria-label="Tutup tampilan penuh">${I.down}</button>
+        <button type="button" class="icon-control full-m-close" id="nmFullMobileClose" aria-label="Tutup pemutar penuh">${I.down}</button>
+        <div class="full-m-tabs" role="tablist" aria-label="Tampilan pemutar penuh">
+          <button type="button" class="full-m-tab" id="nmFullTabSong" role="tab" aria-selected="true">LAGU</button>
+          <span class="full-m-tab-sep" aria-hidden="true"></span>
+          <button type="button" class="full-m-tab" id="nmFullTabLyrics" role="tab" aria-selected="false">LIRIK</button>
+        </div>
+        <div class="full-m-top-right">
+          <button type="button" class="icon-control full-m-top-btn" id="nmFullMobileQueue" aria-label="Buka antrean">${I.queue}</button>
+          <button type="button" class="icon-control full-m-top-btn" id="nmFullMobileMore" aria-label="Opsi lagu lainnya">${I.more}</button>
+        </div>
+        <div class="full-d-top-actions">
+          <button type="button" class="full-pill" id="nmFullUpNextBtn" aria-pressed="false">Lagu Serupa</button>
+          <button type="button" class="full-pill" id="nmFullLyricsBtn" aria-pressed="false">Lirik</button>
+          <button type="button" class="icon-control" id="nmFullScreenBtn" aria-label="Mode layar penuh browser">${I.expand}</button>
+          <button type="button" class="icon-control" id="nmFullCloseBtn" aria-label="Tutup tampilan penuh">${I.down}</button>
+        </div>
       </div>
       <div class="full-stage">
         <div class="full-art-col">
           <div id="nmFullCoverWrap">
-            ${mediaSlot({ src: '', alt: 'Sampul lagu layar penuh', label: 'Cover lagu', cls: 'full-cover', width: 400, height: 400, icon: 'note' })}
+            ${mediaSlot({ src: '', alt: 'Sampul lagu layar penuh', label: '', cls: 'full-cover', width: 400, height: 400, icon: 'note' })}
             <div class="full-cover-glare" aria-hidden="true"></div>
           </div>
           <div class="full-track-meta">
@@ -918,10 +930,34 @@
           <div class="full-panel-meta">
             <span id="nmFullPanelMeta"></span>
             <div class="full-panel-tools" id="nmFullTransTools" hidden>
-              <button type="button" class="full-trans-icon" id="nmFullTransBtn" aria-pressed="false" aria-label="Terjemahkan lirik">${I.translate}</button>
+              <button type="button" class="full-trans-icon" id="nmFullLyricsOnlyBtn" aria-pressed="false" aria-label="Mode layar lirik penuh" title="Layar Lirik Penuh">${I.expand}</button>
+              <button type="button" class="full-trans-icon" id="nmFullTransBtn" aria-pressed="false" aria-label="Terjemahkan lirik" title="Terjemahkan lirik">${I.translate}</button>
             </div>
           </div>
           <div class="synced-lyrics" id="nmFullPanelBody"></div>
+        </div>
+      </div>
+      <div class="full-m-dock" id="nmFullMobileDock">
+        <div class="full-m-utils" aria-label="Aksi cepat lagu">
+          <button type="button" class="full-m-util-btn" id="nmFullUtilSimilar" aria-pressed="false" aria-label="Lagu serupa">${I.disc}</button>
+          <button type="button" class="full-m-util-btn" id="nmFullUtilPlaylist" aria-label="Tambahkan ke playlist">${I.plus}</button>
+          <button type="button" class="full-m-util-btn" id="nmFullUtilQueue" aria-label="Buka antrean">${I.queue}</button>
+          <button type="button" class="full-m-util-btn" id="nmFullUtilRepeat" aria-pressed="false" aria-label="Ulangi lagu">${I.repeat}</button>
+          <button type="button" class="full-m-util-btn" id="nmFullUtilShare" aria-label="Bagikan lagu">${I.share}</button>
+        </div>
+        <div class="full-m-seek-wrap">
+          <input type="range" class="full-m-seek" id="nmFullSeek" min="0" max="100" value="0" aria-label="Posisi lagu">
+          <div class="full-m-times">
+            <span id="nmFullCur">0:00</span>
+            <span id="nmFullTot">0:00</span>
+          </div>
+        </div>
+        <div class="full-m-controls">
+          <button type="button" class="full-m-ctrl-btn" id="nmFullShuffle" aria-pressed="false" aria-label="Acak">${I.shuffle}</button>
+          <button type="button" class="full-m-ctrl-btn" id="nmFullPrev" aria-label="Lagu sebelumnya">${I.prev}</button>
+          <button type="button" class="full-m-play-btn" id="nmFullPlay" aria-label="Putar">${I.play}</button>
+          <button type="button" class="full-m-ctrl-btn" id="nmFullNext" aria-label="Lagu berikutnya">${I.next}</button>
+          <button type="button" class="full-m-ctrl-btn full-m-like-btn" id="nmFullLike" aria-pressed="false" aria-label="Sukai lagu">${I.heart}</button>
         </div>
       </div>
     </section>`
@@ -1439,6 +1475,7 @@
   const F = {
     open: false,
     panel: 'none', /* 'none' | 'lyrics' | 'upnext' */
+    lyricsOnly: false,
     trackKey: '',
     loading: false,
     lyrics: null, /* { synced, provider, lines, upNext } */
@@ -1482,10 +1519,23 @@
 
   function updateFullControls() {
     const showPanel = F.panel !== 'none';
+    const isLyrics = F.panel === 'lyrics';
+    const isUpNext = F.panel === 'upnext';
     fullOverlay.classList.toggle('with-panel', showPanel);
-    fullLyricsBtn.setAttribute('aria-pressed', String(F.panel === 'lyrics'));
-    fullUpNextBtn.setAttribute('aria-pressed', String(F.panel === 'upnext'));
-    const showTransControls = F.panel === 'lyrics';
+    fullOverlay.classList.toggle('mode-lyrics', isLyrics);
+    fullOverlay.classList.toggle('mode-upnext', isUpNext);
+    fullOverlay.classList.toggle('lyrics-only', isLyrics && F.lyricsOnly);
+    fullLyricsBtn.setAttribute('aria-pressed', String(isLyrics));
+    fullUpNextBtn.setAttribute('aria-pressed', String(isUpNext));
+    const tabSong = $('#nmFullTabSong');
+    const tabLyrics = $('#nmFullTabLyrics');
+    if (tabSong) tabSong.setAttribute('aria-selected', String(!isLyrics));
+    if (tabLyrics) tabLyrics.setAttribute('aria-selected', String(isLyrics));
+    const utilSim = $('#nmFullUtilSimilar');
+    if (utilSim) utilSim.setAttribute('aria-pressed', String(isUpNext));
+    const lyricsOnlyBtn = $('#nmFullLyricsOnlyBtn');
+    if (lyricsOnlyBtn) lyricsOnlyBtn.setAttribute('aria-pressed', String(isLyrics && F.lyricsOnly));
+    const showTransControls = isLyrics;
     const transTools = $('#nmFullTransTools');
     if (transTools) transTools.hidden = !showTransControls;
     fullTransBtn.setAttribute('aria-pressed', String(F.transOn));
@@ -1499,13 +1549,14 @@
     F.returnFocus = trigger || document.activeElement;
     F.open = true;
     F.panel = initialPanel;
+    F.lyricsOnly = false;
     document.body.classList.add('full-open');
     fullOverlay.classList.add('open');
     fullOverlay.setAttribute('aria-hidden', 'false');
     syncFullCoverAndMeta();
     updateFullControls();
     if (F.panel !== 'none') ensureFullDataLoaded();
-    $('#nmFullCloseBtn')?.focus();
+    (window.innerWidth <= 860 ? $('#nmFullMobileClose') : $('#nmFullCloseBtn'))?.focus();
   }
 
   function closeFullPlayer() {
@@ -2566,9 +2617,103 @@
   });
 
   $('#nmFullCloseBtn')?.addEventListener('click', closeFullPlayer);
+  $('#nmFullMobileClose')?.addEventListener('click', closeFullPlayer);
+
+  $('#nmFullTabSong')?.addEventListener('click', () => {
+    F.panel = 'none';
+    F.lyricsOnly = false;
+    updateFullControls();
+  });
+
+  $('#nmFullTabLyrics')?.addEventListener('click', () => {
+    F.panel = 'lyrics';
+    updateFullControls();
+    ensureFullDataLoaded();
+  });
+
+  $('#nmFullLyricsOnlyBtn')?.addEventListener('click', () => {
+    F.lyricsOnly = !F.lyricsOnly;
+    updateFullControls();
+  });
+
+  $('#nmFullMobileQueue')?.addEventListener('click', (e) => {
+    closeFullPlayer();
+    openQueueDrawer(e.currentTarget);
+  });
+
+  $('#nmFullMobileMore')?.addEventListener('click', (e) => {
+    const t = cur();
+    if (!t) {
+      toast('Putar lagu terlebih dahulu.');
+      return;
+    }
+    const r = e.currentTarget.getBoundingClientRect();
+    openTrackContextMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.right, clientY: r.bottom + 6 }, t);
+  });
+
+  $('#nmFullUtilSimilar')?.addEventListener('click', () => {
+    F.panel = F.panel === 'upnext' ? 'none' : 'upnext';
+    updateFullControls();
+    if (F.panel === 'upnext') ensureFullDataLoaded();
+  });
+
+  $('#nmFullUtilPlaylist')?.addEventListener('click', (e) => {
+    const t = cur();
+    if (!t) {
+      toast('Putar lagu terlebih dahulu.');
+      return;
+    }
+    if (!requireLogin('menambahkan lagu ke playlist')) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    openTrackContextMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.left, clientY: r.top - 10 }, t);
+  });
+
+  $('#nmFullUtilQueue')?.addEventListener('click', (e) => {
+    closeFullPlayer();
+    openQueueDrawer(e.currentTarget);
+  });
+
+  $('#nmFullUtilRepeat')?.addEventListener('click', () => {
+    $('#nmRep')?.click();
+  });
+
+  $('#nmFullUtilShare')?.addEventListener('click', () => {
+    const t = cur();
+    if (!t) {
+      toast('Putar lagu terlebih dahulu.');
+      return;
+    }
+    openEmbedStudio(t);
+  });
+
+  $('#nmFullShuffle')?.addEventListener('click', () => $('#nmShuf')?.click());
+  $('#nmFullPrev')?.addEventListener('click', () => $('#nmPrev')?.click());
+  $('#nmFullPlay')?.addEventListener('click', () => $('#nmPP')?.click());
+  $('#nmFullNext')?.addEventListener('click', () => $('#nmNext')?.click());
+  $('#nmFullLike')?.addEventListener('click', () => $('#nmHeart')?.click());
+
+  const fullSeekEl = $('#nmFullSeek');
+  fullSeekEl?.addEventListener('input', () => {
+    const v = Number(fullSeekEl.value);
+    if (!Number.isFinite(v)) return;
+    S.pos = v;
+    if (loadedTrackId && Number.isFinite(audio.duration)) {
+      audio.currentTime = Math.min(v, audio.duration);
+    }
+    tick();
+  });
+
+  /* Tap player track title/meta on mobile to open Full Player */
+  $('#nmPlayer .player-meta')?.addEventListener('click', (e) => {
+    if (window.innerWidth > 860) return;
+    if (e.target.closest('a')) return;
+    if (F.open) closeFullPlayer();
+    else openFullPlayer('none', e.currentTarget);
+  });
 
   fullLyricsBtn?.addEventListener('click', () => {
     F.panel = F.panel === 'lyrics' ? 'none' : 'lyrics';
+    if (F.panel !== 'lyrics') F.lyricsOnly = false;
     updateFullControls();
     if (F.panel === 'lyrics') ensureFullDataLoaded();
   });
@@ -2798,6 +2943,16 @@
       seekEl.setAttribute('aria-valuetext', `${fmt(S.pos)} dari ${fmt(dur)}`);
       syncSliderVisual(seekEl, pct);
     }
+    const fSeek = $('#nmFullSeek');
+    if (fSeek) {
+      fSeek.max = dur || 100;
+      fSeek.value = Math.floor(S.pos);
+      syncSliderVisual(fSeek, pct);
+    }
+    const fCur = $('#nmFullCur');
+    const fTot = $('#nmFullTot');
+    if (fCur) fCur.textContent = fmt(S.pos);
+    if (fTot) fTot.textContent = fmt(dur);
     syncActiveLyricLine((S.pos || 0) * 1000);
     syncDrawerLyricLine((S.pos || 0) * 1000);
   }
@@ -2831,13 +2986,27 @@
     pp.innerHTML = S.playing ? I.pause : I.play;
     pp.setAttribute('aria-label', S.playing ? 'Jeda' : 'Putar');
 
+    const fPlay = $('#nmFullPlay');
+    if (fPlay) {
+      fPlay.innerHTML = S.playing ? I.pause : I.play;
+      fPlay.setAttribute('aria-label', S.playing ? 'Jeda' : 'Putar');
+    }
+
     const isLiked = Boolean(t && S.liked[t.t]);
     const heart = $('#nmHeart');
     heart.setAttribute('aria-pressed', String(isLiked));
     heart.setAttribute('aria-label', isLiked ? 'Hapus suka lagu ini' : 'Sukai lagu ini');
 
+    const fLike = $('#nmFullLike');
+    if (fLike) {
+      fLike.setAttribute('aria-pressed', String(isLiked));
+      fLike.setAttribute('aria-label', isLiked ? 'Hapus suka lagu ini' : 'Sukai lagu ini');
+    }
+
     $('#nmShuf').setAttribute('aria-pressed', String(S.shuffle));
     $('#nmRep').setAttribute('aria-pressed', String(S.repeat));
+    $('#nmFullShuffle')?.setAttribute('aria-pressed', String(S.shuffle));
+    $('#nmFullUtilRepeat')?.setAttribute('aria-pressed', String(S.repeat));
 
     const effectiveVol = S.muted ? 0 : S.vol;
     if (volEl) {
@@ -3366,34 +3535,58 @@
     } catch (e) {}
     if ($('#nmTourRoot')) return;
 
-    const steps = [
-      {
-        sel: '#nmAuthArea',
-        title: 'Masuk & Dapatkan ID Unik 6 Karakter',
-        desc: 'Klik Masuk atau Daftar di pojok kanan atas untuk membuat akun dengan ID 6 karakter (huruf kapital & angka). Login diperlukan untuk membuat playlist dan menyukai lagu.'
-      },
-      {
-        sel: '#nmSearchForm',
-        title: 'Cari Lagu, Artis & Genre',
-        desc: 'Ketik judul lagu atau artis untuk melihat saran pencarian. Pilih saran atau tekan Enter untuk membuka halaman hasil pencarian lengkap.'
-      },
-      {
-        sel: '#nmRail',
-        title: 'Navigasi & Playlist Kamu',
-        desc: 'Panel kiri tetap diam saat di-scroll. Gunakan untuk berpindah antar Cari, Beranda, Artis, Lagu Disukai, dan daftar playlist milikmu.'
-      },
-      {
-        sel: '#nmPlayer',
-        title: 'Pemutar Musik, Lirik & Layar Penuh',
-        desc: 'Audio tetap berputar tanpa putus meski berpindah halaman. Klik cover lagu untuk layar penuh, ikon mic untuk panel lirik kanan, atau ikon antrean.'
-      },
-      {
-        sel: '#nmSettingsBtn',
-        title: 'Tema Warna & Import Playlist',
-        desc: 'Buka Pengaturan untuk mengganti tema (termasuk Obsidian Pitch), bahasa terjemahan lirik, rotasi banner, dan impor playlist Spotify.'
-      }
-    ];
+    function isElVisible(el) {
+      if (!el) return false;
+      const cs = window.getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && r.right > 0 && r.left < window.innerWidth;
+    }
 
+    function getSteps() {
+      const vw = window.innerWidth;
+      const isMobile = vw <= 840;
+      const isPhone = vw <= 600;
+      const list = [
+        {
+          sel: '#nmAuthArea',
+          title: 'Masuk & Dapatkan ID Unik 6 Karakter',
+          desc: 'Ketuk Masuk di pojok kanan atas untuk membuat akun dengan ID 6 karakter (huruf kapital & angka). Login diperlukan untuk membuat playlist dan menyukai lagu.'
+        },
+        {
+          sel: isPhone ? '#nmMobileSearch' : '#nmSearchForm',
+          fallback: '#nmSearchForm',
+          title: 'Cari Lagu, Artis & Genre',
+          desc: isPhone
+            ? 'Ketuk ikon kaca pembesar di atas untuk mencari lagu, artis, atau genre musik favoritmu.'
+            : 'Ketik judul lagu atau artis untuk melihat saran pencarian. Pilih saran atau tekan Enter untuk membuka halaman hasil pencarian lengkap.'
+        },
+        {
+          sel: isMobile ? '#nmMobileMenu' : '#nmRail',
+          title: isMobile ? 'Menu Navigasi, Playlist & Pengaturan' : 'Navigasi & Playlist Kamu',
+          desc: isMobile
+            ? 'Ketuk tombol menu di kiri atas untuk membuka Beranda, Cari, Artis, Lagu Disukai, Playlist, serta Pengaturan tema & impor Spotify.'
+            : 'Panel kiri tetap diam saat di-scroll. Gunakan untuk berpindah antar Cari, Beranda, Artis, Lagu Disukai, dan daftar playlist milikmu.'
+        },
+        {
+          sel: '#nmPlayer',
+          title: 'Pemutar Musik, Full Player & Lirik',
+          desc: isMobile
+            ? 'Ketuk cover atau judul lagu di pemutar bawah untuk membuka Full Player dan mode Layar Penuh Lirik. Audio tetap berjalan saat berpindah halaman.'
+            : 'Audio tetap berputar tanpa putus meski berpindah halaman. Klik cover lagu untuk layar penuh, ikon mic untuk panel lirik kanan, atau ikon antrean.'
+        }
+      ];
+      if (!isMobile) {
+        list.push({
+          sel: '#nmSettingsBtn',
+          title: 'Tema Warna & Import Playlist',
+          desc: 'Buka Pengaturan untuk mengganti tema (termasuk Obsidian Pitch), bahasa terjemahan lirik, rotasi banner, dan impor playlist Spotify.'
+        });
+      }
+      return list;
+    }
+
+    let steps = getSteps();
     let idx = -1; // -1 = Welcome prompt asking whether to start the tutorial
     const root = document.createElement('div');
     root.id = 'nmTourRoot';
@@ -3432,17 +3625,21 @@
         localStorage.setItem(TOUR_KEY, '1');
       } catch (e) {}
       window.removeEventListener('resize', positionStep);
+      window.visualViewport?.removeEventListener('resize', positionStep);
       document.removeEventListener('keydown', onKey);
       root.classList.add('is-closing');
       setTimeout(() => root.remove(), 220);
     }
 
     function positionStep() {
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
+      steps = getSteps();
+      if (idx >= steps.length) idx = steps.length - 1;
+      const vw = window.visualViewport?.width || window.innerWidth;
+      const vh = window.visualViewport?.height || window.innerHeight;
+      const margin = 12;
 
       if (idx === -1) {
-        const cardW = Math.min(390, vw - 24);
+        const cardW = Math.min(390, vw - margin * 2);
         card.style.width = `${cardW}px`;
         ring.style.display = 'none';
         welcomeBrand.hidden = false;
@@ -3453,15 +3650,18 @@
         prevBtn.hidden = false;
         prevBtn.textContent = 'Nanti Saja';
         nextBtn.textContent = 'Mulai Tutorial';
-        const cardH = card.offsetHeight || 230;
-        card.style.left = `${Math.max(12, Math.round((vw - cardW) / 2))}px`;
-        card.style.top = `${Math.max(12, Math.round((vh - cardH) / 2))}px`;
+        const cardH = card.offsetHeight || 240;
+        card.style.left = `${Math.max(margin, Math.round((vw - cardW) / 2))}px`;
+        card.style.top = `${Math.max(margin, Math.round((vh - cardH) / 2))}px`;
         return;
       }
 
       welcomeBrand.hidden = true;
       const s = steps[idx];
-      const target = document.querySelector(s.sel);
+      let target = document.querySelector(s.sel);
+      if (!isElVisible(target) && s.fallback) target = document.querySelector(s.fallback);
+      const visibleTarget = isElVisible(target) ? target : null;
+
       stepEl.textContent = `${idx + 1} / ${steps.length}`;
       titleEl.textContent = s.title;
       descEl.textContent = s.desc;
@@ -3469,35 +3669,51 @@
       prevBtn.textContent = 'Sebelumnya';
       nextBtn.textContent = idx === steps.length - 1 ? 'Selesai' : 'Lanjut';
 
-      const cardW = Math.min(340, vw - 24);
+      const cardW = Math.min(350, vw - margin * 2);
       card.style.width = `${cardW}px`;
 
-      if (target) {
-        let r = target.getBoundingClientRect();
+      if (visibleTarget) {
+        let r = visibleTarget.getBoundingClientRect();
         if (r.top < 0 || r.bottom > vh) {
           window.scrollTo({ top: 0, behavior: 'instant' });
-          r = target.getBoundingClientRect();
+          r = visibleTarget.getBoundingClientRect();
         }
-        const pad = 6;
-        ring.style.display = 'block';
-        ring.style.left = `${Math.max(4, r.left - pad)}px`;
-        ring.style.top = `${Math.max(4, r.top - pad)}px`;
-        ring.style.width = `${Math.min(vw - 8, r.width + pad * 2)}px`;
-        ring.style.height = `${Math.min(vh - 8, r.height + pad * 2)}px`;
+        const pad = 5;
+        const rLeft = Math.max(4, r.left - pad);
+        const rTop = Math.max(4, r.top - pad);
+        const rW = Math.min(vw - rLeft - 4, r.width + pad * 2);
+        const rH = Math.min(vh - rTop - 4, r.height + pad * 2);
 
-        const cardH = card.offsetHeight || 190;
-        let top = r.bottom + 14;
-        if (top + cardH > vh - 14) top = r.top - cardH - 14;
-        top = Math.max(14, Math.min(vh - cardH - 14, top));
+        ring.style.display = 'block';
+        ring.style.left = `${rLeft}px`;
+        ring.style.top = `${rTop}px`;
+        ring.style.width = `${Math.max(24, rW)}px`;
+        ring.style.height = `${Math.max(24, rH)}px`;
+
+        const cardH = card.offsetHeight || 200;
+        const spaceBelow = vh - (r.bottom + 14) - margin;
+        const spaceAbove = (r.top - 14) - margin;
+        let top;
+        if (spaceBelow >= cardH) {
+          top = r.bottom + 14;
+        } else if (spaceAbove >= cardH) {
+          top = r.top - cardH - 14;
+        } else {
+          top = spaceBelow >= spaceAbove ? vh - cardH - margin : margin;
+        }
+        top = Math.max(margin, Math.min(vh - cardH - margin, top));
+
         let left = r.left + r.width / 2 - cardW / 2;
-        if (left + cardW > vw - 14) left = vw - cardW - 14;
-        if (left < 14) left = 14;
-        card.style.left = `${left}px`;
-        card.style.top = `${top}px`;
+        if (vw <= 600) left = (vw - cardW) / 2;
+        left = Math.max(margin, Math.min(vw - cardW - margin, left));
+
+        card.style.left = `${Math.round(left)}px`;
+        card.style.top = `${Math.round(top)}px`;
       } else {
         ring.style.display = 'none';
-        card.style.left = `${Math.max(12, (vw - cardW) / 2)}px`;
-        card.style.top = `${Math.max(12, vh / 2 - 100)}px`;
+        const cardH = card.offsetHeight || 200;
+        card.style.left = `${Math.max(margin, Math.round((vw - cardW) / 2))}px`;
+        card.style.top = `${Math.max(margin, Math.round((vh - cardH) / 2))}px`;
       }
     }
 
@@ -3522,6 +3738,7 @@
       else finishTour();
     });
     window.addEventListener('resize', positionStep);
+    window.visualViewport?.addEventListener('resize', positionStep);
     document.addEventListener('keydown', onKey);
     requestAnimationFrame(positionStep);
   }
