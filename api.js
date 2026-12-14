@@ -142,8 +142,8 @@
     translate: (lines, target = 'id') => postJson('/api/music/translate', { lines, target }, { timeoutMs: 20000 }),
     forYou: (seedIds, topArtists, artistIds = {}) =>
       postJson('/api/music/for-you', { seedIds, topArtists, artistIds }, { timeoutMs: 18000 }),
-    importPlaylist: ({ url = '', text = '' }) =>
-      postJson('/api/music/import-playlist', { url, text }, { timeoutMs: 45000 }),
+    importPlaylist: ({ url = '', text = '', rawTracks = null, offset = 0, limit = 25, retryMode = false } = {}) =>
+      postJson('/api/music/import-playlist', { url, text, rawTracks, offset, limit, retryMode }, { timeoutMs: 35000 }),
     publicPlaylists: (q = '') => request('/api/playlists/public', q ? { q } : {}, { timeoutMs: 10000 }),
     publicPlaylist: (id) => request(`/api/playlists/public/${encodeURIComponent(id)}`, {}, { timeoutMs: 10000 }),
     publishPlaylist: (payload) => postJson('/api/playlists/public', payload, { timeoutMs: 10000 }),

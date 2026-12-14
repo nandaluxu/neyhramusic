@@ -319,7 +319,11 @@ api.post('/music/for-you', asyncHandler(async (req, res) => {
 api.post('/music/import-playlist', asyncHandler(async (req, res) => {
   const url = String(req.body?.url || '').trim();
   const text = String(req.body?.text || '').trim();
-  const data = await importExternalPlaylist({ url, text });
+  const rawTracks = Array.isArray(req.body?.rawTracks) ? req.body.rawTracks : null;
+  const offset = Number(req.body?.offset) || 0;
+  const limit = Number(req.body?.limit) || 25;
+  const retryMode = Boolean(req.body?.retryMode);
+  const data = await importExternalPlaylist({ url, text, rawTracks, offset, limit, retryMode });
   res.json({ success: true, ...data });
 }));
 

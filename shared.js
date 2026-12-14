@@ -2893,23 +2893,95 @@
     importPreview.hidden = true;
     importLoading.classList.add('visible');
 
+    const loadingLabel = importLoading?.querySelector('span:last-child');
+    const setImportStatus = (msg) => {
+      if (loadingLabel) loadingLabel.textContent = msg;
+    };
+    setImportStatus('Mengambil daftar lagu dari sumber...');
+
     try {
-      const res = await NM_API.importPlaylist({ url, text });
-      const mappedTracks = (res.tracks || []).map((t) => NM_API.mapTrack(t)).filter(Boolean);
-      if (!mappedTracks.length) {
+      const BATCH_SIZE = 25;
+      const firstRes = await NM_API.importPlaylist({ url, text, offset: 0, limit: BATCH_SIZE });
+      const seenIds = new Set();
+      const allTracks = [];
+      let failedItems = Array.isArray(firstRes.unmatched) ? [...firstRes.unmatched] : [];
+      const rawTracks = Array.isArray(firstRes.rawTracks) ? firstRes.rawTracks : [];
+      const totalSource = Number(firstRes.totalSource || rawTracks.length || (firstRes.tracks || []).length);
+
+      const pushTracks = (list) => {
+        for (const item of list || []) {
+          const mapped = NM_API.mapTrack(item);
+          if (mapped && mapped.id && !seenIds.has(mapped.id)) {
+            seenIds.add(mapped.id);
+            allTracks.push(mapped);
+          }
+        }
+      };
+
+      pushTracks(firstRes.tracks);
+
+      let nextOffset = firstRes.nextOffset;
+      while (typeof nextOffset === 'number' && rawTracks.length && nextOffset < rawTracks.length) {
+        const processed = Math.min(nextOffset, rawTracks.length);
+        setImportStatus(`Mencocokkan lagu ${processed}/${totalSource} (${allTracks.length} ketemu)...`);
+        try {
+          const batchRes = await NM_API.importPlaylist({
+            rawTracks,
+            offset: nextOffset,
+            limit: BATCH_SIZE,
+            retryMode: false
+          });
+          pushTracks(batchRes.tracks);
+          if (Array.isArray(batchRes.unmatched) && batchRes.unmatched.length) {
+            failedItems.push(...batchRes.unmatched);
+          }
+          nextOffset = batchRes.nextOffset;
+        } catch (batchErr) {
+          // If one batch fails/times out, queue its items for retry and move on
+          failedItems.push(...rawTracks.slice(nextOffset, nextOffset + BATCH_SIZE));
+          nextOffset = nextOffset + BATCH_SIZE < rawTracks.length ? nextOffset + BATCH_SIZE : null;
+        }
+      }
+
+      // Automatic retry pass for any tracks that failed to match on the first pass
+      if (failedItems.length) {
+        const retryPool = [...failedItems];
+        failedItems = [];
+        for (let rIdx = 0; rIdx < retryPool.length; rIdx += 15) {
+          const chunk = retryPool.slice(rIdx, rIdx + 15);
+          setImportStatus(`Mencoba ulang lagu yang belum ketemu (${Math.min(rIdx + chunk.length, retryPool.length)}/${retryPool.length})...`);
+          try {
+            const retryRes = await NM_API.importPlaylist({
+              rawTracks: chunk,
+              offset: 0,
+              limit: chunk.length,
+              retryMode: true
+            });
+            pushTracks(retryRes.tracks);
+            if (Array.isArray(retryRes.unmatched) && retryRes.unmatched.length) {
+              failedItems.push(...retryRes.unmatched);
+            }
+          } catch (retryErr) {
+            failedItems.push(...chunk);
+          }
+        }
+      }
+
+      if (!allTracks.length) {
         throw new Error('Tidak ada lagu yang berhasil dicocokkan.');
       }
       pendingImport = {
-        source: res.source || 'Impor',
-        title: res.title || 'Playlist Impor',
-        cover: res.cover || mappedTracks[0]?.img || '',
-        tracks: mappedTracks
+        source: firstRes.source || 'Impor',
+        title: firstRes.title || 'Playlist Impor',
+        cover: firstRes.cover || allTracks[0]?.img || '',
+        tracks: allTracks
       };
       importPlName.value = pendingImport.title;
       importCover.src = pendingImport.cover || '';
       importCover.style.display = pendingImport.cover ? 'block' : 'none';
-      importMeta.textContent = `${pendingImport.source} · ${res.matchedCount}/${res.totalSource} lagu berhasil dicocokkan`;
-      importList.innerHTML = mappedTracks
+      const failedNote = failedItems.length ? ` · ${failedItems.length} tidak ditemukan` : '';
+      importMeta.textContent = `${pendingImport.source} · ${allTracks.length}/${totalSource} lagu berhasil dicocokkan${failedNote}`;
+      importList.innerHTML = allTracks
         .map(
           (tr, idx) => `
           <div class="import-preview-item">
@@ -2923,10 +2995,11 @@
         .join('');
       importPreview.hidden = false;
       importSaveBtn.hidden = false;
-      announce(`${mappedTracks.length} lagu siap diimpor dari ${pendingImport.source}.`);
+      announce(`${allTracks.length} lagu siap diimpor dari ${pendingImport.source}.`);
     } catch (err) {
       importError.textContent = err.message || 'Gagal mengimpor playlist.';
     } finally {
+      setImportStatus('Mengambil dan mencocokkan lagu ke katalog musik...');
       importLoading.classList.remove('visible');
       importFetchBtn.disabled = false;
     }
