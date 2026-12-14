@@ -439,9 +439,18 @@
         });
       });
       document.getElementById('lbRefreshBtn')?.addEventListener('click', loadLeaderboard);
-      document.addEventListener('nm:profile', () => {
-        if (currentTab === 'me') loadMyStats();
-      });
+      let lastLoginState = Boolean(NM.isLoggedIn?.());
+      const onAuthMaybeChanged = () => {
+        const now = Boolean(NM.isLoggedIn?.());
+        if (now !== lastLoginState) {
+          lastLoginState = now;
+          if (currentTab === 'me') loadMyStats();
+          else loadLeaderboard();
+        }
+      };
+      document.addEventListener('nm:profile', onAuthMaybeChanged);
+      document.addEventListener('nm:change', onAuthMaybeChanged);
+      window.addEventListener('nm:profile-updated', onAuthMaybeChanged);
 
       /* Quietly refresh stats every 25s while user is listening on this page */
       setInterval(() => {

@@ -8399,6 +8399,10 @@ body.reduced-fx .lyric-gap.is-active span {
   flex-direction: column;
   align-items: center;
   text-align: center;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
   gap: 1rem;
   padding: 1.85rem 1.5rem 1.75rem;
   border-radius: var(--radius-lg);

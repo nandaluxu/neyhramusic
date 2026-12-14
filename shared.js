@@ -4799,7 +4799,7 @@
     isLoggedIn: isLoggedInUser,
     getStatsAuthHeaders,
     flushListeningStats,
-    promptLogin: (reason) => requireAuth(reason || 'mengakses statistik', document.activeElement),
+    promptLogin: (reason) => requireLogin(reason || 'mengakses statistik', document.activeElement),
     setPref(key, val) {
       P[key] = val;
       savePrefs();
