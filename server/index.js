@@ -468,10 +468,10 @@ api.get('/music/playlist', asyncHandler(async (req, res) => {
 const MUSIC_API_BASE = (process.env.MUSIC_API_BASE || 'https://api.neyhraplayground.my.id').replace(/\/+$/, '');
 const MUSIC_API_KEY = String(process.env.MUSIC_API_KEY || '').trim();
 
-const AUDIO_EXT_L1_MS = 30 * 60 * 1000;
-const AUDIO_EXT_L2_SEC = 25 * 60;
-const AUDIO_RES_L1_MS = 45 * 60 * 1000;
-const AUDIO_RES_L2_SEC = 35 * 60;
+const AUDIO_EXT_L1_MS = 10 * 60 * 1000;
+const AUDIO_EXT_L2_SEC = 8 * 60;
+const AUDIO_RES_L1_MS = 30 * 60 * 1000;
+const AUDIO_RES_L2_SEC = 25 * 60;
 const audioInFlight = new Map();
 
 async function resolveExternalAudio(id, refresh = false) {
@@ -614,19 +614,36 @@ api.get('/music/audio', asyncHandler(async (req, res) => {
   const id = extractVideoId(requireQuery(req.query.id || req.query.v, 'id'));
   if (!id) throw new HttpError('ID lagu tidak valid', 400);
   const refresh = req.query.refresh === '1';
+  const forceLocal = req.query.local === '1';
 
-  if (refresh) {
-    res.setHeader('Cache-Control', 'no-store');
-  } else {
-    res.setHeader('Cache-Control', 'public, max-age=600, s-maxage=900, stale-while-revalidate=1800');
-  }
-
-  if (MUSIC_API_KEY) {
-    const track = await resolveExternalAudio(id, refresh);
-    return res.json({ success: true, track });
+  if (MUSIC_API_KEY && !forceLocal) {
+    try {
+      const track = await resolveExternalAudio(id, refresh);
+      res.setHeader('Cache-Control', refresh ? 'no-store' : 'private, max-age=180');
+      return res.json({ success: true, track });
+    } catch (extErr) {
+      // Fallback gracefully to built-in 5-tier resolver if external music API fails or rate-limits
+      try {
+        const candidate = await resolveLocalCandidate(id, refresh);
+        res.setHeader('Cache-Control', 'no-store');
+        return res.json({
+          success: true,
+          track: {
+            id,
+            engine: candidate.engine,
+            mimeType: candidate.mimeType,
+            durationSeconds: candidate.durationSeconds,
+            proxyUrl: `/api/music/play?id=${encodeURIComponent(id)}&local=1${refresh ? '&refresh=1' : ''}`
+          }
+        });
+      } catch {
+        throw extErr;
+      }
+    }
   }
 
   const candidate = await resolveLocalCandidate(id, refresh);
+  res.setHeader('Cache-Control', refresh ? 'no-store' : 'private, max-age=300');
   res.json({
     success: true,
     track: {
@@ -634,7 +651,7 @@ api.get('/music/audio', asyncHandler(async (req, res) => {
       engine: candidate.engine,
       mimeType: candidate.mimeType,
       durationSeconds: candidate.durationSeconds,
-      proxyUrl: `/api/music/play?id=${encodeURIComponent(id)}${refresh ? '&refresh=1' : ''}`
+      proxyUrl: `/api/music/play?id=${encodeURIComponent(id)}${forceLocal ? '&local=1' : ''}${refresh ? '&refresh=1' : ''}`
     }
   });
 }));
@@ -644,11 +661,16 @@ api.get('/music/play', asyncHandler(async (req, res) => {
   const id = extractVideoId(requireQuery(req.query.id || req.query.v, 'id'));
   if (!id) throw new HttpError('ID lagu tidak valid', 400);
   const refresh = req.query.refresh === '1';
+  const forceLocal = req.query.local === '1';
 
-  if (MUSIC_API_KEY) {
-    const track = await resolveExternalAudio(id, refresh);
-    res.setHeader('Cache-Control', refresh ? 'no-store' : 'private, max-age=900');
-    return res.redirect(302, track.streamUrl);
+  if (MUSIC_API_KEY && !forceLocal) {
+    try {
+      const track = await resolveExternalAudio(id, refresh);
+      res.setHeader('Cache-Control', 'no-store');
+      return res.redirect(302, track.streamUrl);
+    } catch {
+      // Fall through to local verified audio proxy if external API fails
+    }
   }
 
   const range = req.headers.range || '';
@@ -781,6 +803,7 @@ app.use(express.static(ROOT_DIR, { index: 'index.html', extensions: ['html'] }))
 
 app.use((err, req, res, next) => {
   const status = err.status && err.status >= 400 && err.status < 600 ? err.status : 500;
+  res.setHeader('Cache-Control', 'no-store');
   res.status(status).json({
     success: false,
     error: err.message || 'Terjadi kesalahan pada server'

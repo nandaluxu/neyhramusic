@@ -90,7 +90,7 @@
   }
 
   /* ---------- 2-Tier Client Audio Stream Cache (L1 Memory + L2 sessionStorage + In-Flight Deduplication) ---------- */
-  const AUDIO_CACHE_TTL_MS = 25 * 60 * 1000;
+  const AUDIO_CACHE_TTL_MS = 8 * 60 * 1000;
   const AUDIO_MEM_MAX = 120;
   const AUDIO_SS_PREFIX = 'nm-audio:';
   const audioMemCache = new Map();
@@ -179,7 +179,7 @@
     }
 
     const params = refresh ? { id: videoId, refresh: '1' } : { id: videoId };
-    const p = request('/api/music/audio', params, { timeoutMs: opts.timeoutMs || 18000 })
+    const p = request('/api/music/audio', params, { timeoutMs: opts.timeoutMs || 22000 })
       .then((data) => {
         const track = data.track || {};
         const url = track.proxyUrl || `/api/music/play?id=${encodeURIComponent(videoId)}`;

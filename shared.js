@@ -829,10 +829,13 @@
   /* ---------- Floating Player & Accessible Dialogs ---------- */
   document.body.insertAdjacentHTML(
     'beforeend',
-    `<section class="player" id="nmPlayer" aria-label="Pemutar musik">
+    `<div class="nm-route-bar" id="nmRouteBar" aria-hidden="true"></div>
+    <section class="player" id="nmPlayer" aria-label="Pemutar musik">
+      <div class="player-edge-progress" aria-hidden="true"><div class="player-edge-progress-fill" id="nmEdgeProg"></div></div>
       <div class="player-now">
         <button type="button" class="player-cover-btn" id="nmPlayerCoverWrap" aria-label="Buka layar penuh lagu">
           ${mediaSlot({ src: '', alt: 'Sampul lagu diputar', label: '', cls: 'player-cover media-slot--sm', width: 48, height: 48, icon: 'note' })}
+          <span class="player-cover-eq" aria-hidden="true"><i></i><i></i><i></i></span>
           <span class="player-cover-expand">${I.expand}</span>
         </button>
         <div class="player-meta">
@@ -853,7 +856,10 @@
         </div>
         <div class="player-seek-row">
           <span class="time-label" id="nmCur">0:00</span>
-          <input type="range" class="range-slider" id="nmSeek" min="0" max="100" value="0" aria-label="Posisi putar lagu">
+          <div class="player-seek-wrap" id="nmSeekWrap">
+            <span class="seek-tooltip" id="nmSeekTip" aria-hidden="true">0:00</span>
+            <input type="range" class="range-slider" id="nmSeek" min="0" max="100" value="0" aria-label="Posisi putar lagu">
+          </div>
           <span class="time-label" id="nmTot">0:00</span>
         </div>
       </div>
@@ -3334,8 +3340,33 @@
   const nmFullSeekEl = $('#nmFullSeek');
   const nmFullCurEl = $('#nmFullCur');
   const nmFullTotEl = $('#nmFullTot');
+  const nmEdgeProgEl = $('#nmEdgeProg');
+  const nmPlayerEl = $('#nmPlayer');
+  const nmSeekTipEl = $('#nmSeekTip');
   let lastTickSec = -1;
   let lastTickDur = -1;
+  let lastPaintedTrackKey = '';
+
+  /* Hover seek time preview tooltip */
+  if (seekEl && nmSeekTipEl) {
+    const updateSeekTip = (e) => {
+      const t = cur();
+      const dur = t ? (t.d || (Number.isFinite(audio.duration) ? Math.floor(audio.duration) : 0)) : 0;
+      if (!dur) {
+        nmSeekTipEl.classList.remove('is-visible');
+        return;
+      }
+      const rect = seekEl.getBoundingClientRect();
+      if (!rect.width) return;
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      nmSeekTipEl.textContent = fmt(Math.floor(ratio * dur));
+      nmSeekTipEl.style.setProperty('--tip-x', `${(ratio * 100).toFixed(2)}%`);
+      nmSeekTipEl.classList.add('is-visible');
+    };
+    seekEl.addEventListener('pointermove', updateSeekTip);
+    seekEl.addEventListener('pointerleave', () => nmSeekTipEl.classList.remove('is-visible'));
+    seekEl.addEventListener('pointercancel', () => nmSeekTipEl.classList.remove('is-visible'));
+  }
 
   function tick() {
     const t = cur();
@@ -3377,13 +3408,30 @@
     }
     if (seekEl) syncSliderVisual(seekEl, pct);
     if (F.open && nmFullSeekEl) syncSliderVisual(nmFullSeekEl, pct);
+    if (nmEdgeProgEl) nmEdgeProgEl.style.setProperty('--progress', `${pct.toFixed(2)}%`);
 
     if (F.open && F.panel === 'lyrics') syncActiveLyricLine((S.pos || 0) * 1000);
     if (lyrDrawerOpen) syncDrawerLyricLine((S.pos || 0) * 1000);
   }
 
+  function triggerTrackSwapAnim() {
+    const targets = [$('#nmTitle'), $('#nmArtist'), $('#nmPlayerCoverWrap')];
+    for (const el of targets) {
+      if (!el) continue;
+      el.classList.remove('nm-track-swap');
+      void el.offsetWidth;
+      el.classList.add('nm-track-swap');
+    }
+  }
+
   function paint() {
     const t = cur();
+    const curTk = trackIdentity(t);
+    document.body.classList.toggle('is-playing', Boolean(S.playing && t));
+    if (curTk && curTk !== lastPaintedTrackKey) {
+      lastPaintedTrackKey = curTk;
+      triggerTrackSwapAnim();
+    }
     $('#nmTitle').textContent = t ? t.t : 'Pilih lagu untuk diputar';
     const artistEl = $('#nmArtist');
     artistEl.textContent = t ? t.a : 'NeyhraMusic';
@@ -3559,40 +3607,21 @@
     return Boolean(conn.saveData || conn.effectiveType === 'slow-2g' || conn.effectiveType === '2g');
   }
 
-  function warmNextTrackAudio(nextTrack) {
-    if (!nextTrack?.id || !window.NM_API?.prefetchAudioUrl) return;
-    if (nextTrack.id === loadedTrackId) return;
-    NM_API.prefetchAudioUrl(nextTrack.id).then((stream) => {
-      if (!stream?.url || isSlowOrSaveData()) return;
-      if (cur()?.id === nextTrack.id || preloadedTrackId === nextTrack.id) return;
-      preloadedTrackId = nextTrack.id;
-      try {
-        preloadAudio.preload = 'auto';
-        preloadAudio.src = stream.url;
-        preloadAudio.load();
-      } catch (e) {}
-    });
-  }
-
   function scheduleUpcomingPrefetch() {
     clearTimeout(prefetchTimer);
     if (!window.NM_API?.prefetchAudioUrl || !S.queue.length || S.queue.length < 2) return;
     if (isSlowOrSaveData()) return;
-    // Wait 1.2s so the active track gets full bandwidth first
+    // Wait 5s of stable playback before gently pre-resolving only the single next track URL
+    // (avoids rate-limiting external music APIs or opening competing audio streams)
     prefetchTimer = setTimeout(() => {
+      if (!S.playing) return;
       const len = S.queue.length;
       if (len < 2 || S.shuffle) return;
       const next1 = S.queue[(S.i + 1) % len];
       if (next1?.id && next1.id !== loadedTrackId) {
-        warmNextTrackAudio(next1);
+        NM_API.prefetchAudioUrl(next1.id);
       }
-      if (len > 2) {
-        const next2 = S.queue[(S.i + 2) % len];
-        if (next2?.id && next2.id !== loadedTrackId && next2.id !== next1?.id) {
-          NM_API.prefetchAudioUrl(next2.id);
-        }
-      }
-    }, 1200);
+    }, 5000);
   }
 
   async function startPlayback(seekStart = false) {
@@ -3615,6 +3644,7 @@
 
       const seq = ++loadSeq;
       retriedTrackId = null;
+      retryStage = 0;
       clearTimeout(prefetchTimer);
       try {
         audio.pause();
@@ -3712,7 +3742,21 @@
   });
 
   let retriedTrackId = null;
+  let retryStage = 0;
+  audio.addEventListener('waiting', () => {
+    nmPlayerEl?.classList.add('is-buffering');
+  });
+  audio.addEventListener('loadstart', () => {
+    if (S.playing) nmPlayerEl?.classList.add('is-buffering');
+  });
+  audio.addEventListener('canplay', () => {
+    nmPlayerEl?.classList.remove('is-buffering');
+  });
+  audio.addEventListener('pause', () => {
+    nmPlayerEl?.classList.remove('is-buffering');
+  });
   audio.addEventListener('playing', () => {
+    nmPlayerEl?.classList.remove('is-buffering');
     scheduleUpcomingPrefetch();
   });
 
@@ -3724,17 +3768,25 @@
     }
     if (retriedTrackId !== failedId) {
       retriedTrackId = failedId;
-      setPlayerStatus('Mencoba sumber audio cadangan...');
+      retryStage = 1;
+      setPlayerStatus('Menyegarkan sumber audio...');
       let fallbackUrl = `/api/music/play?id=${encodeURIComponent(failedId)}&refresh=1&t=${Date.now()}`;
       if (typeof window.NM_API?.getAudioUrl === 'function') {
         try {
-          const fresh = await window.NM_API.getAudioUrl(failedId, { refresh: true, timeoutMs: 15000 });
+          const fresh = await window.NM_API.getAudioUrl(failedId, { refresh: true, timeoutMs: 18000 });
           if (loadedTrackId !== failedId) return;
           if (fresh?.url) fallbackUrl = fresh.url;
         } catch (e) {}
       }
       if (loadedTrackId !== failedId) return;
       audio.src = fallbackUrl;
+      if (S.playing) audio.play().catch(() => {});
+      return;
+    }
+    if (retryStage === 1) {
+      retryStage = 2;
+      setPlayerStatus('Mencoba jalur audio cadangan...');
+      audio.src = `/api/music/play?id=${encodeURIComponent(failedId)}&local=1&refresh=1&t=${Date.now()}`;
       if (S.playing) audio.play().catch(() => {});
       return;
     }
@@ -3979,22 +4031,6 @@
       return Object.values(map).sort((a, b) => (b.followedAt || 0) - (a.followedAt || 0));
     },
     bindTrackContainer(container, getQueue, getSourceName) {
-      let hoverPrefetchTimer = null;
-      container.addEventListener('pointerover', (e) => {
-        if (e.pointerType && e.pointerType !== 'mouse') return;
-        const row = e.target.closest('.track-row');
-        if (!row || !window.NM_API?.prefetchAudioUrl) return;
-        const q = getQueue();
-        const item = q[Number(row.dataset.index)];
-        if (!item?.id) return;
-        clearTimeout(hoverPrefetchTimer);
-        hoverPrefetchTimer = setTimeout(() => {
-          window.NM_API.prefetchAudioUrl(item.id);
-        }, 140);
-      });
-      container.addEventListener('pointerout', (e) => {
-        if (e.target.closest('.track-row')) clearTimeout(hoverPrefetchTimer);
-      });
       container.addEventListener('contextmenu', (e) => {
         const row = e.target.closest('.track-row');
         if (!row) return;
@@ -4408,6 +4444,19 @@
     });
   }
 
+  const nmRouteBarEl = $('#nmRouteBar');
+  function setRouteBar(state) {
+    if (!nmRouteBarEl) return;
+    if (state === 'start') {
+      nmRouteBarEl.classList.remove('is-done');
+      void nmRouteBarEl.offsetWidth;
+      nmRouteBarEl.classList.add('is-active');
+    } else {
+      nmRouteBarEl.classList.remove('is-active');
+      nmRouteBarEl.classList.add('is-done');
+    }
+  }
+
   async function softNavigate(url, push = true) {
     const target = new URL(url, window.location.origin);
     if (target.origin !== window.location.origin) {
@@ -4418,6 +4467,7 @@
       window.location.href = target.href;
       return;
     }
+    setRouteBar('start');
     if (/^\/embed(\.html)?$/i.test(target.pathname)) {
       window.location.href = target.href;
       return;
@@ -4461,6 +4511,10 @@
       renderPlaylists();
       hydrateMediaSlots(curMain);
       enhanceSelects(curMain);
+      curMain.classList.remove('nm-page-enter');
+      void curMain.offsetWidth;
+      curMain.classList.add('nm-page-enter');
+      setRouteBar('done');
 
       /* Execute target page's inline script with scoped AbortController so old listeners auto-clean */
       const scripts = Array.from(parsed.querySelectorAll('body script:not([src])'));

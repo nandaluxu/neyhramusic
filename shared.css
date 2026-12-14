@@ -7146,3 +7146,253 @@ body.reduced-fx .public-pl-card:hover .public-pl-cover img {
     min-width: 44px;
   }
 }
+
+
+/* ==========================================================================
+   Swiss Zen Motion, Tactile Micro-Interactions & Player UI Polish
+   ========================================================================== */
+@keyframes nmTrackIn {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes nmTransFadeIn {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes nmBufferSweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(260%); }
+}
+
+@keyframes nmMiniEqBar {
+  0%, 100% { transform: scaleY(0.28); }
+  50% { transform: scaleY(1); }
+}
+
+@keyframes nmRouteProgress {
+  0% { transform: scaleX(0.08); opacity: 1; }
+  60% { transform: scaleX(0.72); opacity: 1; }
+  100% { transform: scaleX(0.95); opacity: 1; }
+}
+
+@keyframes nmCardReveal {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Top thin route-loading hairline during softNavigate */
+.nm-route-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--lime);
+  transform-origin: left center;
+  transform: scaleX(0);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 9999;
+  transition: transform 0.28s var(--ease), opacity 0.25s ease;
+}
+.nm-route-bar.is-active {
+  animation: nmRouteProgress 1.8s var(--ease) forwards;
+}
+.nm-route-bar.is-done {
+  transform: scaleX(1);
+  opacity: 0;
+  transition: transform 0.18s var(--ease), opacity 0.28s ease 0.14s;
+}
+
+/* Razor-thin progress & buffering hairline along top edge of floating player */
+.player {
+  overflow: visible;
+}
+.player-edge-progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: transparent;
+  overflow: hidden;
+  pointer-events: none;
+  border-radius: inherit;
+}
+.player-edge-progress-fill {
+  height: 100%;
+  width: var(--progress, 0%);
+  background: var(--lime);
+  opacity: 0.78;
+  transition: width 0.22s linear, opacity 0.2s ease;
+}
+.player.is-buffering .player-edge-progress-fill {
+  width: 38%;
+  opacity: 0.9;
+  animation: nmBufferSweep 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Minimalist 3-bar equalizer overlay on active player cover */
+.player-cover-eq {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+  padding: 2px 3px;
+  border-radius: 3px;
+  background: rgba(10, 10, 10, 0.78);
+  backdrop-filter: blur(4px);
+  opacity: 0;
+  transform: scale(0.85);
+  pointer-events: none;
+  transition: opacity 0.22s var(--ease), transform 0.22s var(--ease);
+}
+body.is-playing .player-cover-eq {
+  opacity: 1;
+  transform: scale(1);
+}
+.player-cover-eq i {
+  display: block;
+  width: 2px;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--lime);
+  transform-origin: bottom center;
+  animation: nmMiniEqBar 0.78s var(--ease) infinite;
+  animation-play-state: paused;
+}
+body.is-playing .player-cover-eq i {
+  animation-play-state: running;
+}
+.player-cover-eq i:nth-child(2) {
+  animation-duration: 0.62s;
+  animation-delay: -0.22s;
+}
+.player-cover-eq i:nth-child(3) {
+  animation-duration: 0.9s;
+  animation-delay: -0.45s;
+}
+
+/* Track-switch micro slide-up animation */
+.nm-track-swap {
+  animation: nmTrackIn 0.26s var(--ease) both;
+}
+
+/* Floating monospace seek time preview tooltip */
+.player-seek-wrap {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.player-seek-wrap .range-slider {
+  width: 100%;
+}
+.seek-tooltip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: var(--tip-x, 50%);
+  transform: translateX(-50%) translateY(4px);
+  padding: 2px 7px;
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 0.7rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+  transition: opacity 0.14s var(--ease), transform 0.14s var(--ease);
+  z-index: 20;
+}
+.seek-tooltip.is-visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* Tactile spring press on controls */
+.p-btn,
+.icon-control,
+.full-pill,
+.full-trans-icon {
+  transition: transform 0.16s var(--ease), background 0.16s var(--ease), color 0.16s var(--ease), border-color 0.16s var(--ease), opacity 0.16s var(--ease);
+}
+.p-btn:active,
+.icon-control:active,
+.full-pill:active,
+.full-trans-icon:active {
+  transform: scale(0.92);
+}
+.p-btn--play:hover {
+  transform: scale(1.06);
+}
+.p-btn--play:active {
+  transform: scale(0.94);
+}
+
+/* Fullscreen album cover subtle breathing scale (playing vs paused) */
+.full-cover {
+  transition: transform 0.48s var(--ease), box-shadow 0.48s var(--ease);
+  transform: scale(0.95);
+}
+body.is-playing .full-cover {
+  transform: scale(1);
+}
+
+/* Smoother synced lyrics focus & translation entrance */
+.lyric-line,
+.drawer-lyric-line {
+  transition: color 0.24s var(--ease), opacity 0.24s var(--ease), transform 0.28s var(--ease), background 0.18s var(--ease);
+  transform-origin: left center;
+}
+.lyric-line.is-active {
+  transform: translateX(4px) scale(1.015);
+}
+.drawer-lyric-line.is-active {
+  transform: translateX(3px);
+}
+.lyric-trans,
+.drawer-lyric-trans {
+  animation: nmTransFadeIn 0.24s var(--ease) both;
+}
+
+/* Subtle staggered reveal on freshly loaded page content */
+main.nm-page-enter .media-card:nth-child(-n+10),
+main.nm-page-enter .track-row:nth-child(-n+10) {
+  animation: nmCardReveal 0.32s var(--ease) both;
+}
+main.nm-page-enter .media-card:nth-child(2), main.nm-page-enter .track-row:nth-child(2) { animation-delay: 25ms; }
+main.nm-page-enter .media-card:nth-child(3), main.nm-page-enter .track-row:nth-child(3) { animation-delay: 50ms; }
+main.nm-page-enter .media-card:nth-child(4), main.nm-page-enter .track-row:nth-child(4) { animation-delay: 75ms; }
+main.nm-page-enter .media-card:nth-child(5), main.nm-page-enter .track-row:nth-child(5) { animation-delay: 100ms; }
+main.nm-page-enter .media-card:nth-child(6), main.nm-page-enter .track-row:nth-child(6) { animation-delay: 125ms; }
+main.nm-page-enter .media-card:nth-child(n+7), main.nm-page-enter .track-row:nth-child(n+7) { animation-delay: 150ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .nm-route-bar,
+  .player-edge-progress-fill,
+  .player-cover-eq i,
+  .nm-track-swap,
+  .lyric-trans,
+  .drawer-lyric-trans,
+  main.nm-page-enter .media-card,
+  main.nm-page-enter .track-row {
+    animation: none !important;
+    transition: none !important;
+  }
+  .full-cover,
+  .lyric-line.is-active,
+  .drawer-lyric-line.is-active {
+    transform: none !important;
+  }
+}
