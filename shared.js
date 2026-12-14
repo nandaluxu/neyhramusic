@@ -1798,6 +1798,7 @@
     if (!forceRetry && hasValidLyrics) {
       if (F.open && F.panel !== 'none') renderFullPanel();
       if (lyrDrawerOpen) renderLyricsDrawer();
+      autoTriggerActiveTranslations();
       return;
     }
 
@@ -1884,6 +1885,7 @@
         F.loading = false;
         if (F.open && F.panel !== 'none') renderFullPanel();
         if (lyrDrawerOpen) renderLyricsDrawer();
+        autoTriggerActiveTranslations();
       }
     }
   }
@@ -1902,6 +1904,32 @@
     return fetchCurrentTrackLyrics(forceRetry);
   }
 
+  const transInFlight = new Map();
+
+  async function requestTrackTranslation(reqTrackKey, lang) {
+    if (!F.lyrics?.lines?.length || F.lyrics.trackKey !== reqTrackKey) return null;
+    const tKey = `${reqTrackKey}|${lang}`;
+    if (F.transCache[tKey]) return F.transCache[tKey];
+    if (transInFlight.has(tKey)) return transInFlight.get(tKey);
+
+    const rawLines = F.lyrics.lines.map((l) => l.text);
+    const job = NM_API.translate(rawLines, lang)
+      .then((res) => {
+        const entry = {
+          provider: res.provider || 'Terjemahan',
+          translations: res.translations || []
+        };
+        F.transCache[tKey] = entry;
+        return entry;
+      })
+      .finally(() => {
+        if (transInFlight.get(tKey) === job) transInFlight.delete(tKey);
+      });
+
+    transInFlight.set(tKey, job);
+    return job;
+  }
+
   async function ensureTranslationLoaded() {
     const reqTrackKey = trackIdentity(cur());
     if (!F.lyrics?.lines?.length || F.lyrics.trackKey !== reqTrackKey) return;
@@ -1912,19 +1940,47 @@
     }
     fullPanelMeta.textContent = `Menerjemahkan lirik ke ${F.transLang.toUpperCase()}...`;
     try {
-      const rawLines = F.lyrics.lines.map((l) => l.text);
-      const res = await NM_API.translate(rawLines, F.transLang);
-      F.transCache[tKey] = {
-        provider: res.provider || 'Terjemahan',
-        translations: res.translations || []
-      };
+      await requestTrackTranslation(reqTrackKey, F.transLang);
     } catch (err) {
       if (trackIdentity(cur()) !== reqTrackKey) return;
-      F.transOn = false;
-      updateFullControls();
       announce(`Gagal menerjemahkan lirik: ${err.message}`);
     }
-    if (trackIdentity(cur()) === reqTrackKey) renderFullPanel();
+    if (trackIdentity(cur()) === reqTrackKey) {
+      if (F.open && F.panel === 'lyrics') renderFullPanel();
+      if (lyrDrawerOpen && lyrDrawerTransOn) renderLyricsDrawer();
+    }
+  }
+
+  async function ensureDrawerTranslationLoaded() {
+    const reqTrackKey = trackIdentity(cur());
+    if (!F.lyrics?.lines?.length || F.lyrics.trackKey !== reqTrackKey) return;
+    const lang = P.transLang || 'id';
+    const tKey = `${reqTrackKey}|${lang}`;
+    if (F.transCache[tKey]) {
+      renderLyricsDrawer();
+      return;
+    }
+    try {
+      await requestTrackTranslation(reqTrackKey, lang);
+    } catch (err) {
+      if (trackIdentity(cur()) !== reqTrackKey) return;
+      announce(`Gagal menerjemahkan lirik: ${err.message}`);
+    }
+    if (trackIdentity(cur()) === reqTrackKey) {
+      if (lyrDrawerOpen) renderLyricsDrawer();
+      if (F.open && F.panel === 'lyrics' && F.transOn) renderFullPanel();
+    }
+  }
+
+  function autoTriggerActiveTranslations() {
+    const curKey = trackIdentity(cur());
+    if (!F.lyrics?.lines?.length || F.lyrics.trackKey !== curKey) return;
+    if (F.open && F.panel === 'lyrics' && F.transOn) {
+      ensureTranslationLoaded();
+    }
+    if (lyrDrawerOpen && lyrDrawerTransOn) {
+      ensureDrawerTranslationLoaded();
+    }
   }
 
   function renderFullPanel() {
@@ -2667,23 +2723,11 @@
     else openLyricsDrawer(e.currentTarget);
   });
   $('#nmLyrDrawerClose')?.addEventListener('click', closeLyricsDrawer);
-  lyrDrawerTrans?.addEventListener('click', async () => {
-    const reqTrackKey = trackIdentity(cur());
+  lyrDrawerTrans?.addEventListener('click', () => {
     lyrDrawerTransOn = !lyrDrawerTransOn;
     lyrDrawerTrans.setAttribute('aria-pressed', String(lyrDrawerTransOn));
-    const lang = P.transLang || 'id';
-    const tKey = `${reqTrackKey}|${lang}`;
-    if (lyrDrawerTransOn && !F.transCache[tKey] && F.lyrics?.lines?.length && F.lyrics.trackKey === reqTrackKey) {
-      try {
-        const res = await NM_API.translate(F.lyrics.lines.map((l) => l.text), lang);
-        F.transCache[tKey] = { provider: res.provider, translations: res.translations || [] };
-      } catch (e) {
-        if (trackIdentity(cur()) !== reqTrackKey) return;
-        lyrDrawerTransOn = false;
-        lyrDrawerTrans.setAttribute('aria-pressed', 'false');
-      }
-    }
-    if (trackIdentity(cur()) === reqTrackKey) renderLyricsDrawer();
+    if (lyrDrawerTransOn) ensureDrawerTranslationLoaded();
+    else renderLyricsDrawer();
   });
 
   function openQueueDrawer(trigger) {
