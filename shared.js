@@ -198,18 +198,77 @@
   function recordTasteEvent(track, weight = 2) {
     if (!track || !track.t) return;
     const taste = loadTaste();
-    const primaryArtist = String(track.a || '').split(',')[0].trim();
-    if (primaryArtist && primaryArtist !== 'NeyhraMusic') {
-      taste.artistScores[primaryArtist] = (taste.artistScores[primaryArtist] || 0) + weight;
-      if (track.artistId) taste.artistIds[primaryArtist] = track.artistId;
-    }
+    const artists = String(track.a || '')
+      .split(/,|&|\bfeat\.?\b|\bft\.?\b/i)
+      .map((s) => s.trim())
+      .filter((s) => s && s !== 'NeyhraMusic');
+    artists.forEach((name, idx) => {
+      const w = idx === 0 ? weight : weight * 0.5;
+      taste.artistScores[name] = (taste.artistScores[name] || 0) + w;
+      if (idx === 0 && track.artistId) taste.artistIds[name] = track.artistId;
+    });
     if (track.id) {
       taste.recent = [
         { id: track.id, t: track.t, a: track.a, artistId: track.artistId || '', al: track.al || '', d: track.d || 0, img: track.img || '' },
         ...taste.recent.filter((r) => r.id !== track.id)
-      ].slice(0, 16);
+      ].slice(0, 20);
     }
     saveTaste(taste);
+  }
+
+  function recordImportedTracksToTaste(tracks) {
+    if (!Array.isArray(tracks) || !tracks.length) return;
+    const taste = loadTaste();
+    const isFirstTaste = !Object.keys(taste.artistScores).length && !taste.recent.length;
+    const baseWeight = isFirstTaste ? 4 : 2.5;
+    const perArtistCap = isFirstTaste ? 18 : 12;
+    const addedByArtist = {};
+
+    tracks.forEach((track) => {
+      if (!track || !track.t) return;
+      const artists = String(track.a || '')
+        .split(/,|&|\bfeat\.?\b|\bft\.?\b/i)
+        .map((s) => s.trim())
+        .filter((s) => s && s !== 'NeyhraMusic');
+      artists.forEach((name, idx) => {
+        const w = idx === 0 ? baseWeight : baseWeight * 0.5;
+        const already = addedByArtist[name] || 0;
+        const delta = Math.max(0, Math.min(w, perArtistCap - already));
+        if (delta > 0) {
+          taste.artistScores[name] = (taste.artistScores[name] || 0) + delta;
+          addedByArtist[name] = already + delta;
+        }
+        if (idx === 0 && track.artistId) taste.artistIds[name] = track.artistId;
+      });
+    });
+
+    /* Seed diverse imported tracks into taste.recent so /api/music/for-you updates immediately */
+    const seenSeedArtists = new Set();
+    const pickedSeeds = [];
+    for (const tr of tracks) {
+      if (!tr?.id) continue;
+      const primary = String(tr.a || '').split(',')[0].trim().toLowerCase();
+      if (!seenSeedArtists.has(primary) || pickedSeeds.length < 3) {
+        seenSeedArtists.add(primary);
+        pickedSeeds.push({
+          id: tr.id,
+          t: tr.t,
+          a: tr.a,
+          artistId: tr.artistId || '',
+          al: tr.al || '',
+          d: tr.d || 0,
+          img: tr.img || ''
+        });
+        if (pickedSeeds.length >= 6) break;
+      }
+    }
+    if (pickedSeeds.length) {
+      const pickedIds = new Set(pickedSeeds.map((s) => s.id));
+      taste.recent = [...pickedSeeds, ...taste.recent.filter((r) => !pickedIds.has(r.id))].slice(0, 20);
+    }
+
+    saveTaste(taste);
+    document.dispatchEvent(new CustomEvent('nm:taste-updated', { detail: getTasteProfile() }));
   }
 
   function getTasteProfile() {
@@ -2887,10 +2946,12 @@
       map[id] = { ...(map[id] || {}), cover: pendingImport.cover };
       savePlaylistMedia(map);
     }
+    NM.registerCatalog(pendingImport.tracks);
+    recordImportedTracksToTaste(pendingImport.tracks);
     save();
     renderPlaylists();
     importDialog.close();
-    toast(`Playlist "${name}" (${pendingImport.tracks.length} lagu) berhasil diimpor.`);
+    toast(`Playlist "${name}" (${pendingImport.tracks.length} lagu) berhasil diimpor & selera feed diperbarui.`);
     softNavigate(`playlist.html?id=${encodeURIComponent(id)}`);
   });
 
@@ -3322,6 +3383,7 @@
       renderPlaylists();
     },
     getTasteProfile,
+    recordTasteBatch: recordImportedTracksToTaste,
     resetSession() {
       try {
         sessionStorage.removeItem(KEY);
