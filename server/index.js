@@ -865,6 +865,7 @@ const AUDIO_EXT_L1_MS = 45 * 60 * 1000;
 const AUDIO_RES_L1_MS = 30 * 60 * 1000;
 const AUDIO_RES_L2_SEC = 25 * 60;
 const audioInFlight = new Map();
+let vpsAudioDownUntil = 0;
 
 async function fetchExternalAudioOnce(id, refresh = false) {
   const url = `${MUSIC_API_BASE}/api/music/audio?id=${encodeURIComponent(id)}${refresh ? '&refresh=1' : ''}`;
@@ -888,6 +889,9 @@ async function fetchExternalAudioOnce(id, refresh = false) {
 }
 
 async function resolveExternalAudio(id, refresh = false) {
+  if (!refresh && Date.now() < vpsAudioDownUntil) {
+    throw new HttpError('VPS music API sedang gangguan sementara (circuit breaker aktif)', 502);
+  }
   const cacheKey = `mext|${id}`;
   const flightKey = `ext|${id}`;
 
@@ -905,8 +909,13 @@ async function resolveExternalAudio(id, refresh = false) {
       track = await fetchExternalAudioOnce(id, refresh);
     } catch (firstErr) {
       // One automatic retry with refresh=1 after brief backoff for transient VPS hiccups
-      await new Promise((r) => setTimeout(r, 450));
-      track = await fetchExternalAudioOnce(id, true);
+      await new Promise((r) => setTimeout(r, 350));
+      try {
+        track = await fetchExternalAudioOnce(id, true);
+      } catch (secondErr) {
+        vpsAudioDownUntil = Date.now() + 45 * 1000;
+        throw secondErr;
+      }
     }
     cache.set(cacheKey, track, AUDIO_EXT_L1_MS);
     return track;
@@ -1009,9 +1018,13 @@ api.get('/music/audio', asyncHandler(async (req, res) => {
   const refresh = req.query.refresh === '1';
 
   if (MUSIC_API_KEY) {
-    const track = await resolveExternalAudio(id, refresh);
-    res.setHeader('Cache-Control', 'no-store');
-    return res.json({ success: true, track });
+    try {
+      const track = await resolveExternalAudio(id, refresh);
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ success: true, track });
+    } catch {
+      // VPS 502/down -> otomatis fallback ke multi-engine resolver lokal agar lagu tetap bisa diputar
+    }
   }
 
   const candidate = await resolveLocalCandidate(id, refresh);
@@ -1042,10 +1055,13 @@ api.get('/music/offline-chunk', asyncHandler(async (req, res) => {
   let targetUrl = '';
   let fallbackMime = 'audio/mp4';
   if (MUSIC_API_KEY) {
-    const track = await resolveExternalAudio(id, req.query.refresh === '1');
-    targetUrl = track.streamUrl;
-    fallbackMime = track.mimeType || 'audio/mp4';
-  } else {
+    try {
+      const track = await resolveExternalAudio(id, req.query.refresh === '1');
+      targetUrl = track.streamUrl;
+      fallbackMime = track.mimeType || 'audio/mp4';
+    } catch {}
+  }
+  if (!targetUrl) {
     const candidate = await resolveLocalCandidate(id, req.query.refresh === '1');
     targetUrl = candidate.url;
     fallbackMime = candidate.mimeType || 'audio/mp4';
@@ -1066,15 +1082,20 @@ api.get('/music/offline-chunk', asyncHandler(async (req, res) => {
   }
   // If still failing, force-refresh stream URL once (handles expired signed URL or cold VPS cache)
   if (!upstream || (!upstream.ok && upstream.status !== 206)) {
+    let freshUrl = '';
     if (MUSIC_API_KEY) {
-      const fresh = await resolveExternalAudio(id, true);
-      targetUrl = fresh.streamUrl;
-      fallbackMime = fresh.mimeType || fallbackMime;
-    } else {
+      try {
+        const fresh = await resolveExternalAudio(id, true);
+        freshUrl = fresh.streamUrl;
+        fallbackMime = fresh.mimeType || fallbackMime;
+      } catch {}
+    }
+    if (!freshUrl) {
       const fresh = await resolveLocalCandidate(id, true);
-      targetUrl = fresh.url;
+      freshUrl = fresh.url;
       fallbackMime = fresh.mimeType || fallbackMime;
     }
+    targetUrl = freshUrl;
     upstream = await fetchChunkUpstream(targetUrl, true).catch(() => null);
     if (!upstream || (!upstream.ok && upstream.status !== 206)) {
       upstream = await fetchChunkUpstream(targetUrl, false).catch(() => null);
@@ -1126,9 +1147,13 @@ api.get('/music/play', asyncHandler(async (req, res) => {
   const refresh = req.query.refresh === '1';
 
   if (MUSIC_API_KEY) {
-    const track = await resolveExternalAudio(id, refresh);
-    res.setHeader('Cache-Control', 'no-store');
-    return res.redirect(302, track.streamUrl);
+    try {
+      const track = await resolveExternalAudio(id, refresh);
+      res.setHeader('Cache-Control', 'no-store');
+      return res.redirect(302, track.streamUrl);
+    } catch {
+      // VPS 502/down -> otomatis lanjut ke Range-aware local proxy di bawah
+    }
   }
 
   const range = req.headers.range || '';
