@@ -7812,11 +7812,12 @@ body.reduced-fx .lyric-gap.is-active span {
 }
 
 /* === LISTENING STATS & LEADERBOARD === */
+/* ---------- Statistik & Leaderboard (Editorial Ledger Layout · antislop-ui + antislop-layoutmobile) ---------- */
 .stats-page {
   width: 100%;
   max-width: 1120px;
   margin: 0 auto;
-  padding: 0.25rem 0 2.5rem;
+  padding: 0.75rem 0 3.5rem;
 }
 
 .stats-hero {
@@ -7824,45 +7825,48 @@ body.reduced-fx .lyric-gap.is-active span {
   flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 1.25rem;
-  margin-bottom: 1.75rem;
+  gap: 1.5rem 2rem;
+  padding-bottom: 1.75rem;
+  margin-bottom: 2.5rem;
+  border-bottom: 1px solid var(--border);
 }
 
 .stats-hero-copy h1 {
-  font-size: clamp(1.65rem, 2.8vw, 2.15rem);
+  font-size: clamp(1.8rem, 3.2vw, 2.45rem);
   font-weight: 800;
-  letter-spacing: -0.03em;
-  line-height: 1.15;
-  margin: 0 0 0.45rem;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+  margin: 0 0 0.55rem;
 }
 
 .stats-hero-copy p {
   margin: 0;
-  font-size: 0.92rem;
+  font-size: 0.94rem;
   color: var(--text-muted);
-  line-height: 1.5;
-  max-width: 56ch;
+  line-height: 1.55;
+  max-width: 52ch;
 }
 
 .stats-tabs {
   display: inline-flex;
   padding: 4px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
   gap: 4px;
 }
 
 .stats-tab {
-  padding: 0.5rem 1rem;
-  border-radius: 9px;
+  min-height: 40px;
+  padding: 0.55rem 1.25rem;
+  border-radius: calc(var(--radius-md) - 3px);
   border: 0;
   background: transparent;
   color: var(--text-muted);
-  font-size: 0.84rem;
+  font-size: 0.86rem;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.18s ease, color 0.18s ease;
+  transition: background 0.16s var(--ease), color 0.16s var(--ease);
 }
 
 .stats-tab:hover {
@@ -7870,29 +7874,29 @@ body.reduced-fx .lyric-gap.is-active span {
 }
 
 .stats-tab.is-active {
-  background: rgba(255, 255, 255, 0.12);
-  color: var(--text);
+  background: var(--text);
+  color: var(--bg);
 }
 
+/* Signed-out Gate */
 .stats-gate {
-  max-width: 520px;
-  margin: 2.5rem auto;
-  padding: 2.25rem 2rem;
+  max-width: 540px;
+  margin: 3.5rem auto;
+  padding: 2.75rem 2.25rem;
   text-align: center;
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.025);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
 }
 
 .stats-gate-icon {
-  width: 50px;
-  height: 50px;
-  margin: 0 auto 1rem;
-  border-radius: 14px;
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 1.25rem;
+  border-radius: var(--radius-md);
   display: grid;
   place-items: center;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--surface-2);
   color: var(--text);
 }
 
@@ -7902,210 +7906,329 @@ body.reduced-fx .lyric-gap.is-active span {
 }
 
 .stats-gate h2 {
-  font-size: 1.2rem;
-  margin: 0 0 0.55rem;
-  letter-spacing: -0.02em;
+  font-size: 1.3rem;
+  font-weight: 800;
+  margin: 0 0 0.65rem;
+  letter-spacing: -0.025em;
 }
 
 .stats-gate p {
   color: var(--text-muted);
-  font-size: 0.9rem;
-  line-height: 1.6;
-  margin: 0 0 1.4rem;
+  font-size: 0.92rem;
+  line-height: 1.65;
+  margin: 0 0 1.75rem;
 }
 
 .stats-gate-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 0.7rem;
+  gap: 0.85rem;
 }
 
-.stats-kpi-grid {
+/* Editorial Overview Strip (Hero Metric + 3 Companion Metrics, Zero Nested Boxes) */
+.stats-overview {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1rem;
-  margin-bottom: 1.25rem;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.35fr);
+  gap: 2rem 3rem;
+  align-items: center;
+  padding: 0 0 2.5rem;
+  margin-bottom: 2.75rem;
+  border-bottom: 1px solid var(--border);
 }
 
-.stats-kpi-card,
-.stats-card {
-  background: rgba(255, 255, 255, 0.025);
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  border-radius: 16px;
-  padding: 1.3rem 1.4rem;
-}
-
-.stats-kpi-card {
+.stats-overview-lead {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 0.45rem;
 }
 
-.stats-kpi-label {
-  font-size: 0.72rem;
-  font-weight: 600;
+.stats-eyebrow {
+  font-size: 0.76rem;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   color: var(--text-muted);
 }
 
-.stats-kpi-value {
-  font-size: clamp(1.35rem, 2vw, 1.65rem);
+.stats-hero-metric {
+  font-size: clamp(2.4rem, 4.4vw, 3.45rem);
   font-weight: 800;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
   font-variant-numeric: tabular-nums;
   color: var(--text);
-  line-height: 1.2;
 }
 
-.stats-kpi-sub {
-  font-size: 0.78rem;
+.stats-overview-note {
+  margin: 0.25rem 0 0;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+  max-width: 44ch;
+}
+
+.stats-overview-note strong {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.stats-overview-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.5rem;
+  margin: 0;
+}
+
+.stats-metric-cell {
+  padding-left: 1.5rem;
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.stats-metric-cell dt {
+  font-size: 0.74rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--text-muted);
+}
+
+.stats-metric-cell dd {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.stats-metric-cell dd strong {
+  font-size: clamp(1.3rem, 2vw, 1.65rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.stats-metric-cell dd span {
+  font-size: 0.8rem;
   color: var(--text-muted);
   line-height: 1.45;
 }
 
-.stats-bento-row {
+/* Asymmetric Split Rows */
+.stats-split-row {
   display: grid;
+  gap: 2.25rem;
+  margin-bottom: 3rem;
+}
+
+.stats-split-row--chart {
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.stats-split-row--lists {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1.15rem;
-  margin-bottom: 1.25rem;
+  gap: 2.75rem;
+  margin-bottom: 0;
 }
 
-.stats-card-head {
+.stats-surface {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 1.75rem 1.85rem;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+}
+
+.stats-list-block {
+  min-width: 0;
+}
+
+.stats-section-head {
+  display: flex;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 0.75rem;
-  margin-bottom: 1.15rem;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
 }
 
-.stats-card-head h2 {
-  margin: 0;
-  font-size: 0.98rem;
+.stats-section-head h2 {
+  margin: 0 0 0.25rem;
+  font-size: 1.08rem;
   font-weight: 700;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
+  color: var(--text);
 }
 
-.stats-muted {
-  font-size: 0.78rem;
+.stats-section-sub {
+  margin: 0;
+  font-size: 0.82rem;
   color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.stats-total-pill {
+  font-size: 0.82rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  padding: 0.35rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  flex-shrink: 0;
 }
 
 .stats-empty-inline {
-  padding: 1.15rem 0.25rem;
-  font-size: 0.85rem;
+  padding: 1.5rem 0.25rem;
+  font-size: 0.88rem;
   color: var(--text-muted);
-  line-height: 1.55;
+  line-height: 1.6;
 }
 
+/* 7-Day Activity Bar Chart */
 .stats-chart {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 0.6rem;
+  gap: 0.85rem;
   align-items: end;
-  height: 148px;
-  padding-top: 0.25rem;
+  height: 196px;
+  padding-top: 0.5rem;
+  margin-top: auto;
 }
 
 .stats-chart-col {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.55rem;
   height: 100%;
 }
 
 .stats-chart-val {
-  font-size: 0.7rem;
+  font-size: 0.74rem;
+  font-weight: 600;
   color: var(--text-muted);
-  min-height: 1em;
+  min-height: 1.1em;
   font-variant-numeric: tabular-nums;
+}
+
+.stats-chart-col.is-peak .stats-chart-val {
+  color: var(--lime);
 }
 
 .stats-chart-bar-wrap {
   flex: 1;
   width: 100%;
-  max-width: 24px;
+  max-width: 32px;
   display: flex;
   align-items: flex-end;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  border-bottom: 1px solid var(--border);
 }
 
 .stats-chart-bar {
   width: 100%;
   border-radius: 6px 6px 2px 2px;
-  background: rgba(255, 255, 255, 0.1);
-  transition: height 0.35s ease;
+  background: rgba(255, 255, 255, 0.08);
+  transition: height 0.35s var(--ease);
 }
 
 .stats-chart-bar.is-filled {
-  background: var(--lime, var(--text));
+  background: rgba(255, 255, 255, 0.36);
+}
+
+.stats-chart-bar.is-peak {
+  background: var(--lime);
 }
 
 .stats-chart-day {
-  font-size: 0.74rem;
-  color: var(--text-muted);
-}
-
-.stats-badges-wrap {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.55rem;
-}
-
-.stats-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.45rem 0.8rem;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
   font-size: 0.78rem;
+  font-weight: 600;
   color: var(--text-muted);
 }
 
-.stats-badge strong {
+.stats-chart-col.is-peak .stats-chart-day {
   color: var(--text);
-  font-weight: 600;
 }
 
+/* Badges List (Flat Hairline Rows, No Nested Pills) */
+.stats-badge-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.stats-badge-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.85rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.stats-badge-item:first-child {
+  padding-top: 0.25rem;
+  border-top: 0;
+}
+
+.stats-badge-name {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.stats-badge-desc {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+/* Spacious Borderless Ranking Rows (Artists, Tracks, Leaderboard #4+) */
 .stats-rank-list {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
 }
 
 .stats-rank-row {
   display: flex;
   align-items: center;
-  gap: 0.85rem;
+  gap: 1rem;
   width: 100%;
-  padding: 0.65rem 0.75rem;
-  border-radius: 12px;
+  min-height: 64px;
+  padding: 0.85rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 0;
+  border-bottom: 1px solid var(--border);
   background: transparent;
-  border: 1px solid transparent;
   color: var(--text);
   text-decoration: none;
   text-align: left;
   cursor: pointer;
-  transition: background 0.16s ease, border-color 0.16s ease;
+  transition: background 0.16s var(--ease);
+}
+
+.stats-rank-row:last-child {
+  border-bottom-color: transparent;
 }
 
 .stats-rank-row:hover {
-  background: rgba(255, 255, 255, 0.045);
-  border-color: rgba(255, 255, 255, 0.08);
+  background: var(--surface);
 }
 
 .stats-rank-row.is-me {
-  background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(255, 255, 255, 0.18);
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
 }
 
 .stats-rank-num {
-  width: 24px;
-  font-size: 0.8rem;
+  width: 28px;
+  font-size: 0.86rem;
   font-weight: 700;
   color: var(--text-muted);
   text-align: center;
@@ -8113,35 +8236,39 @@ body.reduced-fx .lyric-gap.is-active span {
   font-variant-numeric: tabular-nums;
 }
 
+.stats-rank-num.is-top {
+  color: var(--lime);
+}
+
 .stats-avatar {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border-radius: 999px;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--surface-2);
   display: grid;
   place-items: center;
-  font-size: 0.78rem;
+  font-size: 0.82rem;
   font-weight: 700;
   color: var(--text);
   flex-shrink: 0;
 }
 
 .stats-avatar--sq {
-  border-radius: 9px;
+  border-radius: 8px;
 }
 
 .stats-avatar--lg {
-  width: 56px;
-  height: 56px;
-  font-size: 1rem;
+  width: 64px;
+  height: 64px;
+  font-size: 1.1rem;
 }
 
 .stats-avatar img {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  display: block;
 }
 
 .stats-row-main {
@@ -8149,19 +8276,20 @@ body.reduced-fx .lyric-gap.is-active span {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.28rem;
+  gap: 0.38rem;
 }
 
 .stats-row-title {
-  font-size: 0.89rem;
+  font-size: 0.94rem;
   font-weight: 600;
+  color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .stats-row-sub {
-  font-size: 0.77rem;
+  font-size: 0.8rem;
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -8172,7 +8300,7 @@ body.reduced-fx .lyric-gap.is-active span {
   height: 4px;
   width: 100%;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.08);
   overflow: hidden;
 }
 
@@ -8180,69 +8308,89 @@ body.reduced-fx .lyric-gap.is-active span {
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: var(--lime, var(--text));
+  background: rgba(255, 255, 255, 0.42);
+}
+
+.stats-bar-fill.is-top {
+  background: var(--lime);
 }
 
 .stats-row-metrics {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 0.14rem;
+  gap: 0.2rem;
   flex-shrink: 0;
-  font-size: 0.76rem;
+  font-size: 0.78rem;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .stats-row-metrics strong {
   color: var(--text);
-  font-size: 0.85rem;
+  font-size: 0.9rem;
+  font-weight: 700;
 }
 
-/* Leaderboard */
+/* ---------- Leaderboard Global ---------- */
 .lb-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.85rem;
-  margin-bottom: 1.25rem;
+  gap: 1rem;
+  margin-bottom: 2.25rem;
 }
 
 .lb-sort-pills {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 0.45rem;
+  gap: 0.6rem;
 }
 
 .lb-pill {
-  padding: 0.45rem 0.95rem;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.03);
+  min-height: 44px;
+  padding: 0.55rem 1.15rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: transparent;
   color: var(--text-muted);
-  font-size: 0.82rem;
+  font-size: 0.86rem;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+  transition: background 0.16s var(--ease), color 0.16s var(--ease), border-color 0.16s var(--ease);
 }
 
 .lb-pill:hover {
   color: var(--text);
-  border-color: rgba(255, 255, 255, 0.16);
+  border-color: var(--border-strong);
 }
 
 .lb-pill.is-active {
-  background: rgba(255, 255, 255, 0.12);
-  color: var(--text);
-  border-color: rgba(255, 255, 255, 0.22);
+  background: var(--text);
+  color: var(--bg);
+  border-color: var(--text);
 }
 
+.lb-refresh-btn {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 1rem;
+}
+
+.lb-refresh-btn.is-spinning svg {
+  animation: spin 0.8s linear infinite;
+}
+
+/* Stepped Top 3 Podium (#2 left, #1 elevated center, #3 right on desktop) */
 .lb-podium {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1rem;
-  margin-bottom: 1.25rem;
+  align-items: end;
+  gap: 1.5rem;
+  margin-bottom: 2.75rem;
 }
 
 .lb-podium-card {
@@ -8251,75 +8399,342 @@ body.reduced-fx .lyric-gap.is-active span {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 0.5rem;
-  padding: 1.5rem 1.2rem 1.35rem;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.025);
-  border: 1px solid rgba(255, 255, 255, 0.075);
+  gap: 1rem;
+  padding: 1.85rem 1.5rem 1.75rem;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.lb-podium-card.lb-rank-2 {
+  order: 1;
 }
 
 .lb-podium-card.lb-rank-1 {
-  background: rgba(255, 255, 255, 0.045);
-  border-color: rgba(255, 255, 255, 0.18);
+  order: 2;
+  padding: 2.35rem 1.65rem 2.1rem;
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+}
+
+.lb-podium-card.lb-rank-3 {
+  order: 3;
 }
 
 .lb-podium-card.is-me {
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.24) inset;
+  border-color: var(--lime);
+}
+
+.lb-podium-top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
 }
 
 .lb-crown {
-  font-size: 0.74rem;
+  font-size: 0.78rem;
   font-weight: 800;
-  padding: 0.2rem 0.6rem;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
+  letter-spacing: 0.04em;
+  padding: 0.28rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
   color: var(--text);
+  font-variant-numeric: tabular-nums;
 }
 
 .lb-rank-1 .lb-crown {
-  background: var(--text);
+  background: var(--lime);
   color: var(--bg);
 }
 
+.lb-podium-identity {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.85rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.lb-rank-1 .stats-avatar--lg {
+  width: 76px;
+  height: 76px;
+  font-size: 1.25rem;
+}
+
+.lb-podium-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.28rem;
+  width: 100%;
+  min-width: 0;
+}
+
 .lb-name {
-  font-size: 0.95rem;
+  font-size: 1.05rem;
   font-weight: 700;
+  color: var(--text);
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.lb-sub {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lb-podium-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.22rem;
+  padding-top: 0.85rem;
+  width: 100%;
+  border-top: 1px solid var(--border);
+}
+
 .lb-metric {
-  font-size: 1.05rem;
+  font-size: 1.22rem;
   font-weight: 800;
+  letter-spacing: -0.025em;
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 
-.lb-sub {
+.lb-rank-1 .lb-metric {
+  font-size: 1.38rem;
+}
+
+.lb-stat-meta {
   font-size: 0.78rem;
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .lb-me-tag {
-  display: inline-block;
-  margin-left: 0.35rem;
-  padding: 0.1rem 0.45rem;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.16rem 0.5rem;
   border-radius: 6px;
-  font-size: 0.68rem;
+  font-size: 0.7rem;
   font-weight: 700;
-  background: rgba(255, 255, 255, 0.14);
-  color: var(--text);
+  background: var(--lime);
+  color: var(--bg);
   vertical-align: middle;
 }
 
-@media (max-width: 960px) {
-  .stats-kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+.stats-row-title .lb-me-tag {
+  margin-left: 0.45rem;
+}
+
+/* Leaderboard #4+ Clean List */
+.lb-list-section {
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
+}
+
+.lb-list-head {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: 1rem;
+  padding: 0 0.85rem 0.75rem;
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+}
+
+/* State 2: Tablet / Small Laptop (<= 1024px) */
+@media (max-width: 1024px) {
+  .stats-overview {
+    grid-template-columns: 1fr;
+    gap: 1.75rem;
   }
-  .stats-bento-row,
+
+  .stats-overview-metrics {
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .stats-metric-cell:first-child {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .stats-split-row--chart,
+  .stats-split-row--lists {
+    grid-template-columns: 1fr;
+    gap: 2rem;
+  }
+}
+
+/* State 3: Narrow Tablet & Phone (<= 760px) -> Natural #1-#2-#3 Horizontal Podium */
+@media (max-width: 760px) {
   .lb-podium {
     grid-template-columns: 1fr;
+    gap: 0.85rem;
+    margin-bottom: 2rem;
+  }
+
+  .lb-podium-card,
+  .lb-podium-card.lb-rank-1,
+  .lb-podium-card.lb-rank-2,
+  .lb-podium-card.lb-rank-3 {
+    order: 0;
+    flex-direction: row;
+    align-items: center;
+    text-align: left;
+    padding: 1.05rem 1.1rem;
+    gap: 0.9rem;
+  }
+
+  .lb-podium-top {
+    flex-direction: column;
+    flex-shrink: 0;
+  }
+
+  .lb-podium-identity {
+    flex-direction: row;
+    align-items: center;
+    flex: 1;
+    gap: 0.8rem;
+  }
+
+  .lb-podium-text {
+    align-items: flex-start;
+  }
+
+  .lb-rank-1 .stats-avatar--lg,
+  .stats-avatar--lg {
+    width: 48px;
+    height: 48px;
+    font-size: 0.9rem;
+  }
+
+  .lb-podium-stat {
+    width: auto;
+    padding-top: 0;
+    border-top: 0;
+    align-items: flex-end;
+    flex-shrink: 0;
+  }
+
+  .lb-metric,
+  .lb-rank-1 .lb-metric {
+    font-size: 0.98rem;
+  }
+
+  .lb-list-head {
+    display: none;
+  }
+}
+
+/* State 4: Phone (<= 640px) -> Mobile Type Scale, 44px Tap Targets, Generous Breathing Room */
+@media (max-width: 640px) {
+  .stats-page {
+    padding: 0.35rem 0 2.5rem;
+  }
+
+  .stats-hero {
+    gap: 1.15rem;
+    padding-bottom: 1.35rem;
+    margin-bottom: 1.75rem;
+  }
+
+  .stats-tabs {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stats-tab {
+    min-height: 44px;
+    padding: 0.5rem 0.75rem;
+  }
+
+  .stats-overview {
+    gap: 1.35rem;
+    padding-bottom: 1.75rem;
+    margin-bottom: 2rem;
+  }
+
+  .stats-overview-metrics {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+    padding-top: 1.25rem;
+  }
+
+  .stats-metric-cell {
+    padding-left: 0;
+    padding-top: 0.9rem;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .stats-metric-cell:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .stats-metric-cell dd {
+    align-items: flex-end;
+    text-align: right;
+  }
+
+  .stats-surface {
+    padding: 1.25rem 1.15rem;
+  }
+
+  .stats-chart {
+    height: 164px;
+    gap: 0.45rem;
+  }
+
+  .stats-rank-row {
+    padding: 0.8rem 0.5rem;
+    gap: 0.75rem;
+  }
+
+  .lb-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75rem;
+    margin-bottom: 1.5rem;
+  }
+
+  .lb-sort-pills {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.45rem;
+  }
+
+  .lb-pill {
+    padding: 0.45rem 0.4rem;
+    font-size: 0.78rem;
+    text-align: center;
+  }
+
+  .lb-refresh-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .stats-gate {
+    margin: 1.5rem auto;
+    padding: 2rem 1.35rem;
   }
 }

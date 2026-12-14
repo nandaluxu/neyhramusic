@@ -52,7 +52,10 @@
                 <button type="button" class="lb-pill" data-sort="plays">Total Putaran</button>
                 <button type="button" class="lb-pill" data-sort="streak">Streak Terpanjang</button>
               </div>
-              <button type="button" class="btn btn-secondary btn-sm" id="lbRefreshBtn">Muat ulang</button>
+              <button type="button" class="btn btn-secondary lb-refresh-btn" id="lbRefreshBtn">
+                <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path class="s" d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path class="s" d="M21 3v5h-5"/></svg>
+                <span>Muat ulang</span>
+              </button>
             </div>
             <div id="leaderboardRoot">
               <div class="state-box">
@@ -161,29 +164,36 @@
 
       function renderMyStats(st) {
         const last7 = Array.isArray(st.last7Days) ? st.last7Days : [];
-        const maxDaySec = Math.max(60, ...last7.map((d) => Number(d.seconds) || 0));
+        const rawMaxSec = Math.max(0, ...last7.map((d) => Number(d.seconds) || 0));
+        const maxDaySec = Math.max(60, rawMaxSec);
         const total7Sec = last7.reduce((sum, d) => sum + (Number(d.seconds) || 0), 0);
         const avgDailySec = Math.round(total7Sec / 7);
         const maxArtistSec = Math.max(1, ...(st.topArtists || []).map((a) => Number(a.seconds) || 0));
 
         const badgesHtml = (st.badges || []).length
-          ? st.badges.map((b) => `<span class="stats-badge" title="${NM.esc(b.desc)}"><strong>${NM.esc(b.name)}</strong><span>${NM.esc(b.desc)}</span></span>`).join('')
-          : `<div class="stats-empty-inline">Putar musik minimal 10 menit untuk membuka lencana pertamamu.</div>`;
+          ? `<ul class="stats-badge-list">
+              ${st.badges.map((b) => `
+                <li class="stats-badge-item">
+                  <strong class="stats-badge-name">${NM.esc(b.name)}</strong>
+                  <span class="stats-badge-desc">${NM.esc(b.desc)}</span>
+                </li>`).join('')}
+            </ul>`
+          : `<div class="stats-empty-inline">Putar musik minimal 10 menit untuk membuka lencana pencapaian pertamamu.</div>`;
 
         const artistsHtml = (st.topArtists || []).length
           ? st.topArtists.map((a, idx) => {
               const pct = Math.max(6, Math.round(((Number(a.seconds) || 0) / maxArtistSec) * 100));
-              const href = NM.artistHref ? NM.artistHref(a.name, a.artistId || '') : `/artis?q=${encodeURIComponent(a.name)}`;
+              const href = NM.artistHref ? NM.artistHref(a.artistId || '') : `/cari?q=${encodeURIComponent(a.name)}`;
               const av = a.img
-                ? `<img src="${NM.esc(a.img)}" alt="" loading="lazy">`
+                ? `<img src="${NM.esc(a.img)}" alt="" width="44" height="44" loading="lazy">`
                 : `<span>${NM.esc(initials(a.name))}</span>`;
               return `
                 <a class="stats-rank-row" href="${NM.esc(href)}">
-                  <span class="stats-rank-num">${idx + 1}</span>
+                  <span class="stats-rank-num${idx === 0 ? ' is-top' : ''}">${idx + 1}</span>
                   <span class="stats-avatar">${av}</span>
                   <span class="stats-row-main">
                     <span class="stats-row-title">${NM.esc(a.name)}</span>
-                    <span class="stats-bar-track"><span class="stats-bar-fill" style="width:${pct}%"></span></span>
+                    <span class="stats-bar-track"><span class="stats-bar-fill${idx === 0 ? ' is-top' : ''}" style="width:${pct}%"></span></span>
                   </span>
                   <span class="stats-row-metrics">
                     <strong>${fmtDurationLong(a.seconds)}</strong>
@@ -196,11 +206,11 @@
         const tracksHtml = (st.topTracks || []).length
           ? st.topTracks.map((t, idx) => {
               const av = t.img
-                ? `<img src="${NM.esc(t.img)}" alt="" loading="lazy">`
+                ? `<img src="${NM.esc(t.img)}" alt="" width="44" height="44" loading="lazy">`
                 : `<span>${NM.esc(initials(t.title))}</span>`;
               return `
                 <button type="button" class="stats-rank-row stats-track-btn" data-play-idx="${idx}">
-                  <span class="stats-rank-num">${idx + 1}</span>
+                  <span class="stats-rank-num${idx === 0 ? ' is-top' : ''}">${idx + 1}</span>
                   <span class="stats-avatar stats-avatar--sq">${av}</span>
                   <span class="stats-row-main">
                     <span class="stats-row-title">${NM.esc(t.title)}</span>
@@ -214,45 +224,56 @@
             }).join('')
           : `<div class="stats-empty-inline">Belum ada lagu tercatat. Lagu dihitung setelah diputar minimal 15 detik.</div>`;
 
-        myStatsRoot.innerHTML = `
-          <div class="stats-kpi-grid">
-            <article class="stats-kpi-card">
-              <span class="stats-kpi-label">Total Waktu Dengar</span>
-              <strong class="stats-kpi-value">${fmtDurationLong(st.totalSeconds)}</strong>
-              <span class="stats-kpi-sub">Rata-rata ${fmtDurationLong(avgDailySec)} / hari</span>
-            </article>
-            <article class="stats-kpi-card">
-              <span class="stats-kpi-label">Total Putaran</span>
-              <strong class="stats-kpi-value">${(Number(st.totalPlays) || 0).toLocaleString('id-ID')}x</strong>
-              <span class="stats-kpi-sub">${st.uniqueTracks || 0} lagu · ${st.uniqueArtists || 0} artis</span>
-            </article>
-            <article class="stats-kpi-card">
-              <span class="stats-kpi-label">Streak Harian</span>
-              <strong class="stats-kpi-value">${st.streak?.currentDays || 0} Hari</strong>
-              <span class="stats-kpi-sub">Rekor terbaik ${st.streak?.longestDays || 0} hari</span>
-            </article>
-            <article class="stats-kpi-card">
-              <span class="stats-kpi-label">Gaya Pendengar</span>
-              <strong class="stats-kpi-value">${NM.esc(st.persona?.title || 'Pendengar Baru')}</strong>
-              <span class="stats-kpi-sub">${st.myRank ? `Peringkat #${st.myRank} · ` : ''}${NM.esc(st.persona?.desc || '')}</span>
-            </article>
-          </div>
+        const personaLine = [
+          st.persona?.title || 'Pendengar Baru',
+          st.myRank ? `Peringkat #${st.myRank} global` : ''
+        ].filter(Boolean).join(' · ');
 
-          <div class="stats-bento-row">
-            <section class="stats-card">
-              <div class="stats-card-head">
-                <h2>Aktivitas 7 Hari Terakhir</h2>
-                <span class="stats-muted">${fmtDurationLong(total7Sec)}</span>
+        myStatsRoot.innerHTML = `
+          <section class="stats-overview" aria-label="Ringkasan utama">
+            <div class="stats-overview-lead">
+              <span class="stats-eyebrow">Total Waktu Dengar</span>
+              <strong class="stats-hero-metric">${fmtDurationLong(st.totalSeconds)}</strong>
+              <p class="stats-overview-note">
+                <strong>${NM.esc(personaLine)}</strong>${st.persona?.desc ? ` — ${NM.esc(st.persona.desc)}` : ''}
+              </p>
+            </div>
+            <dl class="stats-overview-metrics">
+              <div class="stats-metric-cell">
+                <dt>Total Putaran</dt>
+                <dd><strong>${(Number(st.totalPlays) || 0).toLocaleString('id-ID')}x</strong><span>${st.uniqueTracks || 0} lagu · ${st.uniqueArtists || 0} artis</span></dd>
+              </div>
+              <div class="stats-metric-cell">
+                <dt>Streak Harian</dt>
+                <dd><strong>${st.streak?.currentDays || 0} Hari</strong><span>Rekor terbaik ${st.streak?.longestDays || 0} hari</span></dd>
+              </div>
+              <div class="stats-metric-cell">
+                <dt>Rata-rata Harian</dt>
+                <dd><strong>${fmtDurationLong(avgDailySec)}</strong><span>${fmtDurationLong(total7Sec)} dalam 7 hari</span></dd>
+              </div>
+            </dl>
+          </section>
+
+          <div class="stats-split-row stats-split-row--chart">
+            <section class="stats-surface">
+              <div class="stats-section-head">
+                <div>
+                  <h2>Durasi dengar 7 hari terakhir</h2>
+                  <p class="stats-section-sub">Hari paling aktif ditandai aksen terang</p>
+                </div>
+                <span class="stats-total-pill">${fmtDurationLong(total7Sec)}</span>
               </div>
               <div class="stats-chart">
                 ${last7.map((d) => {
-                  const hasVal = d.seconds > 0;
-                  const hPct = hasVal ? Math.max(10, Math.round((d.seconds / maxDaySec) * 100)) : 0;
+                  const sec = Number(d.seconds) || 0;
+                  const hasVal = sec > 0;
+                  const isPeak = rawMaxSec > 0 && sec === rawMaxSec;
+                  const hPct = hasVal ? Math.max(12, Math.round((sec / maxDaySec) * 100)) : 0;
                   return `
-                    <div class="stats-chart-col" title="${NM.esc(d.date)}: ${fmtDurationLong(d.seconds)}">
-                      <span class="stats-chart-val">${d.seconds >= 60 ? Math.round(d.seconds / 60) + 'm' : ''}</span>
+                    <div class="stats-chart-col${isPeak ? ' is-peak' : ''}" title="${NM.esc(d.date)}: ${fmtDurationLong(sec)}">
+                      <span class="stats-chart-val">${sec >= 60 ? Math.round(sec / 60) + 'm' : (sec > 0 ? '<1m' : '')}</span>
                       <div class="stats-chart-bar-wrap">
-                        <div class="stats-chart-bar${hasVal ? ' is-filled' : ''}" style="height:${hasVal ? hPct + '%' : '3px'}"></div>
+                        <div class="stats-chart-bar${hasVal ? ' is-filled' : ''}${isPeak ? ' is-peak' : ''}" style="height:${hasVal ? hPct + '%' : '3px'}"></div>
                       </div>
                       <span class="stats-chart-day">${NM.esc(fmtShortDay(d.date))}</span>
                     </div>`;
@@ -260,28 +281,34 @@
               </div>
             </section>
 
-            <section class="stats-card">
-              <div class="stats-card-head">
-                <h2>Lencana Pencapaian</h2>
-                <span class="stats-muted">${(st.badges || []).length} terbuka</span>
+            <section class="stats-surface">
+              <div class="stats-section-head">
+                <div>
+                  <h2>Lencana Pencapaian</h2>
+                  <p class="stats-section-sub">${(st.badges || []).length} pencapaian terbuka</p>
+                </div>
               </div>
-              <div class="stats-badges-wrap">${badgesHtml}</div>
+              ${badgesHtml}
             </section>
           </div>
 
-          <div class="stats-bento-row">
-            <section class="stats-card">
-              <div class="stats-card-head">
-                <h2>Artis Teratas</h2>
-                <span class="stats-muted">Durasi dengar</span>
+          <div class="stats-split-row stats-split-row--lists">
+            <section class="stats-list-block">
+              <div class="stats-section-head">
+                <div>
+                  <h2>Artis Teratas</h2>
+                  <p class="stats-section-sub">Diurutkan berdasarkan durasi dengar</p>
+                </div>
               </div>
               <div class="stats-rank-list">${artistsHtml}</div>
             </section>
 
-            <section class="stats-card">
-              <div class="stats-card-head">
-                <h2>Lagu Paling Sering Diputar</h2>
-                <span class="stats-muted">Klik untuk putar</span>
+            <section class="stats-list-block">
+              <div class="stats-section-head">
+                <div>
+                  <h2>Lagu Paling Sering Diputar</h2>
+                  <p class="stats-section-sub">Ketuk lagu untuk langsung memutar</p>
+                </div>
               </div>
               <div class="stats-rank-list">${tracksHtml}</div>
             </section>
@@ -305,7 +332,9 @@
       }
 
       async function loadLeaderboard() {
-        leaderboardRoot.innerHTML = `<div class="state-box"><div class="state-title">Memuat leaderboard...</div></div>`;
+        const refreshBtn = document.getElementById('lbRefreshBtn');
+        refreshBtn?.classList.add('is-spinning');
+        leaderboardRoot.innerHTML = `<div class="state-box"><div class="state-title">Memuat leaderboard...</div><p class="state-desc">Mengambil peringkat pendengar teratas.</p></div>`;
         try {
           const res = await NM_API.statsLeaderboard(currentSort, 30);
           const list = Array.isArray(res?.leaderboard) ? res.leaderboard : [];
@@ -327,31 +356,49 @@
             return fmtDurationLong(row.totalSeconds);
           };
 
+          const sortColLabel =
+            currentSort === 'plays' ? 'Total Putaran' : currentSort === 'streak' ? 'Streak Terpanjang' : 'Waktu Dengar';
+
           const podiumHtml = `
-            <div class="lb-podium">
+            <div class="lb-podium" aria-label="Tiga besar pendengar">
               ${podium.map((row) => {
                 const isMe = myAcct && row.accountId && row.accountId.toUpperCase() === myAcct;
                 const av = row.avatar
-                  ? `<img src="${NM.esc(row.avatar)}" alt="" loading="lazy">`
+                  ? `<img src="${NM.esc(row.avatar)}" alt="" width="64" height="64" loading="lazy">`
                   : `<span>${NM.esc(initials(row.name))}</span>`;
                 return `
                   <article class="lb-podium-card lb-rank-${row.rank}${isMe ? ' is-me' : ''}">
-                    <span class="lb-crown">#${row.rank}</span>
-                    <span class="stats-avatar stats-avatar--lg">${av}</span>
-                    <strong class="lb-name">${NM.esc(row.name)}${isMe ? ' <span class="lb-me-tag">Kamu</span>' : ''}</strong>
-                    <span class="lb-metric">${NM.esc(metricFor(row))}</span>
-                    <span class="lb-sub">${row.topArtistName ? `Favorit: ${NM.esc(row.topArtistName)}` : `${row.totalPlays || 0}x diputar`}</span>
+                    <div class="lb-podium-top">
+                      <span class="lb-crown">#${row.rank}</span>
+                      ${isMe ? '<span class="lb-me-tag">Kamu</span>' : ''}
+                    </div>
+                    <div class="lb-podium-identity">
+                      <span class="stats-avatar stats-avatar--lg">${av}</span>
+                      <div class="lb-podium-text">
+                        <strong class="lb-name">${NM.esc(row.name)}</strong>
+                        <span class="lb-sub">${row.topArtistName ? `Favorit: ${NM.esc(row.topArtistName)}` : `${row.totalPlays || 0}x diputar`}</span>
+                      </div>
+                    </div>
+                    <div class="lb-podium-stat">
+                      <strong class="lb-metric">${NM.esc(metricFor(row))}</strong>
+                      <span class="lb-stat-meta">${fmtDurationLong(row.totalSeconds)} · ${row.totalPlays || 0}x</span>
+                    </div>
                   </article>`;
               }).join('')}
             </div>`;
 
           const listHtml = rest.length
-            ? `<div class="stats-card lb-table-card">
+            ? `<section class="lb-list-section" aria-label="Peringkat selanjutnya">
+                <div class="lb-list-head" aria-hidden="true">
+                  <span>#</span>
+                  <span>Pendengar</span>
+                  <span>${NM.esc(sortColLabel)}</span>
+                </div>
                 <div class="stats-rank-list">
                   ${rest.map((row) => {
                     const isMe = myAcct && row.accountId && row.accountId.toUpperCase() === myAcct;
                     const av = row.avatar
-                      ? `<img src="${NM.esc(row.avatar)}" alt="" loading="lazy">`
+                      ? `<img src="${NM.esc(row.avatar)}" alt="" width="44" height="44" loading="lazy">`
                       : `<span>${NM.esc(initials(row.name))}</span>`;
                     return `
                       <div class="stats-rank-row${isMe ? ' is-me' : ''}">
@@ -368,7 +415,7 @@
                       </div>`;
                   }).join('')}
                 </div>
-              </div>`
+              </section>`
             : '';
 
           leaderboardRoot.innerHTML = podiumHtml + listHtml;
@@ -378,6 +425,8 @@
               <div class="state-title">Gagal memuat leaderboard</div>
               <p class="state-desc">${NM.esc(err?.message || 'Coba muat ulang beberapa saat lagi.')}</p>
             </div>`;
+        } finally {
+          refreshBtn?.classList.remove('is-spinning');
         }
       }
 
