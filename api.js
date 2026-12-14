@@ -523,22 +523,28 @@
       } catch {}
     }
 
-    // 3. Otherwise fetch audio stream: try direct CORS first, fallback to same-origin 2MB chunk proxy
-    if (!blob || blob.size < 4096) {
+    // 3. Otherwise fetch audio stream: try direct CORS (with 1 refresh retry for cold tracks), then same-origin chunk proxy
+    const tryDirectFetch = async (refreshFlag) => {
       try {
-        const info = await getAudioUrl(videoId);
-        if (info?.url) {
-          const res = await fetch(info.url, { mode: 'cors' });
-          const ct = (res.headers.get('content-type') || info.mimeType || '').toLowerCase();
-          if (res.ok && !ct.startsWith('text/') && !ct.startsWith('application/json') && !ct.includes('m3u8')) {
-            const b = await res.blob();
-            if (b && b.size >= 4096 && b.size <= 40 * 1024 * 1024) {
-              blob = b;
-              mimeType = (b.type || ct || 'audio/mp4').split(';')[0].trim();
-            }
+        const info = await getAudioUrl(videoId, { refresh: refreshFlag, timeoutMs: 28000 });
+        if (!info?.url) return false;
+        const res = await fetch(info.url, { mode: 'cors' });
+        const ct = (res.headers.get('content-type') || info.mimeType || '').toLowerCase();
+        if (res.ok && !ct.startsWith('text/') && !ct.startsWith('application/json') && !ct.includes('m3u8')) {
+          const b = await res.blob();
+          if (b && b.size >= 4096 && b.size <= 40 * 1024 * 1024) {
+            blob = b;
+            mimeType = (b.type || ct || 'audio/mp4').split(';')[0].trim();
+            return true;
           }
         }
       } catch {}
+      return false;
+    };
+
+    if (!blob || blob.size < 4096) {
+      const ok1 = await tryDirectFetch(false);
+      if (!ok1) await tryDirectFetch(true);
     }
 
     // 4. Same-origin chunked proxy fallback (never fails CORS & respects Vercel 4.5MB limit)
@@ -643,26 +649,24 @@
 
   async function savePlaylistOffline(tracks, onProgress) {
     const list = (Array.isArray(tracks) ? tracks : []).filter((t) => t && t.id);
-    let done = 0;
-    let failed = 0;
     const total = list.length;
+    const pending = list.filter((t) => !isTrackOffline(t.id));
+    let done = total - pending.length;
+    let failed = 0;
+    let lastError = '';
     if (typeof onProgress === 'function') onProgress({ done, failed, total });
 
-    for (const tr of list) {
-      if (isTrackOffline(tr.id)) {
-        done++;
-        if (typeof onProgress === 'function') onProgress({ done, failed, total, current: tr });
-        continue;
-      }
+    for (const tr of pending) {
       try {
         await saveTrackOffline(tr, { withLyrics: true });
         done++;
-      } catch {
+      } catch (err) {
         failed++;
+        lastError = err?.message || 'Gagal mengunduh';
       }
-      if (typeof onProgress === 'function') onProgress({ done, failed, total, current: tr });
+      if (typeof onProgress === 'function') onProgress({ done, failed, total, current: tr, lastError });
     }
-    return { done, failed, total };
+    return { done, failed, total, lastError };
   }
 
   async function getOfflineStorageStats() {

@@ -1052,14 +1052,36 @@ api.get('/music/offline-chunk', asyncHandler(async (req, res) => {
   }
   if (!targetUrl) throw new HttpError('Stream audio tidak ditemukan', 404);
 
-  const upstream = await fetch(targetUrl, {
-    headers: {
-      Range: `bytes=${start}-${end}`,
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+  const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+  const fetchChunkUpstream = async (urlToFetch, useRange) => {
+    const hdrs = { 'User-Agent': ua };
+    if (useRange) hdrs.Range = `bytes=${start}-${end}`;
+    return fetch(urlToFetch, { headers: hdrs, redirect: 'follow', signal: AbortSignal.timeout(25000) });
+  };
+
+  let upstream = await fetchChunkUpstream(targetUrl, true).catch(() => null);
+  // If Range rejected (e.g. cold VPS stream / 416 / 403 / 5xx), retry without Range header
+  if (!upstream || (!upstream.ok && upstream.status !== 206)) {
+    upstream = await fetchChunkUpstream(targetUrl, false).catch(() => null);
+  }
+  // If still failing, force-refresh stream URL once (handles expired signed URL or cold VPS cache)
+  if (!upstream || (!upstream.ok && upstream.status !== 206)) {
+    if (MUSIC_API_KEY) {
+      const fresh = await resolveExternalAudio(id, true);
+      targetUrl = fresh.streamUrl;
+      fallbackMime = fresh.mimeType || fallbackMime;
+    } else {
+      const fresh = await resolveLocalCandidate(id, true);
+      targetUrl = fresh.url;
+      fallbackMime = fresh.mimeType || fallbackMime;
     }
-  });
-  if (!upstream.ok && upstream.status !== 206) {
-    throw new HttpError(`Upstream audio gagal (HTTP ${upstream.status})`, 502);
+    upstream = await fetchChunkUpstream(targetUrl, true).catch(() => null);
+    if (!upstream || (!upstream.ok && upstream.status !== 206)) {
+      upstream = await fetchChunkUpstream(targetUrl, false).catch(() => null);
+    }
+  }
+  if (!upstream || (!upstream.ok && upstream.status !== 206)) {
+    throw new HttpError(`Upstream audio gagal (HTTP ${upstream?.status || 502})`, 502);
   }
 
   const ct = (upstream.headers.get('content-type') || fallbackMime || 'audio/mp4').split(';')[0].trim();
