@@ -468,7 +468,7 @@ api.get('/music/playlist', asyncHandler(async (req, res) => {
 const MUSIC_API_BASE = (process.env.MUSIC_API_BASE || 'https://api.neyhraplayground.my.id').replace(/\/+$/, '');
 const MUSIC_API_KEY = String(process.env.MUSIC_API_KEY || '').trim();
 
-const AUDIO_EXT_L1_MS = 5 * 60 * 1000;
+const AUDIO_EXT_L1_MS = 45 * 60 * 1000;
 const AUDIO_RES_L1_MS = 30 * 60 * 1000;
 const AUDIO_RES_L2_SEC = 25 * 60;
 const audioInFlight = new Map();
@@ -488,6 +488,7 @@ async function fetchExternalAudioOnce(id, refresh = false) {
     engine: data.track.engine || 'external',
     mimeType: data.track.mimeType || 'audio/mp4',
     durationSeconds: Number(data.track.durationSeconds) || 0,
+    cached: Boolean(data.track.cached || data.cached),
     streamUrl: data.track.streamUrl,
     proxyUrl: data.track.streamUrl
   };

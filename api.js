@@ -89,11 +89,107 @@
     }
   }
 
-  /* ---------- In-Memory Client Audio Stream Cache (5 min TTL + In-Flight Deduplication) ---------- */
-  const AUDIO_CACHE_TTL_MS = 5 * 60 * 1000;
+  /* ---------- Client Audio Stream URL + Browser Audio File Cache (RAM Blob + Cache API) ---------- */
+  const AUDIO_CACHE_TTL_MS = 45 * 60 * 1000; // VPS signed URL valid 2 jam & dilayani dari disk cache
   const AUDIO_MEM_MAX = 80;
+  const AUDIO_BLOB_CACHE_NAME = 'neyhra-audio-v1';
+  const AUDIO_BLOB_MEM_MAX = 12;
+  const AUDIO_STORAGE_MAX = 25;
+  const AUDIO_CACHE_MAX_BYTES = 25 * 1024 * 1024; // maksimal 25 MB per lagu
+
   const audioMemCache = new Map();
   const audioInFlight = new Map();
+  const audioBlobCache = new Map(); // videoId -> { blobUrl, mimeType }
+  const preloadInFlight = new Map(); // videoId -> Promise<string|null>
+  let activeBlobUrl = null;
+
+  function cacheKeyForAudio(videoId) {
+    return `${window.location.origin}/_nm_audio_cache/${encodeURIComponent(videoId)}`;
+  }
+
+  function canUseCacheStorage() {
+    return typeof window !== 'undefined' && 'caches' in window && typeof window.caches?.open === 'function';
+  }
+
+  function setActiveBlobUrl(url) {
+    activeBlobUrl = url && String(url).startsWith('blob:') ? url : null;
+  }
+
+  function putBlobMem(videoId, blobUrl, mimeType) {
+    if (!videoId || !blobUrl) return blobUrl;
+    if (audioBlobCache.has(videoId)) {
+      const old = audioBlobCache.get(videoId);
+      if (old?.blobUrl && old.blobUrl !== blobUrl && old.blobUrl !== activeBlobUrl) {
+        try { URL.revokeObjectURL(old.blobUrl); } catch {}
+      }
+      audioBlobCache.delete(videoId);
+    } else if (audioBlobCache.size >= AUDIO_BLOB_MEM_MAX) {
+      for (const [k, v] of audioBlobCache.entries()) {
+        if (v?.blobUrl && v.blobUrl === activeBlobUrl) continue;
+        audioBlobCache.delete(k);
+        if (v?.blobUrl) {
+          try { URL.revokeObjectURL(v.blobUrl); } catch {}
+        }
+        break;
+      }
+    }
+    audioBlobCache.set(videoId, { blobUrl, mimeType: mimeType || 'audio/mp4' });
+    return blobUrl;
+  }
+
+  function peekCachedAudioBlobUrl(videoId) {
+    if (!videoId) return null;
+    const hit = audioBlobCache.get(videoId);
+    if (!hit?.blobUrl) return null;
+    audioBlobCache.delete(videoId);
+    audioBlobCache.set(videoId, hit);
+    return hit.blobUrl;
+  }
+
+  async function getCachedAudioBlobUrl(videoId) {
+    if (!videoId) return null;
+    const memUrl = peekCachedAudioBlobUrl(videoId);
+    if (memUrl) return memUrl;
+    if (!canUseCacheStorage()) return null;
+    try {
+      const cache = await window.caches.open(AUDIO_BLOB_CACHE_NAME);
+      const res = await cache.match(cacheKeyForAudio(videoId));
+      if (!res || !res.ok) return null;
+      const blob = await res.blob();
+      if (!blob || blob.size < 4096) {
+        await cache.delete(cacheKeyForAudio(videoId)).catch(() => {});
+        return null;
+      }
+      const mimeType = blob.type || res.headers.get('content-type') || 'audio/mp4';
+      const blobUrl = URL.createObjectURL(blob);
+      return putBlobMem(videoId, blobUrl, mimeType);
+    } catch {
+      return null;
+    }
+  }
+
+  async function saveBlobToCacheStorage(videoId, blob, mimeType) {
+    if (!canUseCacheStorage() || !videoId || !blob || blob.size < 4096 || blob.size > AUDIO_CACHE_MAX_BYTES) return;
+    try {
+      const cache = await window.caches.open(AUDIO_BLOB_CACHE_NAME);
+      const key = cacheKeyForAudio(videoId);
+      const response = new Response(blob, {
+        status: 200,
+        headers: {
+          'Content-Type': mimeType || blob.type || 'audio/mp4',
+          'Content-Length': String(blob.size)
+        }
+      });
+      await cache.put(key, response);
+      const keys = await cache.keys();
+      if (keys.length > AUDIO_STORAGE_MAX) {
+        const excess = keys.length - AUDIO_STORAGE_MAX;
+        for (let i = 0; i < excess; i++) {
+          await cache.delete(keys[i]).catch(() => {});
+        }
+      }
+    } catch {}
+  }
 
   function readAudioCache(videoId) {
     if (!videoId) return null;
@@ -126,6 +222,23 @@
     audioMemCache.delete(videoId);
   }
 
+  function evictCachedAudio(videoId) {
+    if (!videoId) return;
+    audioMemCache.delete(videoId);
+    const hit = audioBlobCache.get(videoId);
+    if (hit) {
+      audioBlobCache.delete(videoId);
+      if (hit.blobUrl && hit.blobUrl !== activeBlobUrl) {
+        try { URL.revokeObjectURL(hit.blobUrl); } catch {}
+      }
+    }
+    if (canUseCacheStorage()) {
+      window.caches.open(AUDIO_BLOB_CACHE_NAME)
+        .then((c) => c.delete(cacheKeyForAudio(videoId)))
+        .catch(() => {});
+    }
+  }
+
   function peekAudioUrl(videoId) {
     return readAudioCache(videoId);
   }
@@ -148,7 +261,8 @@
         const result = {
           url,
           durationSeconds: Number(track.durationSeconds) || 0,
-          mimeType: track.mimeType || 'audio/mp4'
+          mimeType: track.mimeType || 'audio/mp4',
+          cached: Boolean(track.cached || data.cached)
         };
         return writeAudioCache(videoId, result);
       })
@@ -166,7 +280,53 @@
     if (conn && conn.saveData) return Promise.resolve(null);
     const cached = readAudioCache(videoId);
     if (cached) return Promise.resolve(cached);
-    return getAudioUrl(videoId, { timeoutMs: 12000 }).catch(() => null);
+    return getAudioUrl(videoId, { timeoutMs: 18000 }).catch(() => null);
+  }
+
+  async function preloadTrackAudio(videoId, opts = {}) {
+    if (!videoId) return null;
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (!opts.force && conn && (conn.saveData || conn.effectiveType === 'slow-2g' || conn.effectiveType === '2g')) {
+      return null;
+    }
+
+    const existingBlob = await getCachedAudioBlobUrl(videoId);
+    if (existingBlob) return existingBlob;
+    if (preloadInFlight.has(videoId)) return preloadInFlight.get(videoId);
+
+    const task = (async () => {
+      try {
+        const stream = readAudioCache(videoId) || (await getAudioUrl(videoId, { timeoutMs: 22000 }));
+        if (!stream?.url) return null;
+
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), opts.timeoutMs || 35000);
+        try {
+          const res = await fetch(stream.url, { mode: 'cors', signal: controller.signal });
+          if (!res.ok) return null;
+          const ct = (res.headers.get('content-type') || stream.mimeType || '').toLowerCase();
+          if (ct.startsWith('text/') || ct.startsWith('application/json') || ct.includes('m3u8')) return null;
+          const cl = Number(res.headers.get('content-length') || 0);
+          if (cl > AUDIO_CACHE_MAX_BYTES) return null;
+
+          const blob = await res.blob();
+          if (!blob || blob.size < 4096 || blob.size > AUDIO_CACHE_MAX_BYTES) return null;
+          const finalMime = (blob.type || ct || 'audio/mp4').split(';')[0].trim();
+          await saveBlobToCacheStorage(videoId, blob, finalMime);
+          const blobUrl = URL.createObjectURL(blob);
+          return putBlobMem(videoId, blobUrl, finalMime);
+        } finally {
+          clearTimeout(timer);
+        }
+      } catch {
+        return null;
+      } finally {
+        if (preloadInFlight.get(videoId) === task) preloadInFlight.delete(videoId);
+      }
+    })();
+
+    preloadInFlight.set(videoId, task);
+    return task;
   }
 
   async function postJson(path, body, opts = {}) {
@@ -361,6 +521,11 @@
     getAudioUrl,
     peekAudioUrl,
     prefetchAudioUrl,
-    invalidateAudioUrl
+    invalidateAudioUrl,
+    evictCachedAudio,
+    peekCachedAudioBlobUrl,
+    getCachedAudioBlobUrl,
+    preloadTrackAudio,
+    setActiveBlobUrl
   };
 })();

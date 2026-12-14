@@ -3638,19 +3638,40 @@
 
   function scheduleUpcomingPrefetch() {
     clearTimeout(prefetchTimer);
-    if (!window.NM_API?.prefetchAudioUrl || !S.queue.length || S.queue.length < 2) return;
+    if (!window.NM_API || !S.queue.length) return;
     if (isSlowOrSaveData()) return;
-    // Wait 5s of stable playback before gently pre-resolving only the single next track URL
-    // (avoids rate-limiting external music APIs or opening competing audio streams)
-    prefetchTimer = setTimeout(() => {
+    const currentId = cur()?.id || loadedTrackId;
+    // Tunggu 1.5 detik biar playback lagu aktif lancar dulu, lalu preload:
+    // 1) Cache lagu aktif ke browser Cache API (jika belum ter-cache)
+    // 2) Preload lagu berikutnya di antrian (next 1 & next 2 secara berurutan -> langsung siap putar 0ms + ter-cache di VPS)
+    prefetchTimer = setTimeout(async () => {
       if (!S.playing) return;
-      const len = S.queue.length;
-      if (len < 2 || S.shuffle) return;
-      const next1 = S.queue[(S.i + 1) % len];
-      if (next1?.id && next1.id !== loadedTrackId) {
-        NM_API.prefetchAudioUrl(next1.id);
+      const targets = [];
+      if (currentId && !NM_API.peekCachedAudioBlobUrl?.(currentId)) {
+        targets.push(currentId);
       }
-    }, 5000);
+      const len = S.queue.length;
+      if (len >= 2) {
+        const next1 = S.queue[(S.i + 1) % len];
+        if (next1?.id && next1.id !== currentId && !targets.includes(next1.id)) {
+          targets.push(next1.id);
+        }
+        if (len >= 3) {
+          const next2 = S.queue[(S.i + 2) % len];
+          if (next2?.id && next2.id !== currentId && !targets.includes(next2.id)) {
+            targets.push(next2.id);
+          }
+        }
+      }
+      for (const vid of targets) {
+        if (!S.playing) break;
+        if (typeof NM_API.preloadTrackAudio === 'function') {
+          await NM_API.preloadTrackAudio(vid).catch(() => null);
+        } else if (typeof NM_API.prefetchAudioUrl === 'function') {
+          await NM_API.prefetchAudioUrl(vid).catch(() => null);
+        }
+      }
+    }, 1500);
   }
 
   function clearStallWatchdog() {
@@ -3675,7 +3696,9 @@
     if (!trackId || cur()?.id !== trackId || !S.playing || isStartingPlayback) return;
     if (retryStage >= 2) return;
     retryStage++;
-    if (typeof window.NM_API?.invalidateAudioUrl === 'function') {
+    if (typeof window.NM_API?.evictCachedAudio === 'function') {
+      window.NM_API.evictCachedAudio(trackId);
+    } else if (typeof window.NM_API?.invalidateAudioUrl === 'function') {
       window.NM_API.invalidateAudioUrl(trackId);
     }
     const seq = ++loadSeq;
@@ -3757,15 +3780,30 @@
       pendingSeekPos = S.pos > 0 ? S.pos : 0;
       clearTimeout(prefetchTimer);
 
+      const memBlobUrl = typeof NM_API.peekCachedAudioBlobUrl === 'function' ? NM_API.peekCachedAudioBlobUrl(t.id) : null;
       const cachedStream = typeof NM_API.peekAudioUrl === 'function' ? NM_API.peekAudioUrl(t.id) : null;
-      if (!cachedStream) setPlayerStatus('Memuat audio...');
+      if (!memBlobUrl && !cachedStream) setPlayerStatus('Memuat audio...');
 
       try {
-        const stream = cachedStream || (await NM_API.getAudioUrl(t.id));
-        if (seq !== loadSeq) return;
-        if (stream.durationSeconds && !t.d) t.d = stream.durationSeconds;
+        // 1) Cek cache audio lokal browser dulu (RAM Blob / Cache API -> putar instan 0ms!)
+        let playUrl = memBlobUrl;
+        if (!playUrl && typeof NM_API.getCachedAudioBlobUrl === 'function') {
+          playUrl = await NM_API.getCachedAudioBlobUrl(t.id);
+          if (seq !== loadSeq) return;
+        }
+
+        if (playUrl) {
+          NM_API.setActiveBlobUrl?.(playUrl);
+        } else {
+          NM_API.setActiveBlobUrl?.(null);
+          const stream = cachedStream || (await NM_API.getAudioUrl(t.id));
+          if (seq !== loadSeq) return;
+          if (stream.durationSeconds && !t.d) t.d = stream.durationSeconds;
+          playUrl = stream.url;
+        }
+
         loadedTrackId = t.id;
-        audio.src = stream.url;
+        audio.src = playUrl;
         applyAudioVolume();
         setPlayerStatus('');
         if (S.playing) {
@@ -3777,7 +3815,8 @@
         }
       } catch (err) {
         if (seq !== loadSeq || isPlayInterruptError(err)) return;
-        if (typeof NM_API.invalidateAudioUrl === 'function') NM_API.invalidateAudioUrl(t.id);
+        if (typeof NM_API.evictCachedAudio === 'function') NM_API.evictCachedAudio(t.id);
+        else if (typeof NM_API.invalidateAudioUrl === 'function') NM_API.invalidateAudioUrl(t.id);
         // Single clean retry via fresh external API URL (or 302 redirect endpoint)
         try {
           let freshUrl = `/api/music/play?id=${encodeURIComponent(t.id)}&refresh=1&t=${Date.now()}`;
