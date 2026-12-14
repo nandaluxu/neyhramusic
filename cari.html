@@ -5,15 +5,28 @@
   <meta name="color-scheme" content="dark">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0e0e0e">
-  <meta name="description" content="Cari lagu, artis, album, playlist, dan jelajahi genre serta mood di NeyhraMusic.">
-  <link rel="icon" type="image/png" href="assets/logo.png">
-  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="robots" content="index, follow">
+  <meta name="description" content="Cari lagu, artis, album, playlist publik, serta jelajahi genre dan mood musik di NeyhraMusic.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="NeyhraMusic">
+  <meta property="og:locale" content="id_ID">
+  <meta property="og:title" content="Cari Musik · NeyhraMusic">
+  <meta property="og:description" content="Temukan lagu, artis, album, playlist komunitas, serta genre dan mood favoritmu di NeyhraMusic.">
+  <meta property="og:image" content="/assets/banners/banner-2.jpg">
+  <meta property="og:image:alt" content="Cari Musik di NeyhraMusic">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Cari Musik · NeyhraMusic">
+  <meta name="twitter:description" content="Temukan lagu, artis, album, playlist komunitas, serta genre dan mood favoritmu di NeyhraMusic.">
+  <meta name="twitter:image" content="/assets/banners/banner-2.jpg">
+  <link rel="icon" type="image/png" href="/assets/logo.png">
+  <link rel="apple-touch-icon" href="/assets/logo.png">
+  <link rel="manifest" href="/manifest.webmanifest">
   <title>Cari · NeyhraMusic</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script>try{var p=JSON.parse(localStorage.getItem("nm-prefs-v1")||"{}");if(p.theme&&p.theme!=="monochrome")document.documentElement.setAttribute("data-theme",p.theme);}catch(e){}</script>
-  <link rel="stylesheet" href="shared.css">
+  <link rel="stylesheet" href="/shared.css">
 </head>
 <body data-page="search">
   <div class="app">
@@ -143,8 +156,8 @@
     </div>
   </div>
 
-  <script src="api.js" defer></script>
-  <script src="shared.js" defer></script>
+  <script src="/api.js" defer></script>
+  <script src="/shared.js" defer></script>
   <script>
     window.addEventListener('DOMContentLoaded', () => {
       const pageForm = document.getElementById('pageSearchForm');
@@ -268,7 +281,7 @@
         }
 
         if (topArtist) {
-          const href = topArtist.id ? NM.artistHref(topArtist.id) : `cari.html?q=${encodeURIComponent(topArtist.name)}`;
+          const href = topArtist.id ? NM.artistHref(topArtist.id) : `/cari?q=${encodeURIComponent(topArtist.name)}`;
           resTopCard.innerHTML = `
             <div class="top-result-card">
               <a class="top-result-link" href="${href}">
@@ -314,7 +327,7 @@
       function renderArtistCards(container, artists) {
         container.innerHTML = artists
           .map((ar) => {
-            const href = ar.id ? NM.artistHref(ar.id) : `cari.html?q=${encodeURIComponent(ar.name)}`;
+            const href = ar.id ? NM.artistHref(ar.id) : `/cari?q=${encodeURIComponent(ar.name)}`;
             const imgHtml = ar.img
               ? `<img src="${NM.esc(ar.img)}" alt="${NM.esc(ar.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
               : NM.icons.artist;
@@ -342,13 +355,13 @@
           resultsView.hidden = true;
           browseView.hidden = false;
           try {
-            history.replaceState(null, '', 'cari.html');
+            history.replaceState(null, '', '/cari');
           } catch (e) {}
           return;
         }
 
         try {
-          history.replaceState(null, '', `cari.html?q=${encodeURIComponent(q)}`);
+          history.replaceState(null, '', `/cari?q=${encodeURIComponent(q)}`);
         } catch (e) {}
 
         headingEl.textContent = `Hasil untuk "${q}"`;

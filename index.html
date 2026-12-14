@@ -5,15 +5,29 @@
   <meta name="color-scheme" content="dark">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0e0e0e">
-  <meta name="description" content="NeyhraMusic: streaming musik modern dengan rekomendasi personal, lirik tersinkronisasi, terjemahan, dan impor playlist.">
-  <link rel="icon" type="image/png" href="assets/logo.png">
-  <link rel="manifest" href="manifest.webmanifest">
-  <title>Beranda · NeyhraMusic</title>
+  <meta name="robots" content="index, follow">
+  <meta name="author" content="NeyhraMusic">
+  <meta name="description" content="NeyhraMusic: ruang dengar musik web modern dengan rekomendasi personal, lirik tersinkronisasi, terjemahan otomatis, dan impor playlist.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="NeyhraMusic">
+  <meta property="og:locale" content="id_ID">
+  <meta property="og:title" content="NeyhraMusic · Streaming Musik & Lirik Tersinkron">
+  <meta property="og:description" content="Dengarkan musik favorit tanpa batas dengan lirik tersinkronisasi, terjemahan otomatis, tema gradien, dan impor playlist.">
+  <meta property="og:image" content="/assets/banners/banner-1.jpg">
+  <meta property="og:image:alt" content="NeyhraMusic · Streaming Musik & Lirik Tersinkron">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="NeyhraMusic · Streaming Musik & Lirik Tersinkron">
+  <meta name="twitter:description" content="Dengarkan musik favorit tanpa batas dengan lirik tersinkronisasi, terjemahan otomatis, dan impor playlist.">
+  <meta name="twitter:image" content="/assets/banners/banner-1.jpg">
+  <link rel="icon" type="image/png" href="/assets/logo.png">
+  <link rel="apple-touch-icon" href="/assets/logo.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <title>NeyhraMusic · Streaming Musik & Lirik Tersinkron</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script>try{var p=JSON.parse(localStorage.getItem("nm-prefs-v1")||"{}");if(p.theme&&p.theme!=="monochrome")document.documentElement.setAttribute("data-theme",p.theme);}catch(e){}</script>
-  <link rel="stylesheet" href="shared.css">
+  <link rel="stylesheet" href="/shared.css">
 </head>
 <body data-page="home">
   <div class="app">
@@ -34,9 +48,9 @@
         <section class="hero-stage" aria-label="Sorotan utama">
           <div class="hero-banner hero-banner--rotator" id="heroBanner">
             <div class="hero-slides" id="heroSlides" aria-hidden="true">
-              <img class="hero-slide is-active" src="assets/banners/banner-1.png" alt="" width="1280" height="720" fetchpriority="high" decoding="async">
-              <img class="hero-slide" src="assets/banners/banner-2.png" alt="" width="1280" height="720" loading="lazy" decoding="async">
-              <img class="hero-slide" src="assets/banners/banner-3.png" alt="" width="1280" height="720" loading="lazy" decoding="async">
+              <img class="hero-slide is-active" src="/assets/banners/banner-1.png" alt="" width="1280" height="720" fetchpriority="high" decoding="async">
+              <img class="hero-slide" src="/assets/banners/banner-2.png" alt="" width="1280" height="720" loading="lazy" decoding="async">
+              <img class="hero-slide" src="/assets/banners/banner-3.png" alt="" width="1280" height="720" loading="lazy" decoding="async">
             </div>
             <div class="hero-scrim" aria-hidden="true"></div>
             <div class="hero-dots" id="heroDots" role="tablist" aria-label="Pilih gambar banner">
@@ -53,7 +67,7 @@
                     <svg aria-hidden="true" viewBox="0 0 24 24"><path class="f" d="M8 5.5v13l11-6.5z"/></svg>
                     <span>Dengarkan Musik</span>
                   </button>
-                  <a class="btn btn-secondary btn-pill" id="heroArtistLink" href="profil.html?user=neyhra">Lihat Profil Neyhra</a>
+                  <a class="btn btn-secondary btn-pill" id="heroArtistLink" href="/profil?user=neyhra">Lihat Profil Neyhra</a>
                 </div>
               </div>
             </div>
@@ -78,7 +92,7 @@
             </div>
             <div class="spotlight-actions">
               <button type="button" class="btn btn-primary" id="spotlightPlayBtn">Putar Lagu</button>
-              <a class="btn btn-secondary" id="spotlightProfileLink" href="artis.html">Buka Profil</a>
+              <a class="btn btn-secondary" id="spotlightProfileLink" href="/artis">Buka Profil</a>
             </div>
           </aside>
         </section>
@@ -140,8 +154,8 @@
     </div>
   </div>
 
-  <script src="api.js" defer></script>
-  <script src="shared.js" defer></script>
+  <script src="/api.js" defer></script>
+  <script src="/shared.js" defer></script>
   <script>
     window.addEventListener('DOMContentLoaded', () => {
       /* Katalog fallback jika server simpel-ytapi belum dijalankan */

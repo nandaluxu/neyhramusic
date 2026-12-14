@@ -5,15 +5,28 @@
   <meta name="color-scheme" content="dark">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0e0e0e">
-  <meta name="description" content="Jelajahi artis favorit dan rekomendasi artis pilihan sesuai seleramu di NeyhraMusic.">
-  <link rel="icon" type="image/png" href="assets/logo.png">
-  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="robots" content="index, follow">
+  <meta name="description" content="Jelajahi artis favorit, lagu populer, album, single, dan rekomendasi artis pilihan sesuai seleramu di NeyhraMusic.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="NeyhraMusic">
+  <meta property="og:locale" content="id_ID">
+  <meta property="og:title" content="Artis · NeyhraMusic">
+  <meta property="og:description" content="Jelajahi artis favorit, diskografi lengkap, dan rekomendasi artis pilihan sesuai selera dengarmu di NeyhraMusic.">
+  <meta property="og:image" content="/assets/banners/banner-3.jpg">
+  <meta property="og:image:alt" content="Artis di NeyhraMusic">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Artis · NeyhraMusic">
+  <meta name="twitter:description" content="Jelajahi artis favorit, diskografi lengkap, dan rekomendasi artis pilihan di NeyhraMusic.">
+  <meta name="twitter:image" content="/assets/banners/banner-3.jpg">
+  <link rel="icon" type="image/png" href="/assets/logo.png">
+  <link rel="apple-touch-icon" href="/assets/logo.png">
+  <link rel="manifest" href="/manifest.webmanifest">
   <title>Artis · NeyhraMusic</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script>try{var p=JSON.parse(localStorage.getItem("nm-prefs-v1")||"{}");if(p.theme&&p.theme!=="monochrome")document.documentElement.setAttribute("data-theme",p.theme);}catch(e){}</script>
-  <link rel="stylesheet" href="shared.css">
+  <link rel="stylesheet" href="/shared.css">
 </head>
 <body data-page="artist">
   <div class="app">
@@ -76,7 +89,7 @@
             </div>
 
             <div class="artist-heading-wrap">
-              <a class="artist-back-hub" href="artis.html">
+              <a class="artist-back-hub" href="/artis">
                 <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M15 18l-6-6 6-6"/></svg>
                 <span>Semua Artis</span>
               </a>
@@ -190,8 +203,8 @@
     </div>
   </div>
 
-  <script src="api.js" defer></script>
-  <script src="shared.js" defer></script>
+  <script src="/api.js" defer></script>
+  <script src="/shared.js" defer></script>
   <script>
     window.addEventListener('DOMContentLoaded', () => {
       const fallbackArtist = {
@@ -510,7 +523,7 @@
       function renderHubGrid(container, list) {
         container.innerHTML = list
           .map((ar) => {
-            const href = ar.id ? NM.artistHref(ar.id) : `cari.html?q=${encodeURIComponent(ar.name)}`;
+            const href = ar.id ? NM.artistHref(ar.id) : `/cari?q=${encodeURIComponent(ar.name)}`;
             const imgHtml = ar.img
               ? `<img src="${NM.esc(ar.img)}" alt="${NM.esc(ar.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
               : NM.icons.artist;

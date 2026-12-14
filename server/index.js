@@ -462,10 +462,20 @@ api.get('/music/play', asyncHandler(async (req, res) => {
 
 app.use('/api', api);
 
-/* ---------- Serve NeyhraMusic Frontend ---------- */
+/* ---------- Serve NeyhraMusic Frontend (Clean URLs, no .html) ---------- */
 app.use((req, res, next) => {
   if (/^\/(server|node_modules|package(-lock)?\.json|\.git)/i.test(req.path)) {
     return res.status(404).end();
+  }
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+    if (/^\/index\.html$/i.test(req.path)) {
+      return res.redirect(301, '/' + qs);
+    }
+    const cleanMatch = req.path.match(/^\/(cari|artis|playlist|pengaturan|profil|terbaru|embed)\.html$/i);
+    if (cleanMatch) {
+      return res.redirect(301, '/' + cleanMatch[1].toLowerCase() + qs);
+    }
   }
   next();
 });
@@ -473,7 +483,7 @@ app.use(
   '/assets',
   express.static(path.join(ROOT_DIR, 'assets'), { maxAge: '1d' })
 );
-app.use(express.static(ROOT_DIR, { index: 'index.html' }));
+app.use(express.static(ROOT_DIR, { index: 'index.html', extensions: ['html'] }));
 
 app.use((err, req, res, next) => {
   const status = err.status && err.status >= 400 && err.status < 600 ? err.status : 500;

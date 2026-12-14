@@ -5,15 +5,28 @@
   <meta name="color-scheme" content="dark">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0e0e0e">
-  <meta name="description" content="Kelola playlist, cover custom, dan daftar lagu favoritmu di NeyhraMusic.">
-  <link rel="icon" type="image/png" href="assets/logo.png">
-  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="robots" content="index, follow">
+  <meta name="description" content="Kelola playlist, cover dan banner custom, serta bagikan daftar lagu favoritmu di NeyhraMusic.">
+  <meta property="og:type" content="music.playlist">
+  <meta property="og:site_name" content="NeyhraMusic">
+  <meta property="og:locale" content="id_ID">
+  <meta property="og:title" content="Playlist · NeyhraMusic">
+  <meta property="og:description" content="Dengarkan dan kelola koleksi playlist pribadi maupun playlist publik di NeyhraMusic.">
+  <meta property="og:image" content="/assets/banners/banner-1.jpg">
+  <meta property="og:image:alt" content="Playlist di NeyhraMusic">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Playlist · NeyhraMusic">
+  <meta name="twitter:description" content="Dengarkan dan kelola koleksi playlist pribadi maupun playlist publik di NeyhraMusic.">
+  <meta name="twitter:image" content="/assets/banners/banner-1.jpg">
+  <link rel="icon" type="image/png" href="/assets/logo.png">
+  <link rel="apple-touch-icon" href="/assets/logo.png">
+  <link rel="manifest" href="/manifest.webmanifest">
   <title>Playlist · NeyhraMusic</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script>try{var p=JSON.parse(localStorage.getItem("nm-prefs-v1")||"{}");if(p.theme&&p.theme!=="monochrome")document.documentElement.setAttribute("data-theme",p.theme);}catch(e){}</script>
-  <link rel="stylesheet" href="shared.css">
+  <link rel="stylesheet" href="/shared.css">
 </head>
 <body data-page="playlist">
   <div class="app">
@@ -187,8 +200,8 @@
     </div>
   </div>
 
-  <script src="api.js" defer></script>
-  <script src="shared.js" defer></script>
+  <script src="/api.js" defer></script>
+  <script src="/shared.js" defer></script>
   <script>
     window.addEventListener('DOMContentLoaded', () => {
       const params = new URLSearchParams(window.location.search);
@@ -737,7 +750,8 @@
           const media = NM.getPlaylistMedia()[plId];
           if (media) NM.setPlaylistMedia(newId, media);
           NM.toast(`Playlist "${copy.name}" dibuat.`);
-          window.location.href = `playlist.html?id=${encodeURIComponent(newId)}`;
+          if (NM.navigate) NM.navigate(`/playlist?id=${encodeURIComponent(newId)}`);
+          else window.location.href = `/playlist?id=${encodeURIComponent(newId)}`;
         } else if (act === 'copy-link') {
           const url = window.location.href;
           try {
@@ -752,7 +766,8 @@
           NM.clearPlaylistMedia(plId);
           NM_API?.unpublishPlaylist(plId).catch(() => {});
           NM.toast(`Playlist "${target.name}" dihapus.`);
-          window.location.href = 'index.html';
+          if (NM.navigate) NM.navigate('/');
+          else window.location.href = '/';
         }
       });
 

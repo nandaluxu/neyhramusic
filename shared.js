@@ -529,7 +529,7 @@
 
   /* ---------- Track & Card Render Helpers ---------- */
   function artistHref(artistId) {
-    return artistId ? `artis.html?id=${encodeURIComponent(artistId)}` : 'artis.html';
+    return artistId ? `/artis?id=${encodeURIComponent(artistId)}` : '/artis';
   }
 
   function trackRow(track, index, opts = {}) {
@@ -587,7 +587,7 @@
               isArtist
                 ? `<a class="card-play-btn" href="${artistHref(item.id)}">${I.artist}<span>${actionLabel}</span></a>`
                 : isPublicPl
-                ? `<a class="card-play-btn" href="playlist.html?id=${encodeURIComponent(item.id)}&public=1">${I.play}<span>${actionLabel}</span></a>`
+                ? `<a class="card-play-btn" href="/playlist?id=${encodeURIComponent(item.id)}&public=1">${I.play}<span>${actionLabel}</span></a>`
                 : `<button type="button" class="card-play-btn" data-action="play-card" data-card-index="${index}">${I.play}<span>${actionLabel}</span></button>`
             }
             <button type="button" class="like-btn" data-action="like-card" data-like="card:${esc(item.t)}" aria-pressed="${liked}" aria-label="${liked ? 'Hapus dari favorit' : 'Simpan'} ${esc(item.t)}">${I.heart}</button>
@@ -611,8 +611,8 @@
   if (rail) {
     rail.innerHTML = `
       <div class="rail-top">
-        <a class="brand" href="index.html">
-          <span class="brand-mark" aria-hidden="true"><img src="assets/logo.png" alt=""></span>
+        <a class="brand" href="/">
+          <span class="brand-mark" aria-hidden="true"><img src="/assets/logo.png" alt=""></span>
           <span class="brand-text">NeyhraMusic</span>
         </a>
         <button type="button" class="rail-close-mobile" id="nmRailClose" aria-label="Tutup menu">
@@ -624,22 +624,22 @@
         <div class="rail-heading">Jelajah</div>
         <ul class="nav-list">
           <li>
-            <a class="nav-link${page === 'search' ? ' active' : ''}" href="cari.html"${page === 'search' ? ' aria-current="page"' : ''}>
+            <a class="nav-link${page === 'search' ? ' active' : ''}" href="/cari"${page === 'search' ? ' aria-current="page"' : ''}>
               ${I.search}<span class="nav-label">Cari</span>
             </a>
           </li>
           <li>
-            <a class="nav-link${page === 'home' ? ' active' : ''}" href="index.html"${page === 'home' ? ' aria-current="page"' : ''}>
+            <a class="nav-link${page === 'home' ? ' active' : ''}" href="/"${page === 'home' ? ' aria-current="page"' : ''}>
               ${I.home}<span class="nav-label">Beranda</span>
             </a>
           </li>
           <li>
-            <a class="nav-link${page === 'artist' ? ' active' : ''}" href="artis.html"${page === 'artist' ? ' aria-current="page"' : ''}>
+            <a class="nav-link${page === 'artist' ? ' active' : ''}" href="/artis"${page === 'artist' ? ' aria-current="page"' : ''}>
               ${I.artist}<span class="nav-label">Artis</span>
             </a>
           </li>
           <li>
-            <a class="nav-link${page === 'playlist' && new URLSearchParams(location.search).get('id') === 'liked' ? ' active' : ''}" href="playlist.html?id=liked" id="nmOpenLiked">
+            <a class="nav-link${page === 'playlist' && new URLSearchParams(location.search).get('id') === 'liked' ? ' active' : ''}" href="/playlist?id=liked" id="nmOpenLiked">
               ${I.heart}<span class="nav-label">Lagu Disukai</span><span class="nav-badge" id="nmLikedBadge">0</span>
             </a>
           </li>
@@ -659,7 +659,7 @@
           <span class="live-dot" aria-hidden="true"></span>
           <span id="nmLiveText">1 aktif</span>
         </div>
-        <a class="nav-link${page === 'settings' ? ' active' : ''}" href="pengaturan.html"${page === 'settings' ? ' aria-current="page"' : ''} id="nmSettingsBtn">
+        <a class="nav-link${page === 'settings' ? ' active' : ''}" href="/pengaturan"${page === 'settings' ? ' aria-current="page"' : ''} id="nmSettingsBtn">
           ${I.settings}<span class="nav-label">Pengaturan</span>
         </a>
       </div>
@@ -674,8 +674,8 @@
         <button type="button" class="mobile-menu-btn" id="nmMobileMenu" aria-expanded="false" aria-controls="nmRail">
           ${I.menu}<span>Menu</span>
         </button>
-        <a class="brand mobile-brand" href="index.html">
-          <span class="brand-mark" aria-hidden="true"><img src="assets/logo.png" alt=""></span>
+        <a class="brand mobile-brand" href="/">
+          <span class="brand-mark" aria-hidden="true"><img src="/assets/logo.png" alt=""></span>
           <span>NeyhraMusic</span>
         </a>
         <div class="history-nav">
@@ -702,9 +702,9 @@
       `<footer class="site-footer">
         <div>NeyhraMusic · Ruang dengar pribadi</div>
         <nav class="footer-links" aria-label="Tautan bawah">
-          <a href="index.html">Beranda</a>
-          <a href="artis.html">Artis</a>
-          <a href="pengaturan.html">Pengaturan</a>
+          <a href="/">Beranda</a>
+          <a href="/artis">Artis</a>
+          <a href="/pengaturan">Pengaturan</a>
           <a href="#main-content">Ke atas</a>
         </nav>
       </footer>`
@@ -722,7 +722,7 @@
         </button>
         <div class="player-meta">
           <div class="player-title" id="nmTitle">Pilih lagu untuk diputar</div>
-          <a class="player-artist" href="artis.html" id="nmArtist">NeyhraMusic</a>
+          <a class="player-artist" href="/artis" id="nmArtist">NeyhraMusic</a>
           <div class="player-status" id="nmStatus" aria-live="polite"></div>
         </div>
         <button type="button" class="like-btn" id="nmHeart" aria-pressed="false" aria-label="Sukai lagu yang sedang diputar">${I.heart}</button>
@@ -967,7 +967,7 @@
           </div>
           <div class="full-track-meta">
             <h2 class="full-track-title" id="nmFullTitle">Pilih lagu untuk diputar</h2>
-            <a class="full-track-artist" id="nmFullArtist" href="artis.html">NeyhraMusic</a>
+            <a class="full-track-artist" id="nmFullArtist" href="/artis">NeyhraMusic</a>
           </div>
         </div>
         <div class="full-panel" id="nmFullPanel">
@@ -1075,7 +1075,7 @@
     if (!query) {
       if (page === 'search') {
         try {
-          history.replaceState(null, '', 'cari.html');
+          history.replaceState(null, '', '/cari');
         } catch (e) {}
         document.dispatchEvent(new CustomEvent('nm:search', { detail: { query: '', submit: true } }));
       }
@@ -1083,11 +1083,11 @@
     }
     if (page === 'search') {
       try {
-        history.replaceState(null, '', `cari.html?q=${encodeURIComponent(query)}`);
+        history.replaceState(null, '', `/cari?q=${encodeURIComponent(query)}`);
       } catch (e) {}
       document.dispatchEvent(new CustomEvent('nm:search', { detail: { query, submit: true } }));
     } else {
-      softNavigate(`cari.html?q=${encodeURIComponent(query)}`);
+      softNavigate(`/cari?q=${encodeURIComponent(query)}`);
     }
   }
 
@@ -1236,16 +1236,16 @@
               <div class="user-menu-name">${esc(displayName)}</div>
               <div class="user-menu-sub">ID: <strong>${esc(prof.accountId || '------')}</strong></div>
             </div>
-            <a class="user-menu-item" role="menuitem" href="profil.html">
+            <a class="user-menu-item" role="menuitem" href="/profil">
               ${I.artist}<span>Profil</span>
             </a>
-            <a class="user-menu-item" role="menuitem" href="terbaru.html">
+            <a class="user-menu-item" role="menuitem" href="/terbaru">
               ${I.queue}<span>Terbaru</span>
             </a>
-            <a class="user-menu-item" role="menuitem" href="playlist.html?id=liked">
+            <a class="user-menu-item" role="menuitem" href="/playlist?id=liked">
               ${I.heart}<span>Lagu Disukai</span>
             </a>
-            <a class="user-menu-item" role="menuitem" href="pengaturan.html">
+            <a class="user-menu-item" role="menuitem" href="/pengaturan">
               ${I.settings}<span>Pengaturan</span>
             </a>
             <div class="user-menu-sep" role="separator"></div>
@@ -1435,7 +1435,7 @@
         const isActive = activePlId === pl.id;
         return `
       <li>
-        <a class="playlist-btn${isActive ? ' active' : ''}" href="playlist.html?id=${encodeURIComponent(pl.id)}"${isActive ? ' aria-current="page"' : ''}>
+        <a class="playlist-btn${isActive ? ' active' : ''}" href="/playlist?id=${encodeURIComponent(pl.id)}"${isActive ? ' aria-current="page"' : ''}>
           <span class="playlist-thumb">${customCover ? `<img src="${esc(customCover)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:2px">` : I.note}</span>
           <span class="playlist-meta">
             <span class="playlist-name">${esc(pl.name)}</span>
@@ -2003,7 +2003,7 @@
     if (!embedTrack) return;
     const bg = $('#nmEmbedColor').value || '#5c5400';
     const h = Number($('#nmEmbedSize')?.value) || 352;
-    const u = new URL('/embed.html', window.location.origin);
+    const u = new URL('/embed', window.location.origin);
     if (embedTrack.id) u.searchParams.set('id', embedTrack.id);
     u.searchParams.set('title', embedTrack.t);
     u.searchParams.set('artist', embedTrack.a);
@@ -2840,7 +2840,7 @@
     save();
     renderPlaylists();
     plDialog.close();
-    softNavigate(`playlist.html?id=${encodeURIComponent(id)}`);
+    softNavigate(`/playlist?id=${encodeURIComponent(id)}`);
   });
 
   /* ---------- Import Playlist Dialog (Spotify / YouTube Music / Text) ---------- */
@@ -2952,7 +2952,7 @@
     renderPlaylists();
     importDialog.close();
     toast(`Playlist "${name}" (${pendingImport.tracks.length} lagu) berhasil diimpor & selera feed diperbarui.`);
-    softNavigate(`playlist.html?id=${encodeURIComponent(id)}`);
+    softNavigate(`/playlist?id=${encodeURIComponent(id)}`);
   });
 
   renderPlaylists();
@@ -3805,7 +3805,7 @@
     e.stopPropagation();
     const key = artist.id || artist.name;
     const following = NM.isFollowing(key);
-    const href = artist.id ? artistHref(artist.id) : `cari.html?q=${encodeURIComponent(artist.name)}`;
+    const href = artist.id ? artistHref(artist.id) : `/cari?q=${encodeURIComponent(artist.name)}`;
 
     ctxMenu.innerHTML = `
       <button type="button" class="ctx-btn" data-act="open-artist">
@@ -3894,7 +3894,7 @@
       if (name) openArtistContextMenu(e, { id, name, img });
       return;
     }
-    const mediaArtistLink = e.target.closest('.media-card')?.querySelector('a.card-play-btn[href*="artis.html"]');
+    const mediaArtistLink = e.target.closest('.media-card')?.querySelector('a.card-play-btn[href*="/artis"]');
     if (mediaArtistLink) {
       const card = e.target.closest('.media-card');
       const name = card.querySelector('.card-title')?.textContent?.trim() || '';
@@ -3911,16 +3911,18 @@
   let navAbort = null;
   let navSeq = 0;
 
+  const SOFT_ROUTES_RE = /^\/(?:(?:index|cari|artis|playlist|pengaturan|profil|terbaru)(?:\.html)?)?$/i;
+
   function syncSidebarActive(nextPage, targetUrl) {
     const u = new URL(targetUrl, window.location.origin);
     const plId = u.searchParams.get('id');
     document.querySelectorAll('#nmRail .nav-link').forEach((a) => {
       const href = a.getAttribute('href') || '';
       let active = false;
-      if (nextPage === 'search' && href.includes('cari.html')) active = true;
-      else if (nextPage === 'home' && href.includes('index.html')) active = true;
-      else if (nextPage === 'artist' && href.includes('artis.html')) active = true;
-      else if (nextPage === 'settings' && href.includes('pengaturan.html')) active = true;
+      if (nextPage === 'search' && (href === '/cari' || href.includes('cari.html'))) active = true;
+      else if (nextPage === 'home' && (href === '/' || href.includes('index.html'))) active = true;
+      else if (nextPage === 'artist' && (href === '/artis' || href.includes('artis.html'))) active = true;
+      else if (nextPage === 'settings' && (href === '/pengaturan' || href.includes('pengaturan.html'))) active = true;
       else if (nextPage === 'playlist' && plId === 'liked' && href.includes('id=liked')) active = true;
       a.classList.toggle('active', active);
       if (active) a.setAttribute('aria-current', 'page');
@@ -3934,11 +3936,11 @@
       window.location.href = target.href;
       return;
     }
-    if (!/\.(html?)$|^\/$/i.test(target.pathname)) {
+    if (!SOFT_ROUTES_RE.test(target.pathname)) {
       window.location.href = target.href;
       return;
     }
-    if (target.pathname.endsWith('embed.html')) {
+    if (/^\/embed(\.html)?$/i.test(target.pathname)) {
       window.location.href = target.href;
       return;
     }
@@ -4027,7 +4029,7 @@
     if (!raw || raw.startsWith('#') || raw.startsWith('mailto:') || raw.startsWith('/api/')) return;
     const u = new URL(a.href, window.location.origin);
     if (u.origin !== window.location.origin) return;
-    if (!/\.(html?)$|^\/$/i.test(u.pathname) || u.pathname.endsWith('embed.html')) return;
+    if (!SOFT_ROUTES_RE.test(u.pathname) || /^\/embed(\.html)?$/i.test(u.pathname)) return;
     e.preventDefault();
     softNavigate(u.href, true);
   });
