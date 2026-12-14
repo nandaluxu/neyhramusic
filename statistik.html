@@ -4,61 +4,64 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0d0d0d">
-  <title>Statistik &amp; Leaderboard — NeyhraMusic</title>
+  <title>Statistik · NeyhraMusic</title>
   <meta name="description" content="Lacak total waktu mendengarkan musik, artis teratas, lagu paling sering diputar, streak harian, dan leaderboard global NeyhraMusic.">
   <meta name="robots" content="index,follow">
   <link rel="icon" type="image/png" href="/assets/logo.png">
   <link rel="apple-touch-icon" href="/assets/logo.png">
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>try{var p=JSON.parse(localStorage.getItem("nm-prefs-v1")||"{}");if(p.theme&&p.theme!=="monochrome")document.documentElement.setAttribute("data-theme",p.theme);}catch(e){}</script>
   <link rel="stylesheet" href="/shared.css">
 </head>
 <body data-page="stats">
-  <div class="app-shell">
-    <aside class="rail" id="nmRail" aria-label="Navigasi utama"></aside>
+  <div class="app">
+    <aside class="rail" id="nmRail" aria-label="Menu samping"></aside>
 
     <div class="workspace" id="nmWorkspace">
-      <main class="main" id="main-content">
-        <header class="page-head stats-head">
-          <div>
-            <p class="eyebrow">Pelacakan Khusus Akun Masuk</p>
-            <h1 class="page-title">Statistik &amp; Leaderboard</h1>
-            <p class="page-subtitle">Pantau total waktu dengarmu, artis dan lagu favorit, streak harian, serta peringkat pendengar global.</p>
-          </div>
-          <div class="stats-tabs" role="tablist" aria-label="Tampilan statistik">
-            <button type="button" class="stats-tab is-active" role="tab" id="tabMyStats" aria-selected="true" data-tab="me">Statistik Saya</button>
-            <button type="button" class="stats-tab" role="tab" id="tabLeaderboard" aria-selected="false" data-tab="leaderboard">Leaderboard Global</button>
-          </div>
-        </header>
+      <main class="page-main" id="main-content">
+        <div class="stats-page">
+          <header class="stats-hero">
+            <div class="stats-hero-copy">
+              <h1>Statistik</h1>
+              <p>Ringkasan waktu dengar, artis &amp; lagu favorit, streak harian, dan peringkat pendengar global.</p>
+            </div>
+            <div class="stats-tabs" role="tablist" aria-label="Tampilan statistik">
+              <button type="button" class="stats-tab is-active" role="tab" id="tabMyStats" aria-selected="true" data-tab="me">Statistik Saya</button>
+              <button type="button" class="stats-tab" role="tab" id="tabLeaderboard" aria-selected="false" data-tab="leaderboard">Leaderboard</button>
+            </div>
+          </header>
 
-        <!-- TAB 1: STATISTIK SAYA -->
-        <section id="panelMyStats" class="stats-panel" role="tabpanel" aria-labelledby="tabMyStats">
-          <div id="myStatsRoot">
-            <div class="state-box">
-              <div class="state-title">Memuat statistik...</div>
-              <p class="state-desc">Mengambil data riwayat dengarmu.</p>
+          <!-- TAB 1: STATISTIK SAYA -->
+          <section id="panelMyStats" class="stats-panel" role="tabpanel" aria-labelledby="tabMyStats">
+            <div id="myStatsRoot">
+              <div class="state-box">
+                <div class="state-title">Memuat statistik...</div>
+                <p class="state-desc">Mengambil data riwayat dengarmu.</p>
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
 
-        <!-- TAB 2: LEADERBOARD GLOBAL -->
-        <section id="panelLeaderboard" class="stats-panel" role="tabpanel" aria-labelledby="tabLeaderboard" hidden>
-          <div class="lb-toolbar">
-            <div class="lb-sort-pills" role="group" aria-label="Urutkan leaderboard">
-              <button type="button" class="lb-pill is-active" data-sort="time">Waktu Dengar</button>
-              <button type="button" class="lb-pill" data-sort="plays">Total Putaran</button>
-              <button type="button" class="lb-pill" data-sort="streak">Streak Terpanjang</button>
+          <!-- TAB 2: LEADERBOARD GLOBAL -->
+          <section id="panelLeaderboard" class="stats-panel" role="tabpanel" aria-labelledby="tabLeaderboard" hidden>
+            <div class="lb-toolbar">
+              <div class="lb-sort-pills" role="group" aria-label="Urutkan leaderboard">
+                <button type="button" class="lb-pill is-active" data-sort="time">Waktu Dengar</button>
+                <button type="button" class="lb-pill" data-sort="plays">Total Putaran</button>
+                <button type="button" class="lb-pill" data-sort="streak">Streak Terpanjang</button>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" id="lbRefreshBtn">Muat ulang</button>
             </div>
-            <button type="button" class="btn btn-secondary btn-sm" id="lbRefreshBtn">Muat ulang</button>
-          </div>
-          <div id="leaderboardRoot">
-            <div class="state-box">
-              <div class="state-title">Memuat leaderboard...</div>
-              <p class="state-desc">Mengambil peringkat pendengar teratas.</p>
+            <div id="leaderboardRoot">
+              <div class="state-box">
+                <div class="state-title">Memuat leaderboard...</div>
+                <p class="state-desc">Mengambil peringkat pendengar teratas.</p>
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
+        </div>
       </main>
     </div>
   </div>
@@ -112,16 +115,16 @@
         else loadLeaderboard();
       }
 
-      async function loadMyStats() {
+      async function loadMyStats(silent = false) {
         if (!NM.isLoggedIn?.()) {
           myStatsRoot.innerHTML = `
-            <div class="stats-gate bento-card">
+            <div class="stats-gate">
               <div class="stats-gate-icon" aria-hidden="true">${NM.icons.stats}</div>
               <h2>Masuk untuk Melacak Statistik Musikmu</h2>
-              <p>Pelacakan durasi dengar, artis teratas, jumlah putaran lagu, streak harian, dan entri leaderboard aktif otomatis hanya untuk pengguna yang sudah masuk.</p>
+              <p>Durasi dengar, artis teratas, jumlah putaran lagu, streak harian, dan peringkat leaderboard dicatat otomatis khusus untuk akun yang masuk.</p>
               <div class="stats-gate-actions">
                 <button type="button" class="btn btn-primary" id="statsLoginCta">Masuk / Daftar Gratis</button>
-                <button type="button" class="btn btn-secondary" id="statsSeeLbCta">Lihat Leaderboard Global</button>
+                <button type="button" class="btn btn-secondary" id="statsSeeLbCta">Lihat Leaderboard</button>
               </div>
             </div>`;
           document.getElementById('statsLoginCta')?.addEventListener('click', () => {
@@ -135,20 +138,24 @@
         try {
           const res = await NM_API.statsMe(NM.getStatsAuthHeaders?.() || {});
           if (!res?.success || !res.stats) {
-            myStatsRoot.innerHTML = `
-              <div class="state-box">
-                <div class="state-title">Statistik belum tersedia</div>
-                <p class="state-desc">${NM.esc(res?.error || 'Putar lagu beberapa saat untuk mulai mengumpulkan statistik.')}</p>
-              </div>`;
+            if (!silent) {
+              myStatsRoot.innerHTML = `
+                <div class="state-box">
+                  <div class="state-title">Statistik belum tersedia</div>
+                  <p class="state-desc">${NM.esc(res?.error || 'Putar lagu beberapa saat untuk mulai mengumpulkan statistik.')}</p>
+                </div>`;
+            }
             return;
           }
           renderMyStats(res.stats);
         } catch (err) {
-          myStatsRoot.innerHTML = `
-            <div class="state-box state-box--error">
-              <div class="state-title">Gagal memuat statistik</div>
-              <p class="state-desc">${NM.esc(err?.message || 'Terjadi gangguan jaringan.')}</p>
-            </div>`;
+          if (!silent) {
+            myStatsRoot.innerHTML = `
+              <div class="state-box state-box--error">
+                <div class="state-title">Gagal memuat statistik</div>
+                <p class="state-desc">${NM.esc(err?.message || 'Terjadi gangguan jaringan.')}</p>
+              </div>`;
+          }
         }
       }
 
@@ -157,12 +164,11 @@
         const maxDaySec = Math.max(60, ...last7.map((d) => Number(d.seconds) || 0));
         const total7Sec = last7.reduce((sum, d) => sum + (Number(d.seconds) || 0), 0);
         const avgDailySec = Math.round(total7Sec / 7);
-
         const maxArtistSec = Math.max(1, ...(st.topArtists || []).map((a) => Number(a.seconds) || 0));
 
         const badgesHtml = (st.badges || []).length
-          ? st.badges.map((b) => `<span class="stats-badge" title="${NM.esc(b.desc)}"><strong>${NM.esc(b.name)}</strong> · ${NM.esc(b.desc)}</span>`).join('')
-          : `<span class="stats-muted">Putar minimal 10 menit untuk membuka lencana pertamamu.</span>`;
+          ? st.badges.map((b) => `<span class="stats-badge" title="${NM.esc(b.desc)}"><strong>${NM.esc(b.name)}</strong><span>${NM.esc(b.desc)}</span></span>`).join('')
+          : `<div class="stats-empty-inline">Putar musik minimal 10 menit untuk membuka lencana pertamamu.</div>`;
 
         const artistsHtml = (st.topArtists || []).length
           ? st.topArtists.map((a, idx) => {
@@ -173,7 +179,7 @@
                 : `<span>${NM.esc(initials(a.name))}</span>`;
               return `
                 <a class="stats-rank-row" href="${NM.esc(href)}">
-                  <span class="stats-rank-num">#${idx + 1}</span>
+                  <span class="stats-rank-num">${idx + 1}</span>
                   <span class="stats-avatar">${av}</span>
                   <span class="stats-row-main">
                     <span class="stats-row-title">${NM.esc(a.name)}</span>
@@ -181,11 +187,11 @@
                   </span>
                   <span class="stats-row-metrics">
                     <strong>${fmtDurationLong(a.seconds)}</strong>
-                    <span>${Number(a.plays) || 0}x diputar</span>
+                    <span>${Number(a.plays) || 0}x putar</span>
                   </span>
                 </a>`;
             }).join('')
-          : `<p class="stats-muted">Belum ada artis yang tercatat. Mulai putar musik untuk mengisi daftar ini.</p>`;
+          : `<div class="stats-empty-inline">Belum ada artis tercatat. Putar musik minimal 15 detik untuk mulai merekam.</div>`;
 
         const tracksHtml = (st.topTracks || []).length
           ? st.topTracks.map((t, idx) => {
@@ -194,7 +200,7 @@
                 : `<span>${NM.esc(initials(t.title))}</span>`;
               return `
                 <button type="button" class="stats-rank-row stats-track-btn" data-play-idx="${idx}">
-                  <span class="stats-rank-num">#${idx + 1}</span>
+                  <span class="stats-rank-num">${idx + 1}</span>
                   <span class="stats-avatar stats-avatar--sq">${av}</span>
                   <span class="stats-row-main">
                     <span class="stats-row-title">${NM.esc(t.title)}</span>
@@ -206,29 +212,29 @@
                   </span>
                 </button>`;
             }).join('')
-          : `<p class="stats-muted">Belum ada lagu yang tercatat (lagu dihitung setelah diputar minimal 15 detik).</p>`;
+          : `<div class="stats-empty-inline">Belum ada lagu tercatat. Lagu dihitung setelah diputar minimal 15 detik.</div>`;
 
         myStatsRoot.innerHTML = `
           <div class="stats-kpi-grid">
             <article class="stats-kpi-card">
               <span class="stats-kpi-label">Total Waktu Dengar</span>
               <strong class="stats-kpi-value">${fmtDurationLong(st.totalSeconds)}</strong>
-              <span class="stats-kpi-sub">Rata-rata ${fmtDurationLong(avgDailySec)} / hari (7 hari terakhir)</span>
+              <span class="stats-kpi-sub">Rata-rata ${fmtDurationLong(avgDailySec)} / hari</span>
             </article>
             <article class="stats-kpi-card">
               <span class="stats-kpi-label">Total Putaran</span>
               <strong class="stats-kpi-value">${(Number(st.totalPlays) || 0).toLocaleString('id-ID')}x</strong>
-              <span class="stats-kpi-sub">${st.uniqueTracks || 0} lagu unik · ${st.uniqueArtists || 0} artis</span>
+              <span class="stats-kpi-sub">${st.uniqueTracks || 0} lagu · ${st.uniqueArtists || 0} artis</span>
             </article>
             <article class="stats-kpi-card">
               <span class="stats-kpi-label">Streak Harian</span>
               <strong class="stats-kpi-value">${st.streak?.currentDays || 0} Hari</strong>
-              <span class="stats-kpi-sub">Rekor terpanjang: ${st.streak?.longestDays || 0} hari</span>
+              <span class="stats-kpi-sub">Rekor terbaik ${st.streak?.longestDays || 0} hari</span>
             </article>
             <article class="stats-kpi-card">
               <span class="stats-kpi-label">Gaya Pendengar</span>
               <strong class="stats-kpi-value">${NM.esc(st.persona?.title || 'Pendengar Baru')}</strong>
-              <span class="stats-kpi-sub">${NM.esc(st.persona?.desc || '')}${st.myRank ? ` · Peringkat #${st.myRank}` : ''}</span>
+              <span class="stats-kpi-sub">${st.myRank ? `Peringkat #${st.myRank} · ` : ''}${NM.esc(st.persona?.desc || '')}</span>
             </article>
           </div>
 
@@ -236,16 +242,17 @@
             <section class="stats-card">
               <div class="stats-card-head">
                 <h2>Aktivitas 7 Hari Terakhir</h2>
-                <span class="stats-muted">Total ${fmtDurationLong(total7Sec)}</span>
+                <span class="stats-muted">${fmtDurationLong(total7Sec)}</span>
               </div>
               <div class="stats-chart">
                 ${last7.map((d) => {
-                  const hPct = d.seconds > 0 ? Math.max(8, Math.round((d.seconds / maxDaySec) * 100)) : 3;
+                  const hasVal = d.seconds > 0;
+                  const hPct = hasVal ? Math.max(10, Math.round((d.seconds / maxDaySec) * 100)) : 0;
                   return `
                     <div class="stats-chart-col" title="${NM.esc(d.date)}: ${fmtDurationLong(d.seconds)}">
                       <span class="stats-chart-val">${d.seconds >= 60 ? Math.round(d.seconds / 60) + 'm' : ''}</span>
                       <div class="stats-chart-bar-wrap">
-                        <div class="stats-chart-bar${d.seconds > 0 ? ' is-filled' : ''}" style="height:${hPct}%"></div>
+                        <div class="stats-chart-bar${hasVal ? ' is-filled' : ''}" style="height:${hasVal ? hPct + '%' : '3px'}"></div>
                       </div>
                       <span class="stats-chart-day">${NM.esc(fmtShortDay(d.date))}</span>
                     </div>`;
@@ -266,7 +273,7 @@
             <section class="stats-card">
               <div class="stats-card-head">
                 <h2>Artis Teratas</h2>
-                <span class="stats-muted">Berdasarkan durasi dengar</span>
+                <span class="stats-muted">Durasi dengar</span>
               </div>
               <div class="stats-rank-list">${artistsHtml}</div>
             </section>
@@ -274,7 +281,7 @@
             <section class="stats-card">
               <div class="stats-card-head">
                 <h2>Lagu Paling Sering Diputar</h2>
-                <span class="stats-muted">Klik untuk langsung putar</span>
+                <span class="stats-muted">Klik untuk putar</span>
               </div>
               <div class="stats-rank-list">${tracksHtml}</div>
             </section>
@@ -306,7 +313,7 @@
             leaderboardRoot.innerHTML = `
               <div class="state-box">
                 <div class="state-title">Leaderboard masih kosong</div>
-                <p class="state-desc">Jadilah pendengar pertama yang tercatat dengan masuk ke akunmu dan memutar musik!</p>
+                <p class="state-desc">Masuk ke akunmu dan putar musik untuk menjadi pendengar pertama di peringkat global.</p>
               </div>`;
             return;
           }
@@ -348,7 +355,7 @@
                       : `<span>${NM.esc(initials(row.name))}</span>`;
                     return `
                       <div class="stats-rank-row${isMe ? ' is-me' : ''}">
-                        <span class="stats-rank-num">#${row.rank}</span>
+                        <span class="stats-rank-num">${row.rank}</span>
                         <span class="stats-avatar">${av}</span>
                         <span class="stats-row-main">
                           <span class="stats-row-title">${NM.esc(row.name)}${isMe ? ' <span class="lb-me-tag">Kamu</span>' : ''}</span>
@@ -386,6 +393,13 @@
       document.addEventListener('nm:profile', () => {
         if (currentTab === 'me') loadMyStats();
       });
+
+      /* Quietly refresh stats every 25s while user is listening on this page */
+      setInterval(() => {
+        if (currentTab === 'me' && document.visibilityState === 'visible' && NM.isLoggedIn?.() && NM.get?.().playing) {
+          loadMyStats(true);
+        }
+      }, 25000);
 
       setTab(currentTab);
     });
