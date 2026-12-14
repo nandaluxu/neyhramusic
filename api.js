@@ -153,6 +153,10 @@
       postJson(`/api/playlists/public/${encodeURIComponent(id)}/view`, viewer, { timeoutMs: 8000 }),
     publicProfile: (handle) => request(`/api/users/${encodeURIComponent(handle)}`, {}, { timeoutMs: 10000 }),
     savePublicProfile: (payload) => postJson('/api/users/profile', payload, { timeoutMs: 10000 }),
+    uploadMedia: ({ dataUrl, oldUrl = '', kind = 'img' }) =>
+      postJson('/api/media/upload', { dataUrl, oldUrl, kind }, { timeoutMs: 25000 }),
+    deleteMedia: (urls) =>
+      postJson('/api/media/delete', { urls: Array.isArray(urls) ? urls : [urls] }, { timeoutMs: 10000 }).catch(() => ({ success: false })),
     artist: async (id) => {
       const ck = `nm-artist-cache:${id}`;
       try {

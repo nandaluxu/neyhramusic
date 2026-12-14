@@ -75,7 +75,7 @@ app.use((req, res, next) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   next();
 });
-app.use(express.json({ limit: '128kb' }));
+app.use(express.json({ limit: '4mb' }));
 
 /* ---------- Built-in Music API ---------- */
 const api = express.Router();
@@ -371,6 +371,55 @@ async function resolveExternalAudio(id, refresh = false) {
   cache.set(cacheKey, track, 30 * 60 * 1000);
   return track;
 }
+
+/* Permanent Media Upload & Replace/Delete -> VPS Music API */
+api.post('/media/upload', asyncHandler(async (req, res) => {
+  const dataUrl = String(req.body?.dataUrl || '').trim();
+  const oldUrl = String(req.body?.oldUrl || '').trim();
+  const kind = String(req.body?.kind || 'img').trim();
+  if (!dataUrl || !dataUrl.startsWith('data:image/')) {
+    throw new HttpError('File gambar tidak valid.', 400);
+  }
+  if (!MUSIC_API_KEY) {
+    return res.json({ success: true, url: dataUrl, storage: 'inline' });
+  }
+  const r = await fetch(`${MUSIC_API_BASE}/api/music/upload`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Music-Key': MUSIC_API_KEY
+    },
+    body: JSON.stringify({ dataUrl, oldUrl, kind }),
+    signal: AbortSignal.timeout(25000)
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok || !data.success || !data.url) {
+    throw new HttpError(data.error || `Gagal mengunggah gambar (HTTP ${r.status})`, 502);
+  }
+  res.json({ success: true, url: data.url, storage: 'vps' });
+}));
+
+api.post('/media/delete', asyncHandler(async (req, res) => {
+  const urls = Array.isArray(req.body?.urls) ? req.body.urls.filter(Boolean) : [];
+  if (!urls.length || !MUSIC_API_KEY) {
+    return res.json({ success: true, deleted: 0 });
+  }
+  try {
+    const r = await fetch(`${MUSIC_API_BASE}/api/music/upload`, {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Music-Key': MUSIC_API_KEY
+      },
+      body: JSON.stringify({ urls }),
+      signal: AbortSignal.timeout(10000)
+    });
+    const data = await r.json().catch(() => ({}));
+    return res.json({ success: true, deleted: Number(data.deleted) || 0 });
+  } catch {
+    return res.json({ success: true, deleted: 0 });
+  }
+}));
 
 api.get('/music/audio', asyncHandler(async (req, res) => {
   const id = extractVideoId(requireQuery(req.query.id || req.query.v, 'id'));

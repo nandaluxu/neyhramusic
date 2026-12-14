@@ -270,6 +270,9 @@
       });
 
       document.getElementById('clearMediaBtn').addEventListener('click', () => {
+        const mediaMap = NM.getPlaylistMedia();
+        const toDel = Object.values(mediaMap).flatMap((m) => [m?.cover, m?.banner]).filter(Boolean);
+        if (toDel.length) NM_API.deleteMedia(toDel);
         NM.clearPlaylistMedia();
         syncAll();
         say('Semua gambar cover dan banner custom playlist dihapus.');

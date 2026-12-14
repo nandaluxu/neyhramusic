@@ -361,8 +361,11 @@
         const file = pfpFile.files?.[0];
         if (!file) return;
         try {
+          NM.toast('Mengunggah foto profil...');
           const dataUrl = await NM.resizeImageFile(file, 360, 360, 0.85);
-          NM.setProfile({ avatar: dataUrl });
+          const oldUrl = NM.getProfile().avatar || '';
+          const uploaded = await NM_API.uploadMedia({ dataUrl, oldUrl, kind: 'pfp' });
+          NM.setProfile({ avatar: uploaded.url });
           renderProfileHeader();
           syncSelfPublicProfile();
           NM.toast('Foto profil diperbarui.');
@@ -373,8 +376,11 @@
       });
 
       document.getElementById('profRemovePfpBtn').addEventListener('click', () => {
+        const oldUrl = NM.getProfile().avatar || '';
+        if (oldUrl) NM_API.deleteMedia([oldUrl]);
         NM.setProfile({ avatar: '' });
         renderProfileHeader();
+        syncSelfPublicProfile();
         editDialog.close();
         NM.toast('Foto profil dihapus.');
       });

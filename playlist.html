@@ -499,8 +499,11 @@
         const file = coverFile.files?.[0];
         if (!file) return;
         try {
+          NM.announce('Mengunggah cover playlist...');
           const dataUrl = await NM.resizeImageFile(file, 640, 640, 0.84);
-          NM.setPlaylistMedia(plId, { cover: dataUrl });
+          const oldUrl = NM.getPlaylistMedia()[plId]?.cover || '';
+          const uploaded = await NM_API.uploadMedia({ dataUrl, oldUrl, kind: 'cover' });
+          NM.setPlaylistMedia(plId, { cover: uploaded.url });
           renderMedia();
           if (plEditDialog?.open) syncEditDialogCover();
           NM.announce('Cover playlist berhasil diperbarui.');
@@ -514,8 +517,11 @@
         const file = bannerFile.files?.[0];
         if (!file) return;
         try {
+          NM.announce('Mengunggah banner playlist...');
           const dataUrl = await NM.resizeImageFile(file, 1440, 560, 0.82);
-          NM.setPlaylistMedia(plId, { banner: dataUrl });
+          const oldUrl = NM.getPlaylistMedia()[plId]?.banner || '';
+          const uploaded = await NM_API.uploadMedia({ dataUrl, oldUrl, kind: 'banner' });
+          NM.setPlaylistMedia(plId, { banner: uploaded.url });
           renderMedia();
           NM.announce('Banner playlist berhasil diperbarui.');
         } catch (err) {
@@ -525,6 +531,9 @@
       });
 
       plResetMediaBtn.addEventListener('click', () => {
+        const prev = NM.getPlaylistMedia()[plId] || {};
+        const toDel = [prev.cover, prev.banner].filter(Boolean);
+        if (toDel.length) NM_API.deleteMedia(toDel);
         NM.clearPlaylistMedia(plId);
         renderMedia();
         NM.announce('Gambar playlist dikembalikan ke kolase otomatis.');
