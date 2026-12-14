@@ -1865,6 +1865,7 @@
     F.panel = initialPanel;
     F.lyricsOnly = false;
     document.body.classList.add('full-open');
+    fullOverlay.scrollTop = 0;
     fullOverlay.classList.add('open');
     fullOverlay.setAttribute('aria-hidden', 'false');
     syncFullCoverAndMeta();
@@ -2423,17 +2424,33 @@
     const useRoman = P.lyricRomanize !== false;
     const animMode = P.lyricAnim || 'wipe';
     const fChordKey = P.chordsEnabled && F.chordOn ? `${P.chordInstrument || 'guitar'}:${P.chordTranspose || 0}:${F.chordLoading ? 'L' : (F.chordData?.content ? 'Y' : 'N')}` : 'off';
-    const lyrSig = `lyrics|${curKey}|${data.provider || ''}|${data.wordSynced ? 1 : 0}|${data.lines.length}|${data.synced ? 1 : 0}|${useBlur ? 1 : 0}|${useRoman ? 1 : 0}|${animMode}|${F.transOn ? F.transLang : 'off'}|${transEntry ? (transEntry.translations?.length || 0) : 0}|ch:${fChordKey}`;
+    const baseLyrSig = `lyrics|${curKey}|${data.provider || ''}|${data.wordSynced ? 1 : 0}|${data.lines.length}|${data.synced ? 1 : 0}|${useBlur ? 1 : 0}|${useRoman ? 1 : 0}|${animMode}|ch:${fChordKey}`;
+    const transSig = `${F.transOn ? F.transLang : 'off'}|${transEntry ? (transEntry.translations?.length || 0) : 0}`;
+    const lyrSig = `${baseLyrSig}|tr:${transSig}`;
     fullPanelBody.dataset.lyricAnim = animMode;
-    if (lastFullRenderSig === lyrSig && fullPanelBody.childElementCount > 0) {
-      updateWordSyncLoopState();
-      return;
-    }
-    lastFullRenderSig = lyrSig;
+
     const syncLabel = data.wordSynced ? 'Tersinkron per kata' : data.synced ? 'Tersinkron otomatis' : 'Lirik statis';
     const transLabel = transEntry ? ' · Terjemahan aktif' : '';
     const offsetLabel = Number(P.lyricOffsetMs) ? ` · Offset ${Number(P.lyricOffsetMs) > 0 ? '+' : ''}${P.lyricOffsetMs}ms` : '';
     fullPanelMeta.textContent = `${syncLabel}${transLabel}${offsetLabel}`;
+
+    if (lastFullRenderSig === lyrSig && fullPanelBody.childElementCount > 0) {
+      updateWordSyncLoopState();
+      return;
+    }
+
+    // Smooth in-place translation toggle (no DOM wipe, no jump/scroll from top!)
+    if (lastFullRenderSig.startsWith(`${baseLyrSig}|tr:`) && fullPanelBody.childElementCount > 0) {
+      if (patchTranslationsInPlace(fullPanelBody, data, transEntry?.translations || null, 'full')) {
+        lastFullRenderSig = lyrSig;
+        updateWordSyncLoopState();
+        return;
+      }
+    }
+
+    const sameTrackRebuild = lastFullRenderSig.startsWith(`lyrics|${curKey}|`) && fullPanelBody.childElementCount > 0;
+    const prevScrollTop = fullPanelBody.scrollTop;
+    lastFullRenderSig = lyrSig;
 
     const chordOverlay = getChordOverlayForLyrics(data, F.chordOn);
     fullPanelBody.classList.toggle('has-lyric-blur', useBlur);
@@ -2451,7 +2468,16 @@
     });
 
     F.activeIdx = -1;
-    if (data.synced) syncActiveLyricLine(getLyricClockMs(), true);
+    if (data.synced) {
+      if (sameTrackRebuild && fullSyncPaused) {
+        fullPanelBody.scrollTop = prevScrollTop;
+        syncActiveLyricLine(getLyricClockMs(), false);
+      } else {
+        syncActiveLyricLine(getLyricClockMs(), true, sameTrackRebuild);
+      }
+    } else if (sameTrackRebuild) {
+      fullPanelBody.scrollTop = prevScrollTop;
+    }
     updateWordSyncLoopState();
   }
 
@@ -2735,7 +2761,90 @@
   }
   document.addEventListener('visibilitychange', updateWordSyncLoopState);
 
-  function syncActiveLyricLine(currentMs, forceScroll = false) {
+  function scrollContainerToCenter(container, el, smooth = true) {
+    if (!container || !el) return;
+    const cRect = container.getBoundingClientRect();
+    const eRect = el.getBoundingClientRect();
+    const targetTop = container.scrollTop + (eRect.top - cRect.top) - (cRect.height / 2) + (eRect.height / 2);
+    const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
+    const clamped = Math.max(0, Math.min(maxTop, targetTop));
+    container.scrollTo({ top: clamped, behavior: smooth ? 'smooth' : 'auto' });
+  }
+
+  function findVisibleAnchorLine(container, lineSelector) {
+    if (!container) return null;
+    const active = container.querySelector(`${lineSelector}.is-active`);
+    if (active && !isLineOutOfView(container, active)) return active;
+    const cRect = container.getBoundingClientRect();
+    const midY = cRect.top + cRect.height / 2;
+    const nodes = container.querySelectorAll(lineSelector);
+    let best = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < nodes.length; i++) {
+      const r = nodes[i].getBoundingClientRect();
+      const d = Math.abs((r.top + r.height / 2) - midY);
+      if (d < bestDist) {
+        bestDist = d;
+        best = nodes[i];
+      }
+    }
+    return best;
+  }
+
+  function patchTranslationsInPlace(container, data, transLines, mode = 'full') {
+    if (!container || !data?.lines?.length) return false;
+    const lineSel = mode === 'full' ? '.lyric-line' : '.drawer-lyric-line';
+    const transCls = mode === 'full' ? 'lyric-trans' : 'drawer-lyric-trans';
+    const nodes = container.querySelectorAll(lineSel);
+    if (nodes.length !== data.lines.length) return false;
+
+    const anchor = findVisibleAnchorLine(container, lineSel);
+    const beforeTop = anchor ? anchor.getBoundingClientRect().top : null;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i];
+      const origText = data.lines[i]?.text || '';
+      const tText = transLines?.[i];
+      const show = Boolean(tText && tText.toLowerCase() !== origText.toLowerCase());
+      let span = node.querySelector(`.${transCls}`);
+      if (show) {
+        if (!span) {
+          span = document.createElement('span');
+          span.className = reduced ? transCls : `${transCls} is-trans-enter`;
+          span.textContent = tText;
+          node.appendChild(span);
+        } else {
+          span.classList.remove('is-trans-leave');
+          if (span.textContent !== tText) span.textContent = tText;
+        }
+      } else if (span) {
+        if (reduced) {
+          span.remove();
+        } else {
+          span.classList.remove('is-trans-enter');
+          span.classList.add('is-trans-leave');
+          const dead = span;
+          setTimeout(() => {
+            if (dead.classList.contains('is-trans-leave')) dead.remove();
+          }, 210);
+        }
+      }
+    }
+
+    if (anchor && beforeTop !== null) {
+      const afterTop = anchor.getBoundingClientRect().top;
+      const delta = afterTop - beforeTop;
+      if (Math.abs(delta) > 0.5) {
+        if (mode === 'full') fullProgScrollUntil = Date.now() + 350;
+        else drawerProgScrollUntil = Date.now() + 350;
+        container.scrollTop += delta;
+      }
+    }
+    return true;
+  }
+
+  function syncActiveLyricLine(currentMs, forceScroll = false, instantScroll = false) {
     if (!F.open || F.panel !== 'lyrics' || !F.lyrics?.synced || !F.lyrics.lines.length || F.lyrics.trackKey !== trackIdentity(cur())) return;
     const lines = F.lyrics.lines;
     let idx = -1;
@@ -2783,7 +2892,7 @@
     if (idx >= 0 && nodes[idx] && (forceScroll || !fullSyncPaused)) {
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       fullProgScrollUntil = Date.now() + 750;
-      nodes[idx].scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
+      scrollContainerToCenter(fullPanelBody, nodes[idx], !(reduced || instantScroll));
       if (forceScroll) {
         fullSyncPaused = false;
         fullPanelBody.classList.remove('is-browsing');
@@ -3375,12 +3484,23 @@
     const useRoman = P.lyricRomanize !== false;
     const animMode = P.lyricAnim || 'wipe';
     const dChordKey = P.chordsEnabled && lyrDrawerChordOn ? `${P.chordInstrument || 'guitar'}:${P.chordTranspose || 0}:${F.chordLoading ? 'L' : (F.chordData?.content ? 'Y' : 'N')}` : 'off';
-    const dSig = `dlyr|${curKey}|${data.provider || ''}|${data.wordSynced ? 1 : 0}|${data.lines.length}|${data.synced ? 1 : 0}|${useRoman ? 1 : 0}|${animMode}|${lyrDrawerTransOn ? lang : 'off'}|${trans ? trans.length : 0}|ch:${dChordKey}`;
+    const baseDSig = `dlyr|${curKey}|${data.provider || ''}|${data.wordSynced ? 1 : 0}|${data.lines.length}|${data.synced ? 1 : 0}|${useRoman ? 1 : 0}|${animMode}|ch:${dChordKey}`;
+    const dTransSig = `${lyrDrawerTransOn ? lang : 'off'}|${trans ? trans.length : 0}`;
+    const dSig = `${baseDSig}|tr:${dTransSig}`;
     lyrDrawerBody.dataset.lyricAnim = animMode;
     if (lastDrawerRenderSig === dSig && lyrDrawerBody.childElementCount > 0) {
       updateWordSyncLoopState();
       return;
     }
+    if (lastDrawerRenderSig.startsWith(`${baseDSig}|tr:`) && lyrDrawerBody.childElementCount > 0) {
+      if (patchTranslationsInPlace(lyrDrawerBody, data, trans || null, 'drawer')) {
+        lastDrawerRenderSig = dSig;
+        updateWordSyncLoopState();
+        return;
+      }
+    }
+    const sameTrackD = lastDrawerRenderSig.startsWith(`dlyr|${curKey}|`) && lyrDrawerBody.childElementCount > 0;
+    const prevDScroll = lyrDrawerBody.scrollTop;
     lastDrawerRenderSig = dSig;
     const dChordOverlay = getChordOverlayForLyrics(data, lyrDrawerChordOn);
     lyrDrawerBody.classList.toggle('has-chord-overlay', Boolean(dChordOverlay));
@@ -3394,11 +3514,20 @@
       syncDrawerLyricLine(getLyricClockMs(sec), true);
     });
     lyrDrawerActiveIdx = -1;
-    if (data.synced) syncDrawerLyricLine(getLyricClockMs(), true);
+    if (data.synced) {
+      if (sameTrackD && drawerSyncPaused) {
+        lyrDrawerBody.scrollTop = prevDScroll;
+        syncDrawerLyricLine(getLyricClockMs(), false);
+      } else {
+        syncDrawerLyricLine(getLyricClockMs(), true, sameTrackD);
+      }
+    } else if (sameTrackD) {
+      lyrDrawerBody.scrollTop = prevDScroll;
+    }
     updateWordSyncLoopState();
   }
 
-  function syncDrawerLyricLine(ms, forceScroll = false) {
+  function syncDrawerLyricLine(ms, forceScroll = false, instantScroll = false) {
     if (!lyrDrawerOpen || !F.lyrics?.synced || !F.lyrics.lines.length || F.lyrics.trackKey !== trackIdentity(cur())) return;
     const lines = F.lyrics.lines;
     let idx = -1;
@@ -3442,7 +3571,7 @@
     if (idx >= 0 && nodes[idx] && (forceScroll || !drawerSyncPaused)) {
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       drawerProgScrollUntil = Date.now() + 750;
-      nodes[idx].scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
+      scrollContainerToCenter(lyrDrawerBody, nodes[idx], !(reduced || instantScroll));
       if (forceScroll) {
         drawerSyncPaused = false;
         setSyncPillVisible(lyrDrawerSyncBtn, false);
@@ -5779,7 +5908,7 @@
   let navAbort = null;
   let navSeq = 0;
 
-  const SOFT_ROUTES_RE = /^\/(?:(?:index|cari|artis|playlist|pengaturan|profil|terbaru)(?:\.html)?)?$/i;
+  const SOFT_ROUTES_RE = /^\/(?:(?:index|cari|artis|playlist|pengaturan|profil|terbaru|statistik)(?:\.html)?)?$/i;
 
   function syncSidebarActive(nextPage, targetUrl) {
     const u = new URL(targetUrl, window.location.origin);
@@ -5791,6 +5920,7 @@
       else if (nextPage === 'home' && (href === '/' || href.includes('index.html'))) active = true;
       else if (nextPage === 'artist' && (href === '/artis' || href.includes('artis.html'))) active = true;
       else if (nextPage === 'settings' && (href === '/pengaturan' || href.includes('pengaturan.html'))) active = true;
+      else if (nextPage === 'stats' && (href === '/statistik' || href.includes('statistik.html'))) active = true;
       else if (nextPage === 'playlist' && plId === 'liked' && href.includes('id=liked')) active = true;
       a.classList.toggle('active', active);
       if (active) a.setAttribute('aria-current', 'page');

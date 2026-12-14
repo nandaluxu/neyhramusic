@@ -452,8 +452,12 @@
       document.addEventListener('nm:change', onAuthMaybeChanged);
       window.addEventListener('nm:profile-updated', onAuthMaybeChanged);
 
-      /* Quietly refresh stats every 25s while user is listening on this page */
-      setInterval(() => {
+      /* Quietly refresh stats every 25s while user is listening on this page (auto-cleans on SPA leave) */
+      const statsRefreshTimer = setInterval(() => {
+        if (!myStatsRoot.isConnected) {
+          clearInterval(statsRefreshTimer);
+          return;
+        }
         if (currentTab === 'me' && document.visibilityState === 'visible' && NM.isLoggedIn?.() && NM.get?.().playing) {
           loadMyStats(true);
         }

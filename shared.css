@@ -9096,3 +9096,68 @@ body.reduced-fx .lyric-gap.is-active span {
   font-weight: 800;
   font-family: var(--font-sans, sans-serif);
 }
+
+
+/* ---------- Fullscreen Lyrics Stability & Smooth Translation Reveal ---------- */
+.full-overlay {
+  overflow: hidden;
+  overflow: clip;
+}
+
+.full-overlay.lyrics-only .full-stage {
+  grid-template-columns: 1fr;
+  max-width: 860px;
+  align-items: stretch;
+  height: 100%;
+  min-height: 0;
+}
+
+.full-overlay.lyrics-only .full-panel {
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+}
+
+.synced-lyrics,
+.lyrics-drawer-scroll {
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+
+.synced-lyrics::-webkit-scrollbar,
+.lyrics-drawer-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 0;
+}
+.synced-lyrics::-webkit-scrollbar-thumb,
+.lyrics-drawer-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+}
+.synced-lyrics::-webkit-scrollbar-thumb:hover,
+.lyrics-drawer-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+@keyframes nmTransFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 0.78;
+    transform: translateY(0);
+  }
+}
+
+.lyric-trans.is-trans-enter,
+.drawer-lyric-trans.is-trans-enter {
+  animation: nmTransFadeIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lyric-trans.is-trans-leave,
+.drawer-lyric-trans.is-trans-leave {
+  opacity: 0 !important;
+  transform: translateY(-4px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
