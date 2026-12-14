@@ -1665,8 +1665,9 @@
     panel: 'none', /* 'none' | 'lyrics' | 'upnext' */
     lyricsOnly: false,
     trackKey: '',
+    lyricsSeq: 0,
     loading: false,
-    lyrics: null, /* { synced, provider, lines, upNext } */
+    lyrics: null, /* { trackKey, synced, provider, lines, upNext } */
     transOn: false,
     transLang: P.transLang || 'id',
     transCache: {}, /* `${trackKey}|${lang}` -> { provider, translations } */
@@ -1762,47 +1763,91 @@
     F.returnFocus = null;
   }
 
-  async function ensureFullDataLoaded() {
+  function resetLyricsStateForTrack(nextTrack) {
+    const nextKey = trackIdentity(nextTrack);
+    if (F.trackKey !== nextKey) {
+      F.lyricsSeq++;
+      F.trackKey = nextKey;
+      F.lyrics = null;
+      F.activeIdx = -1;
+      F.loading = false;
+      lyrDrawerActiveIdx = -1;
+    }
+  }
+
+  function showLyricsLoadingUI() {
+    if (F.open && F.panel !== 'none') {
+      fullPanelMeta.textContent = 'Mengambil lirik...';
+      fullPanelBody.innerHTML = `
+        <div class="loading-banner visible" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <span>Mencari lirik tersinkron dan lagu berikutnya...</span>
+        </div>`;
+    }
+    if (lyrDrawerOpen && lyrDrawerBody) {
+      lyrDrawerBody.innerHTML = `<div class="loading-banner visible" role="status"><span class="spinner" aria-hidden="true"></span><span>Memuat lirik...</span></div>`;
+    }
+  }
+
+  async function fetchCurrentTrackLyrics(forceRetry = false) {
     const t = cur();
     const key = trackIdentity(t);
-    if (!t) {
-      fullPanelMeta.textContent = '';
-      fullPanelBody.innerHTML = `
-        <div class="state-box">
-          <div class="state-title">Belum ada lagu diputar</div>
-          <p class="state-desc">Pilih lagu terlebih dahulu untuk menampilkan lirik atau antrean berikutnya.</p>
-        </div>`;
+    if (!t || !key) return;
+
+    const hasValidLyrics = F.trackKey === key && F.lyrics && F.lyrics.trackKey === key && !F.lyrics.error;
+    if (!forceRetry && hasValidLyrics) {
+      if (F.open && F.panel !== 'none') renderFullPanel();
+      if (lyrDrawerOpen) renderLyricsDrawer();
       return;
     }
 
-    if (F.trackKey === key && F.lyrics) {
-      renderFullPanel();
+    // Already fetching for this exact track — keep loading UI, never show stale lyrics
+    if (!forceRetry && F.trackKey === key && F.loading) {
+      showLyricsLoadingUI();
       return;
     }
 
+    const seq = ++F.lyricsSeq;
     F.trackKey = key;
     F.lyrics = null;
     F.activeIdx = -1;
+    lyrDrawerActiveIdx = -1;
     F.loading = true;
-    fullPanelMeta.textContent = 'Mengambil lirik...';
-    fullPanelBody.innerHTML = `
-      <div class="loading-banner visible" role="status">
-        <span class="spinner" aria-hidden="true"></span>
-        <span>Mencari lirik tersinkron dan lagu berikutnya...</span>
-      </div>`;
+    showLyricsLoadingUI();
+
+    const payload = {
+      id: t.id || '',
+      title: t.t,
+      artist: t.a,
+      album: t.al || '',
+      duration: t.d || 0,
+      refresh: forceRetry
+    };
 
     try {
-      const res = await NM_API.lyrics({
-        id: t.id || '',
-        title: t.t,
-        artist: t.a,
-        album: t.al || '',
-        duration: t.d || 0
-      });
-      if (F.trackKey !== key) return;
-      F.lyrics = res.lyrics || { synced: false, provider: '', lines: [], upNext: [], related: [] };
-      const upNextMapped = (F.lyrics.upNext || []).map(NM_API.mapTrack).filter(Boolean);
-      const relatedRaw = F.lyrics.related || [];
+      let res;
+      try {
+        res = await NM_API.lyrics(payload);
+      } catch (firstErr) {
+        if (seq !== F.lyricsSeq || trackIdentity(cur()) !== key) return;
+        // One automatic silent retry after short backoff on transient network/timeout error
+        await new Promise((r) => setTimeout(r, 600));
+        if (seq !== F.lyricsSeq || trackIdentity(cur()) !== key) return;
+        res = await NM_API.lyrics({ ...payload, refresh: true });
+      }
+      if (seq !== F.lyricsSeq || trackIdentity(cur()) !== key) return;
+
+      const lyr = {
+        trackKey: key,
+        synced: false,
+        provider: '',
+        lines: [],
+        upNext: [],
+        related: [],
+        ...(res.lyrics || {})
+      };
+      const upNextMapped = (lyr.upNext || []).map(NM_API.mapTrack).filter(Boolean);
+      const relatedRaw = lyr.related || [];
       const relatedSongs = relatedRaw
         .filter((x) => x && (x.type === 'song' || x.type === 'video'))
         .map(NM_API.mapTrack)
@@ -1819,23 +1864,48 @@
         seenSimilar.add(k);
         return true;
       });
-      F.lyrics.similarSongs = similarSongs;
-      F.lyrics.similarMixes = relatedMixes;
+      lyr.similarSongs = similarSongs;
+      lyr.similarMixes = relatedMixes;
+      F.lyrics = lyr;
       if (similarSongs.length) NM.registerCatalog(similarSongs);
     } catch (err) {
-      if (F.trackKey !== key) return;
-      F.lyrics = { synced: false, provider: '', lines: [], similarSongs: [], similarMixes: [], error: err.message };
+      if (seq !== F.lyricsSeq || trackIdentity(cur()) !== key) return;
+      F.lyrics = {
+        trackKey: key,
+        synced: false,
+        provider: '',
+        lines: [],
+        similarSongs: [],
+        similarMixes: [],
+        error: err.message || 'Gagal mengambil lirik.'
+      };
     } finally {
-      if (F.trackKey === key) {
+      if (seq === F.lyricsSeq && trackIdentity(cur()) === key) {
         F.loading = false;
-        renderFullPanel();
+        if (F.open && F.panel !== 'none') renderFullPanel();
+        if (lyrDrawerOpen) renderLyricsDrawer();
       }
     }
   }
 
+  async function ensureFullDataLoaded(forceRetry = false) {
+    const t = cur();
+    if (!t) {
+      fullPanelMeta.textContent = '';
+      fullPanelBody.innerHTML = `
+        <div class="state-box">
+          <div class="state-title">Belum ada lagu diputar</div>
+          <p class="state-desc">Pilih lagu terlebih dahulu untuk menampilkan lirik atau antrean berikutnya.</p>
+        </div>`;
+      return;
+    }
+    return fetchCurrentTrackLyrics(forceRetry);
+  }
+
   async function ensureTranslationLoaded() {
-    if (!F.lyrics?.lines?.length) return;
-    const tKey = `${F.trackKey}|${F.transLang}`;
+    const reqTrackKey = trackIdentity(cur());
+    if (!F.lyrics?.lines?.length || F.lyrics.trackKey !== reqTrackKey) return;
+    const tKey = `${reqTrackKey}|${F.transLang}`;
     if (F.transCache[tKey]) {
       renderFullPanel();
       return;
@@ -1849,17 +1919,23 @@
         translations: res.translations || []
       };
     } catch (err) {
+      if (trackIdentity(cur()) !== reqTrackKey) return;
       F.transOn = false;
       updateFullControls();
       announce(`Gagal menerjemahkan lirik: ${err.message}`);
     }
-    renderFullPanel();
+    if (trackIdentity(cur()) === reqTrackKey) renderFullPanel();
   }
 
   function renderFullPanel() {
     if (!F.open || F.panel === 'none') return;
+    const curKey = trackIdentity(cur());
+    if (F.loading && F.trackKey === curKey) {
+      showLyricsLoadingUI();
+      return;
+    }
     const data = F.lyrics;
-    if (!data) return;
+    if (!data || data.trackKey !== curKey) return;
 
     if (F.panel === 'upnext') {
       const mixes = data.similarMixes || [];
@@ -1932,7 +2008,9 @@
         <div class="state-box state-box--error" role="alert">
           <div class="state-title">Gagal memuat lirik</div>
           <p class="state-desc">${esc(data.error)}</p>
+          <button type="button" class="btn-secondary" data-retry-lyrics style="margin-top:0.75rem">Coba lagi</button>
         </div>`;
+      fullPanelBody.querySelector('[data-retry-lyrics]')?.addEventListener('click', () => ensureFullDataLoaded(true));
       return;
     }
 
@@ -1942,7 +2020,9 @@
         <div class="state-box">
           <div class="state-title">Lirik belum tersedia</div>
           <p class="state-desc">Lirik tidak ditemukan di LRCLIB maupun YouTube Music untuk lagu ini.</p>
+          <button type="button" class="btn-secondary" data-retry-lyrics style="margin-top:0.75rem">Muat ulang lirik</button>
         </div>`;
+      fullPanelBody.querySelector('[data-retry-lyrics]')?.addEventListener('click', () => ensureFullDataLoaded(true));
       return;
     }
 
@@ -1983,7 +2063,7 @@
   }
 
   function syncActiveLyricLine(currentMs, forceScroll = false) {
-    if (!F.open || F.panel !== 'lyrics' || !F.lyrics?.synced || !F.lyrics.lines.length) return;
+    if (!F.open || F.panel !== 'lyrics' || !F.lyrics?.synced || !F.lyrics.lines.length || F.lyrics.trackKey !== trackIdentity(cur())) return;
     const lines = F.lyrics.lines;
     let idx = -1;
     for (let i = 0; i < lines.length; i++) {
@@ -2495,7 +2575,7 @@
     lyrDrawerReturnFocus = null;
   }
 
-  async function loadLyricsDrawer() {
+  async function loadLyricsDrawer(forceRetry = false) {
     syncLyricsHeroCard();
     const t = cur();
     if (!t) {
@@ -2504,27 +2584,39 @@
       return;
     }
     lyrDrawerTitle.textContent = t.t;
-    const key = trackIdentity(t);
-    if (F.trackKey !== key || !F.lyrics) {
-      lyrDrawerBody.innerHTML = `<div class="loading-banner visible"><span class="spinner"></span><span>Memuat lirik...</span></div>`;
-      F.trackKey = key;
-      try {
-        const res = await NM_API.lyrics({ id: t.id || '', title: t.t, artist: t.a, album: t.al || '', duration: t.d || 0 });
-        if (F.trackKey !== key) return;
-        F.lyrics = res.lyrics || { synced: false, provider: '', lines: [], upNext: [], related: [] };
-      } catch (err) {
-        if (F.trackKey !== key) return;
-        F.lyrics = { synced: false, provider: '', lines: [], error: err.message };
-      }
-    }
-    renderLyricsDrawer();
+    return fetchCurrentTrackLyrics(forceRetry);
   }
 
   function renderLyricsDrawer() {
     if (!lyrDrawerOpen) return;
+    const curKey = trackIdentity(cur());
+    if (F.loading && F.trackKey === curKey) {
+      showLyricsLoadingUI();
+      return;
+    }
     const data = F.lyrics;
-    if (!data?.lines?.length) {
-      lyrDrawerBody.innerHTML = `<div class="state-box"><div class="state-title">Lirik belum tersedia</div><p class="state-desc">Lirik tidak ditemukan untuk lagu ini.</p></div>`;
+    if (!data || data.trackKey !== curKey) {
+      showLyricsLoadingUI();
+      return;
+    }
+    if (data.error) {
+      lyrDrawerBody.innerHTML = `
+        <div class="state-box state-box--error" role="alert">
+          <div class="state-title">Gagal memuat lirik</div>
+          <p class="state-desc">${esc(data.error)}</p>
+          <button type="button" class="btn-secondary" data-retry-drawer-lyrics style="margin-top:0.75rem">Coba lagi</button>
+        </div>`;
+      lyrDrawerBody.querySelector('[data-retry-drawer-lyrics]')?.addEventListener('click', () => loadLyricsDrawer(true));
+      return;
+    }
+    if (!data.lines?.length) {
+      lyrDrawerBody.innerHTML = `
+        <div class="state-box">
+          <div class="state-title">Lirik belum tersedia</div>
+          <p class="state-desc">Lirik tidak ditemukan untuk lagu ini.</p>
+          <button type="button" class="btn-secondary" data-retry-drawer-lyrics style="margin-top:0.75rem">Muat ulang lirik</button>
+        </div>`;
+      lyrDrawerBody.querySelector('[data-retry-drawer-lyrics]')?.addEventListener('click', () => loadLyricsDrawer(true));
       return;
     }
     const lang = P.transLang || 'id';
@@ -2553,7 +2645,7 @@
   }
 
   function syncDrawerLyricLine(ms, forceScroll = false) {
-    if (!lyrDrawerOpen || !F.lyrics?.synced || !F.lyrics.lines.length) return;
+    if (!lyrDrawerOpen || !F.lyrics?.synced || !F.lyrics.lines.length || F.lyrics.trackKey !== trackIdentity(cur())) return;
     const lines = F.lyrics.lines;
     let idx = -1;
     for (let i = 0; i < lines.length; i++) {
@@ -2576,20 +2668,22 @@
   });
   $('#nmLyrDrawerClose')?.addEventListener('click', closeLyricsDrawer);
   lyrDrawerTrans?.addEventListener('click', async () => {
+    const reqTrackKey = trackIdentity(cur());
     lyrDrawerTransOn = !lyrDrawerTransOn;
     lyrDrawerTrans.setAttribute('aria-pressed', String(lyrDrawerTransOn));
     const lang = P.transLang || 'id';
-    const tKey = `${F.trackKey}|${lang}`;
-    if (lyrDrawerTransOn && !F.transCache[tKey] && F.lyrics?.lines?.length) {
+    const tKey = `${reqTrackKey}|${lang}`;
+    if (lyrDrawerTransOn && !F.transCache[tKey] && F.lyrics?.lines?.length && F.lyrics.trackKey === reqTrackKey) {
       try {
         const res = await NM_API.translate(F.lyrics.lines.map((l) => l.text), lang);
         F.transCache[tKey] = { provider: res.provider, translations: res.translations || [] };
       } catch (e) {
+        if (trackIdentity(cur()) !== reqTrackKey) return;
         lyrDrawerTransOn = false;
         lyrDrawerTrans.setAttribute('aria-pressed', 'false');
       }
     }
-    renderLyricsDrawer();
+    if (trackIdentity(cur()) === reqTrackKey) renderLyricsDrawer();
   });
 
   function openQueueDrawer(trigger) {
@@ -3328,10 +3422,13 @@
     if (queueDrawer?.classList.contains('open')) {
       renderQueueDrawer();
     }
+    if (F.trackKey && F.trackKey !== trackIdentity(t)) {
+      resetLyricsStateForTrack(t);
+    }
     if (lyrDrawerOpen) {
       loadLyricsDrawer();
     }
-    if (F.open && F.panel !== 'none' && F.trackKey !== trackIdentity(t)) {
+    if (F.open && F.panel !== 'none') {
       ensureFullDataLoaded();
     }
     tick();

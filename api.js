@@ -318,11 +318,34 @@
       withClientCache(localStorage, `nm-c7:song:${id}:${lyrics ? 1 : 0}`, DAY_MS, () =>
         request('/api/music/song', { id, lyrics })
       ),
-    lyrics: ({ id, title, artist, album, duration }) => {
+    lyrics: ({ id, title, artist, album, duration, refresh = false }) => {
       const ck = `nm-c7:lyrics:${id || hashStr(`${title || ''}|${artist || ''}|${duration || 0}`)}`;
-      return withClientCache(localStorage, ck, WEEK_MS, () =>
-        request('/api/music/lyrics', { id, title, artist, album, duration }, { timeoutMs: 18000 })
-      );
+      if (refresh) {
+        try { localStorage.removeItem(ck); } catch (e) {}
+      } else {
+        const hit = storageGet(localStorage, ck);
+        if (hit && hit.lyrics && Array.isArray(hit.lyrics.lines) && hit.lyrics.lines.length > 0) {
+          return Promise.resolve(hit);
+        }
+        if (hit !== undefined) {
+          try { localStorage.removeItem(ck); } catch (e) {}
+        }
+        if (inFlight.has(ck)) return inFlight.get(ck);
+      }
+      const params = { id, title, artist, album, duration };
+      if (refresh) params.refresh = '1';
+      const p = request('/api/music/lyrics', params, { timeoutMs: 18000 })
+        .then((data) => {
+          if (data?.lyrics?.lines?.length > 0) {
+            storageSet(localStorage, ck, data, WEEK_MS);
+          }
+          return data;
+        })
+        .finally(() => {
+          if (inFlight.get(ck) === p) inFlight.delete(ck);
+        });
+      if (!refresh) inFlight.set(ck, p);
+      return p;
     },
     translate: (lines, target = 'id') => {
       const arr = Array.isArray(lines) ? lines : [];

@@ -10,15 +10,26 @@ const DEEPL_ENDPOINTS = [
 ];
 const DEEPL_UA = 'DeepL/26.41.0 (com.deepl.mobiletranslator; build:264100; Android 14)';
 
-/* ---------- Title Sanitizer (ported from kuro-core/sanitizer.rs) ---------- */
-const NOISE_RE = /\s*[\(\[]\s*(?:official\s*(?:music\s*)?(?:video|audio|lyric\s*video|visualizer)|music\s*video|lyric\s*video|lyrics?|audio|visualizer|hd|hq|4k|mv|m\/v|live\s*performance)\s*[\)\]]/gi;
+/* ---------- Title & Artist Sanitizer (ported from kuro-core/sanitizer.rs) ---------- */
+const NOISE_RE = /\s*[\(\[]\s*(?:official\s*(?:music\s*)?(?:video|audio|lyric\s*video|visualizer)|music\s*video|lyric\s*video|lyrics?|audio|visualizer|hd|hq|4k|mv|m\/v|live\s*performance|sped\s*up|slowed(?:\s*\+?\s*reverb)?)\s*[\)\]]/gi;
+const FEAT_RE = /\s*[\(\[]\s*(?:feat\.?|ft\.?)\s+[^\)\]]+[\)\]]/gi;
 const PIPE_NOISE_RE = /\s*\|\s*(?:official\s*(?:music\s*)?(?:video|audio|lyric)|visualizer).*$/i;
+const ARTIST_NOISE_RE = /\s*(?:-\s*topic|vevo|official\s*(?:music|channel|artist)?)$/i;
 
 export function cleanTitle(raw = '') {
   return String(raw)
     .slice(0, 512)
     .replace(NOISE_RE, '')
+    .replace(FEAT_RE, '')
     .replace(PIPE_NOISE_RE, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+export function cleanArtist(raw = '') {
+  return String(raw || '')
+    .split(/,|&|\bx\b|\bfeat\.?\b|\bft\.?\b/i)[0]
+    .replace(ARTIST_NOISE_RE, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
 }
@@ -113,7 +124,7 @@ async function fetchLrclibExact({ title, artist, album, duration }) {
   if (duration > 0) params.set('duration', String(Math.round(duration)));
   const data = await httpJson(`https://lrclib.net/api/get?${params.toString()}`, {
     headers: { 'User-Agent': 'NeyhraMusic/1.0' },
-    timeout: 7000,
+    timeout: 6000,
     tag: 'lrclib-get'
   });
   return data;
@@ -124,7 +135,7 @@ async function fetchLrclibSearch({ title, artist, duration }) {
   if (artist) params.set('artist_name', artist);
   const list = await httpJson(`https://lrclib.net/api/search?${params.toString()}`, {
     headers: { 'User-Agent': 'NeyhraMusic/1.0' },
-    timeout: 7000,
+    timeout: 6000,
     tag: 'lrclib-search'
   });
   if (!Array.isArray(list) || !list.length) return null;
@@ -145,7 +156,7 @@ async function fetchLrclibSearch({ title, artist, duration }) {
 
 export async function getSyncedLyrics({ id = '', title = '', artist = '', album = '', duration = 0 }) {
   const cleanT = cleanTitle(title);
-  const primaryArtist = String(artist || '').split(',')[0].trim();
+  const primaryArtist = cleanArtist(artist);
   const durationMs = duration > 0 ? duration * 1000 : 0;
 
   let upNext = [];
@@ -153,7 +164,7 @@ export async function getSyncedLyrics({ id = '', title = '', artist = '', album 
   let ytPlain = null;
   let ytSource = '';
 
-  /* Fetch YouTube Music song info in parallel when videoId is available (for upNext, related & fallback lyrics) */
+  /* Run YouTube Music song info, LRCLIB exact, and LRCLIB search in parallel for low latency & high reliability */
   const ytPromise = id
     ? musicSong(id, true)
         .then((song) => {
@@ -167,24 +178,22 @@ export async function getSyncedLyrics({ id = '', title = '', artist = '', album 
         .catch(() => {})
     : Promise.resolve();
 
-  let lrcRecord = null;
-  if (cleanT && primaryArtist) {
-    try {
-      lrcRecord = await fetchLrclibExact({ title: cleanT, artist: primaryArtist, album, duration });
-    } catch {
-      lrcRecord = null;
-    }
-  }
-  if (!lrcRecord?.syncedLyrics && cleanT) {
-    try {
-      const found = await fetchLrclibSearch({ title: cleanT, artist: primaryArtist, duration });
-      if (found && (!lrcRecord || found.syncedLyrics)) lrcRecord = found;
-    } catch {
-      /* ignore */
-    }
-  }
+  const exactPromise =
+    cleanT && primaryArtist
+      ? fetchLrclibExact({ title: cleanT, artist: primaryArtist, album, duration }).catch(() => null)
+      : Promise.resolve(null);
 
-  await ytPromise;
+  const searchPromise = cleanT
+    ? fetchLrclibSearch({ title: cleanT, artist: primaryArtist, duration }).catch(() => null)
+    : Promise.resolve(null);
+
+  const [exactRec, searchRec] = await Promise.all([exactPromise, searchPromise, ytPromise]);
+
+  let lrcRecord = null;
+  if (exactRec?.syncedLyrics) lrcRecord = exactRec;
+  else if (searchRec?.syncedLyrics) lrcRecord = searchRec;
+  else if (exactRec?.plainLyrics) lrcRecord = exactRec;
+  else if (searchRec?.plainLyrics) lrcRecord = searchRec;
 
   if (lrcRecord?.syncedLyrics) {
     const lines = parseLrc(lrcRecord.syncedLyrics, durationMs);

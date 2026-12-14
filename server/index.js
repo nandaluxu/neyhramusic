@@ -91,12 +91,43 @@ const cachedArtist = cachedFn((id) => `martist|${id}`, (id) => music.musicArtist
 const cachedAlbum = cachedFn((id, t) => `malbum|${id}|${t || ''}`, (id, t) => music.musicAlbum(id, 1, t), 30 * 60 * 1000, 6 * 3600);
 const cachedPlaylist = cachedFn((id, t) => `mplaylist|${id}|${t || ''}`, (id, t) => music.musicPlaylist(id, 1, t), 15 * 60 * 1000, 3600);
 const cachedSong = cachedFn((id, ly) => `msong|${id}|${ly}`, (id, ly) => music.musicSong(id, ly), 30 * 60 * 1000, 24 * 3600);
-const cachedLyrics = cachedFn(
-  (id, title, artist, album, dur) => `mlyrics|${id || `${title.toLowerCase()}|${artist.toLowerCase()}`}|${dur || 0}`,
-  (id, title, artist, album, dur) => getSyncedLyrics({ id, title, artist, album, duration: dur }),
-  SEVEN_DAYS_MS,
-  SEVEN_DAYS_SEC
-);
+const lyricsInFlight = new Map();
+async function resolveLyricsCached({ id, title, artist, album, duration, refresh = false }) {
+  const key = `mlyrics|${id || `${title.toLowerCase()}|${artist.toLowerCase()}`}|${duration || 0}`;
+  if (refresh) {
+    cache.delete(key);
+  } else {
+    const hit = cache.get(key);
+    if (hit !== undefined && (hit.lines?.length > 0 || hit._emptyFresh)) {
+      return hit;
+    }
+    if (lyricsInFlight.has(key)) return lyricsInFlight.get(key);
+  }
+
+  const job = (async () => {
+    if (!refresh) {
+      const vpsHit = await vpsCacheGet(key);
+      if (vpsHit && Array.isArray(vpsHit.lines) && vpsHit.lines.length > 0) {
+        cache.set(key, vpsHit, SEVEN_DAYS_MS);
+        return vpsHit;
+      }
+    }
+    const result = await getSyncedLyrics({ id, title, artist, album, duration });
+    if (result?.lines?.length > 0) {
+      cache.set(key, result, SEVEN_DAYS_MS);
+      vpsCacheSet(key, result, SEVEN_DAYS_SEC);
+    } else {
+      // Cache empty results only briefly (60s) in L1 so transient LRCLIB/YT hiccups never poison cache for 7 days
+      cache.set(key, { ...result, _emptyFresh: true }, 60 * 1000);
+    }
+    return result;
+  })().finally(() => {
+    if (lyricsInFlight.get(key) === job) lyricsInFlight.delete(key);
+  });
+
+  if (!refresh) lyricsInFlight.set(key, job);
+  return job;
+}
 const cachedStream = cachedFn((id) => `mstream|${id}`, (id) => music.musicStream(id), 45 * 60 * 1000);
 
 const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -258,10 +289,20 @@ api.get('/music/lyrics', asyncHandler(async (req, res) => {
   const artist = req.query.artist ? String(req.query.artist).trim() : '';
   const album = req.query.album ? String(req.query.album).trim() : '';
   const duration = Number(req.query.duration) || 0;
+  const refresh = req.query.refresh === '1';
   if (!id && !title) throw new HttpError("Parameter 'id' atau 'title' wajib diisi", 400);
-  const lyrics = await cachedLyrics(id, title, artist, album, duration);
-  setEdgeCache(res, SEVEN_DAYS_SEC, 2592000);
-  res.json({ success: true, lyrics });
+  const lyrics = await resolveLyricsCached({ id, title, artist, album, duration, refresh });
+  if (refresh) {
+    res.setHeader('Cache-Control', 'no-store');
+  } else if (lyrics?.lines?.length > 0) {
+    setEdgeCache(res, SEVEN_DAYS_SEC, 2592000);
+  } else {
+    setEdgeCache(res, 60, 120);
+  }
+  const cleanLyrics = lyrics && '_emptyFresh' in lyrics
+    ? { synced: lyrics.synced, provider: lyrics.provider, lines: lyrics.lines, upNext: lyrics.upNext, related: lyrics.related }
+    : lyrics;
+  res.json({ success: true, lyrics: cleanLyrics });
 }));
 
 api.post('/music/translate', asyncHandler(async (req, res) => {
