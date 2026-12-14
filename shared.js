@@ -4670,36 +4670,39 @@
     audio.volume = Math.max(0, Math.min(1, S.vol / 100));
   }
 
-  function fadeInAudioVolume(durationMs = 240) {
+  function fadeInAudioVolume(durationMs = 220) {
     cancelAudioFade();
     const target = Math.max(0, Math.min(1, S.vol / 100));
     audio.muted = Boolean(S.muted);
-    if (S.muted || P.audioFade === false || target <= 0.02) {
+    if (S.muted || P.audioFade === false || target <= 0.05 || isDummySilentSrc()) {
       audio.volume = target;
       return;
     }
-    const startVol = Math.min(target * 0.12, 0.08);
+    const startVol = Math.min(target * 0.25, 0.15);
     audio.volume = startVol;
     const t0 = performance.now();
     const step = (now) => {
+      const curTarget = Math.max(0, Math.min(1, S.vol / 100));
       if (audio.paused || S.muted) {
+        audio.volume = curTarget;
         audioFadeRaf = 0;
         return;
       }
       const p = Math.min(1, (now - t0) / durationMs);
       const eased = 1 - Math.pow(1 - p, 3);
-      audio.volume = Math.max(0, Math.min(1, startVol + (target - startVol) * eased));
+      audio.volume = Math.max(0, Math.min(1, startVol + (curTarget - startVol) * eased));
       if (p < 1) {
         audioFadeRaf = requestAnimationFrame(step);
       } else {
+        audio.volume = curTarget;
         audioFadeRaf = 0;
       }
     };
     audioFadeRaf = requestAnimationFrame(step);
   }
 
-  audio.addEventListener('play', () => {
-    fadeInAudioVolume(240);
+  audio.addEventListener('playing', () => {
+    fadeInAudioVolume(220);
   });
 
   const nmCurEl = $('#nmCur');
@@ -5879,37 +5882,7 @@
         const item = q[Number(row.dataset.index)];
         if (item) openTrackContextMenu(e, item);
       });
-      container.addEventListener('click', async (e) => {
-        const offBtn = e.target.closest('[data-action="offline-track"]');
-        if (offBtn) {
-          e.stopPropagation();
-          const row = offBtn.closest('.track-row');
-          const item = row ? getQueue()[Number(row.dataset.index)] : null;
-          const vid = offBtn.dataset.offlineId || item?.id || '';
-          if (!vid || !item) return;
-          if (offBtn.classList.contains('is-loading')) return;
-          if (NM_API.isTrackOffline?.(vid)) {
-            await NM_API.removeTrackOffline(vid);
-            announce(`"${item.t}" dihapus dari penyimpanan offline web.`, true);
-          } else {
-            if (!navigator.onLine) {
-              announce('Sedang offline — tidak bisa menyimpan lagu baru.', true);
-              return;
-            }
-            offBtn.classList.add('is-loading');
-            offBtn.disabled = true;
-            try {
-              await NM_API.saveTrackOffline(item, { withLyrics: true });
-              announce(`"${item.t}" tersimpan offline di web.`, true);
-            } catch (err) {
-              announce(err?.message || 'Gagal menyimpan lagu ke cache offline.', true);
-            } finally {
-              offBtn.classList.remove('is-loading');
-              offBtn.disabled = false;
-            }
-          }
-          return;
-        }
+      container.addEventListener('click', (e) => {
         const likeBtn = e.target.closest('[data-action="like-track"]');
         if (likeBtn) {
           const row = likeBtn.closest('.track-row');

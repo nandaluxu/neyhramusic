@@ -1,5 +1,5 @@
-/* NeyhraMusic Service Worker — App Shell Offline + Cover Cache */
-const SHELL_CACHE = 'neyhra-shell-v3';
+/* NeyhraMusic Service Worker — App Shell Offline + Cover Cache (Audio-Safe) */
+const SHELL_CACHE = 'neyhra-shell-v4';
 const COVER_CACHE = 'neyhra-offline-covers-v1';
 
 const SHELL_URLS = [
@@ -68,24 +68,36 @@ async function matchShellPage(pathname) {
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
+  // NEVER touch non-GET, audio/video streams, or Range requests
   if (req.method !== 'GET') return;
+  if (req.destination === 'audio' || req.destination === 'video' || req.headers.has('range')) return;
 
   const url = new URL(req.url);
 
-  // Never intercept internal audio cache virtual URLs or API endpoints (except image-proxy covers)
-  if (url.pathname.startsWith('/_nm_audio_cache/') || url.pathname.startsWith('/_nm_offline_audio/')) {
-    return;
-  }
-  if (url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/music/image-proxy')) {
+  // Never intercept internal audio cache keys or API calls
+  if (url.pathname.startsWith('/_nm_audio_cache/') || url.pathname.startsWith('/_nm_offline_audio/')) return;
+  if (url.pathname.startsWith('/api/')) return;
+
+  // Cross-origin: only provide offline cover fallback for images; never touch audio/API
+  if (url.origin !== self.location.origin) {
+    if (req.destination === 'image') {
+      event.respondWith(
+        fetch(req).catch(async () => {
+          const coverCache = await caches.open(COVER_CACHE);
+          const hit = await coverCache.match(req);
+          return hit || new Response('', { status: 404 });
+        })
+      );
+    }
     return;
   }
 
-  // HTML page navigations: Network-First, fallback to cached app shell
-  if (req.mode === 'navigate' || (req.headers.get('accept') || '').includes('text/html')) {
+  // Same-origin HTML navigations: Network-First with cached App Shell fallback
+  if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          if (res && res.ok && url.origin === self.location.origin) {
+          if (res && res.ok) {
             const copy = res.clone();
             caches.open(SHELL_CACHE).then((c) => c.put(url.pathname, copy)).catch(() => {});
           }
@@ -103,48 +115,19 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cover images & offline-saved images: check COVER_CACHE on network failure
-  if (
-    req.destination === 'image' ||
-    url.pathname.startsWith('/api/music/image-proxy') ||
-    url.hostname.includes('googleusercontent.com') ||
-    url.hostname.includes('ytimg.com')
-  ) {
-    event.respondWith(
-      caches.open(COVER_CACHE).then(async (coverCache) => {
-        const savedCover = await coverCache.match(req);
-        if (savedCover) return savedCover;
-        try {
-          const netRes = await fetch(req);
-          return netRes;
-        } catch {
-          const shellHit = await caches.match(req);
-          if (shellHit) return shellHit;
-          return new Response('', { status: 404 });
+  // Same-origin static assets (CSS, JS, manifest, icons): Network-First so updates apply immediately, fallback to cache when offline
+  event.respondWith(
+    fetch(req)
+      .then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(SHELL_CACHE).then((c) => c.put(req, copy)).catch(() => {});
         }
+        return res;
       })
-    );
-    return;
-  }
-
-  // Same-origin static assets (JS, CSS, manifest, icons): Stale-While-Revalidate
-  if (url.origin === self.location.origin) {
-    event.respondWith(
-      caches.open(SHELL_CACHE).then(async (cache) => {
-        const cached = await cache.match(req, { ignoreSearch: false });
-        const netPromise = fetch(req)
-          .then((res) => {
-            if (res && res.ok) cache.put(req, res.clone()).catch(() => {});
-            return res;
-          })
-          .catch(() => null);
-        if (cached) {
-          event.waitUntil(netPromise);
-          return cached;
-        }
-        const netRes = await netPromise;
-        return netRes || new Response('', { status: 504 });
+      .catch(async () => {
+        const cached = await caches.match(req);
+        return cached || new Response('', { status: 504 });
       })
-    );
-  }
+  );
 });

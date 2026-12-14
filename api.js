@@ -167,9 +167,16 @@
         res = await tempCache.match(cacheKeyForAudio(videoId));
       }
       if (!res || !res.ok) return null;
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (ct.startsWith('text/') || ct.startsWith('application/json') || ct.includes('m3u8')) {
+        const cDel = await window.caches.open(hitCacheName);
+        await cDel.delete(cacheKeyForAudio(videoId)).catch(() => {});
+        return null;
+      }
       const blob = await res.blob();
       if (!blob || blob.size < 4096) {
-        const cDel = await window.caches.open(hitCacheName); await cDel.delete(cacheKeyForAudio(videoId)).catch(() => {});
+        const cDel = await window.caches.open(hitCacheName);
+        await cDel.delete(cacheKeyForAudio(videoId)).catch(() => {});
         return null;
       }
       const mimeType = blob.type || res.headers.get('content-type') || 'audio/mp4';
