@@ -49,6 +49,42 @@
           </div>
         </div>
 
+        <!-- OFFLINE HOME (hanya tampil saat koneksi terputus) -->
+        <section class="nm-offline-home" id="nmOfflineHome" aria-label="Beranda Mode Offline" hidden>
+          <div class="nm-offline-hero">
+            <div class="nm-offline-badge-lg">
+              <span class="nm-offline-dot" aria-hidden="true"></span>
+              <span>Mode Offline Aktif</span>
+            </div>
+            <h1 class="nm-offline-title">Perpustakaan Offline Kamu</h1>
+            <p class="nm-offline-sub" id="nmOfflineSummary">Hanya menampilkan lagu dan playlist yang sudah disimpan ke penyimpanan web.</p>
+            <div class="nm-offline-actions">
+              <button type="button" class="btn btn-primary" id="nmOfflinePlayAllBtn">Putar Semua Lagu Offline</button>
+              <a class="btn btn-secondary" href="/pengaturan#offline">Kelola Cache Offline</a>
+            </div>
+          </div>
+
+          <section class="content-section" aria-labelledby="offTracksHeading">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title" id="offTracksHeading">Lagu Tersimpan Offline</h2>
+                <p class="section-sub" id="offTracksSub">Tersimpan di browser — siap diputar tanpa internet</p>
+              </div>
+            </div>
+            <div class="track-list" id="nmOfflineTrackList"></div>
+          </section>
+
+          <section class="content-section" id="nmOfflinePlSection" aria-labelledby="offPlHeading" hidden>
+            <div class="section-header">
+              <div>
+                <h2 class="section-title" id="offPlHeading">Playlist Tersedia Offline</h2>
+                <p class="section-sub">Playlist yang memiliki lagu tersimpan di perangkat ini</p>
+              </div>
+            </div>
+            <div class="nm-offline-pl-grid" id="nmOfflinePlGrid"></div>
+          </section>
+        </section>
+
         <!-- HERO STAGE -->
         <section class="hero-stage" aria-label="Sorotan utama">
           <div class="hero-banner hero-banner--rotator" id="heroBanner">
@@ -919,7 +955,100 @@
         restartTimer();
       })();
 
-      loadFeed('home');
+      /* ---------- Offline Home Controller ---------- */
+      const offlineHomeEl = document.getElementById('nmOfflineHome');
+      const offlineSummaryEl = document.getElementById('nmOfflineSummary');
+      const offlineTrackListEl = document.getElementById('nmOfflineTrackList');
+      const offlinePlSectionEl = document.getElementById('nmOfflinePlSection');
+      const offlinePlGridEl = document.getElementById('nmOfflinePlGrid');
+      const offlinePlayAllBtn = document.getElementById('nmOfflinePlayAllBtn');
+      const mainEl = document.getElementById('main-content');
+      let offlineTracksCache = [];
+
+      function fmtBytesMb(bytes) {
+        const b = Number(bytes || 0);
+        if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+        if (b >= 1024) return `${Math.round(b / 1024)} KB`;
+        return '0 KB';
+      }
+
+      function renderOfflineHome() {
+        const online = navigator.onLine !== false;
+        if (!offlineHomeEl || !mainEl) return;
+        Array.from(mainEl.children).forEach((child) => {
+          if (child === offlineHomeEl) {
+            child.hidden = online;
+          } else {
+            child.hidden = !online;
+          }
+        });
+        if (online) return;
+
+        offlineTracksCache = window.NM_API?.listOfflineTracks ? NM_API.listOfflineTracks() : [];
+        const totalBytes = offlineTracksCache.reduce((acc, t) => acc + (Number(t.sizeBytes) || 0), 0);
+        if (offlineSummaryEl) {
+          offlineSummaryEl.textContent = offlineTracksCache.length
+            ? `${offlineTracksCache.length} lagu tersimpan di web (${fmtBytesMb(totalBytes)}) — siap diputar tanpa koneksi internet.`
+            : 'Belum ada lagu yang disimpan ke penyimpanan web. Saat online nanti, tekan ikon unduh di lagu atau playlist.';
+        }
+        if (offlinePlayAllBtn) {
+          offlinePlayAllBtn.hidden = offlineTracksCache.length === 0;
+        }
+
+        if (offlineTrackListEl) {
+          if (!offlineTracksCache.length) {
+            offlineTrackListEl.innerHTML = `<div class="empty-state"><p>Belum ada lagu tersimpan offline di browser ini.</p></div>`;
+          } else {
+            offlineTrackListEl.innerHTML = offlineTracksCache
+              .map((t, i) => NM.trackRow(t, i, { wide: true }))
+              .join('');
+            NM.hydrateMediaSlots(offlineTrackListEl);
+          }
+        }
+
+        // Show playlists that have at least 1 downloaded track
+        const pls = NM.getPlaylists ? NM.getPlaylists() : [];
+        const offSet = new Set(offlineTracksCache.map((t) => t.id));
+        const offPlaylists = pls
+          .map((pl) => {
+            const total = (pl.tracks || []).length;
+            const ready = (pl.tracks || []).filter((t) => t?.id && offSet.has(t.id)).length;
+            return { pl, total, ready };
+          })
+          .filter((x) => x.ready > 0);
+
+        if (offlinePlSectionEl && offlinePlGridEl) {
+          offlinePlSectionEl.hidden = offPlaylists.length === 0;
+          offlinePlGridEl.innerHTML = offPlaylists
+            .map(({ pl, total, ready }) => `
+              <a class="nm-offline-pl-card" href="/playlist?id=${encodeURIComponent(pl.id)}">
+                <strong class="nm-offline-pl-name">${NM.esc(pl.name)}</strong>
+                <span class="nm-offline-pl-meta">${ready} dari ${total} lagu tersedia offline</span>
+              </a>`)
+            .join('');
+        }
+      }
+
+      if (offlineTrackListEl) {
+        NM.bindTrackContainer(offlineTrackListEl, () => offlineTracksCache, () => 'Lagu Offline');
+      }
+      offlinePlayAllBtn?.addEventListener('click', () => {
+        if (offlineTracksCache.length) NM.play(offlineTracksCache, 0, 'Lagu Offline');
+      });
+
+      window.addEventListener('nm:network-change', (e) => {
+        renderOfflineHome();
+        if (e.detail?.online) loadFeed('home');
+      });
+      window.addEventListener('nm:offline-change', () => {
+        if (navigator.onLine === false) renderOfflineHome();
+      });
+
+      if (navigator.onLine === false) {
+        renderOfflineHome();
+      } else {
+        loadFeed('home');
+      }
 
       /* Support shared track link: /?play=<videoId> */
       const sharedPlayId = new URLSearchParams(window.location.search).get('play');

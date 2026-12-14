@@ -84,6 +84,8 @@
               <span>Putar</span>
             </button>
             <button type="button" class="btn btn-secondary" id="plAddToggleBtn">Tambah Lagu</button>
+            <button type="button" class="btn btn-secondary" id="plOfflineBtn" title="Simpan semua lagu di playlist ini ke penyimpanan web untuk diputar offline">Simpan Offline</button>
+            <button type="button" class="btn btn-secondary" id="plCollabBtn" title="Ajak teman menambah lagu bersama di playlist ini">Kolaborasi</button>
             <button type="button" class="btn btn-secondary" id="plResetMediaBtn" hidden>Reset Gambar</button>
             <button type="button" class="pl-viewers-btn" id="plViewersBtn" hidden aria-label="Lihat siapa saja yang membuka playlist ini">
               <span class="pl-viewers-avatars" id="plViewersAvatars" aria-hidden="true"></span>
@@ -201,6 +203,30 @@
           </section>
         </div>
 
+        <dialog class="nm-dialog" id="plCollabDialog" aria-labelledby="plCollabDialogTitle">
+          <div class="dialog-head">
+            <h2 class="dialog-title" id="plCollabDialogTitle">Playlist Kolaboratif</h2>
+            <button type="button" class="icon-control" data-close-dialog aria-label="Tutup dialog">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+          </div>
+          <div class="pl-collab-body" id="plCollabDialogBody">
+            <p class="section-sub" id="plCollabDesc">Aktifkan mode kolaboratif agar teman yang login bisa ikut menambah &amp; menghapus lagu di playlist ini secara langsung.</p>
+            <div class="pl-collab-link-box" id="plCollabLinkBox" hidden>
+              <input type="text" class="form-input" id="plCollabLinkInput" readonly aria-label="Tautan undangan kolaborasi">
+              <button type="button" class="btn btn-primary" id="plCollabCopyBtn">Salin Link</button>
+            </div>
+            <div class="pl-collab-members" id="plCollabMembers" hidden>
+              <span class="form-label">Kontributor</span>
+              <ul class="pl-collab-member-list" id="plCollabMemberList"></ul>
+            </div>
+            <div class="dialog-actions" id="plCollabActions">
+              <button type="button" class="btn btn-primary" id="plCollabEnableBtn">Aktifkan Kolaborasi</button>
+              <button type="button" class="btn btn-secondary" id="plCollabDisableBtn" hidden>Nonaktifkan</button>
+            </div>
+          </div>
+        </dialog>
+
       </main>
     </div>
   </div>
@@ -210,7 +236,10 @@
   <script>
     window.addEventListener('DOMContentLoaded', () => {
       const params = new URLSearchParams(window.location.search);
+      const collabTokenParam = (params.get('collab') || '').trim();
       const plId = params.get('id') || (NM.getPlaylists()[0]?.id || 'liked');
+      let collabPlaylist = null;
+      let collabPollTimer = null;
       const isLikedPage = plId === 'liked';
 
       const plTitleEl = document.getElementById('plTitle');
@@ -260,6 +289,17 @@
       }
 
       function getActivePlaylist() {
+        if (collabTokenParam && collabPlaylist) {
+          return {
+            id: `collab:${collabPlaylist.token}`,
+            name: collabPlaylist.name || 'Playlist Kolaboratif',
+            desc: collabPlaylist.description || `Kolaboratif · ${(collabPlaylist.collaborators || []).length} kontributor`,
+            tracks: collabPlaylist.tracks || [],
+            isCollab: true,
+            collabToken: collabPlaylist.token,
+            ownerName: collabPlaylist.ownerName || ''
+          };
+        }
         if (isLikedPage) {
           const st = NM.get();
           const likedNames = Object.keys(st.liked || {}).filter((k) => !k.startsWith('card:') && st.liked[k]);
@@ -652,11 +692,28 @@
                 .join('')}
             </div>`;
           plAddResults.querySelectorAll('[data-add-idx]').forEach((btn) => {
-            btn.addEventListener('click', () => {
+            btn.addEventListener('click', async () => {
               const chosen = found[Number(btn.dataset.addIdx)];
+              if (!chosen) return;
+              if (collabTokenParam && collabPlaylist) {
+                btn.disabled = true;
+                btn.textContent = 'Menyimpan...';
+                try {
+                  const r = await NM_API.mutateCollabTracks(collabTokenParam, { action: 'add', track: chosen });
+                  if (r?.playlist) collabPlaylist = r.playlist;
+                  btn.textContent = 'Ditambahkan';
+                  renderPage();
+                  NM.announce(`"${chosen.t}" ditambahkan ke playlist kolaboratif.`, true);
+                } catch (err) {
+                  btn.disabled = false;
+                  btn.textContent = 'Tambah';
+                  NM.announce(err?.message || 'Gagal menambah lagu kolaboratif.', true);
+                }
+                return;
+              }
               const all = NM.getPlaylists();
               const target = all.find((p) => p.id === plId);
-              if (target && chosen) {
+              if (target) {
                 target.tracks = target.tracks || [];
                 target.tracks.push(chosen);
                 NM.savePlaylists(all);
@@ -895,8 +952,231 @@
         renderTracks();
       });
 
-      renderPage();
-      hydrateMissingCovers();
+      /* ---------- Playlist Offline Download (In-App Web Cache) ---------- */
+      const plOfflineBtn = document.getElementById('plOfflineBtn');
+      let plOfflineBusy = false;
+
+      function syncPlaylistOfflineBtn() {
+        if (!plOfflineBtn || !window.NM_API?.isTrackOffline) return;
+        const downloadable = tracks.filter((t) => t && t.id);
+        if (!downloadable.length) {
+          plOfflineBtn.hidden = true;
+          return;
+        }
+        plOfflineBtn.hidden = false;
+        if (plOfflineBusy) return;
+        const savedCount = downloadable.filter((t) => NM_API.isTrackOffline(t.id)).length;
+        if (savedCount === downloadable.length) {
+          plOfflineBtn.textContent = `Tersimpan Offline (${savedCount})`;
+          plOfflineBtn.classList.add('is-offline-done');
+        } else if (savedCount > 0) {
+          plOfflineBtn.textContent = `Simpan Offline (${savedCount}/${downloadable.length})`;
+          plOfflineBtn.classList.remove('is-offline-done');
+        } else {
+          plOfflineBtn.textContent = 'Simpan Offline';
+          plOfflineBtn.classList.remove('is-offline-done');
+        }
+      }
+
+      plOfflineBtn?.addEventListener('click', async () => {
+        if (plOfflineBusy || !window.NM_API?.savePlaylistOffline) return;
+        const downloadable = tracks.filter((t) => t && t.id);
+        if (!downloadable.length) return;
+        const allSaved = downloadable.every((t) => NM_API.isTrackOffline(t.id));
+        if (allSaved) {
+          if (!window.confirm(`Hapus semua ${downloadable.length} lagu playlist ini dari penyimpanan offline web?`)) return;
+          for (const tr of downloadable) await NM_API.removeTrackOffline(tr.id);
+          NM.announce('Lagu playlist dihapus dari penyimpanan offline web.', true);
+          syncPlaylistOfflineBtn();
+          return;
+        }
+        if (navigator.onLine === false) {
+          NM.announce('Sedang offline — sambungkan internet untuk menyimpan playlist.', true);
+          return;
+        }
+        plOfflineBusy = true;
+        plOfflineBtn.disabled = true;
+        try {
+          const res = await NM_API.savePlaylistOffline(downloadable, ({ done, total }) => {
+            plOfflineBtn.textContent = `Menyimpan ${done}/${total}...`;
+          });
+          NM.announce(
+            res.failed
+              ? `${res.done} lagu tersimpan offline (${res.failed} gagal).`
+              : `${res.done} lagu tersimpan offline di web.`,
+            true
+          );
+        } finally {
+          plOfflineBusy = false;
+          plOfflineBtn.disabled = false;
+          syncPlaylistOfflineBtn();
+        }
+      });
+
+      window.addEventListener('nm:offline-change', syncPlaylistOfflineBtn);
+
+      /* ---------- Collaborative Playlist Controller ---------- */
+      const plCollabBtn = document.getElementById('plCollabBtn');
+      const plCollabDialog = document.getElementById('plCollabDialog');
+      const plCollabLinkBox = document.getElementById('plCollabLinkBox');
+      const plCollabLinkInput = document.getElementById('plCollabLinkInput');
+      const plCollabCopyBtn = document.getElementById('plCollabCopyBtn');
+      const plCollabMembers = document.getElementById('plCollabMembers');
+      const plCollabMemberList = document.getElementById('plCollabMemberList');
+      const plCollabEnableBtn = document.getElementById('plCollabEnableBtn');
+      const plCollabDisableBtn = document.getElementById('plCollabDisableBtn');
+
+      function renderCollabDialogState(col) {
+        if (!plCollabDialog) return;
+        const hasCol = Boolean(col && col.token);
+        if (plCollabLinkBox) plCollabLinkBox.hidden = !hasCol;
+        if (plCollabMembers) plCollabMembers.hidden = !hasCol;
+        if (plCollabEnableBtn) plCollabEnableBtn.hidden = hasCol;
+        if (plCollabDisableBtn) plCollabDisableBtn.hidden = !hasCol;
+        if (hasCol) {
+          const inviteUrl = `${window.location.origin}/playlist?collab=${encodeURIComponent(col.token)}`;
+          if (plCollabLinkInput) plCollabLinkInput.value = inviteUrl;
+          if (plCollabMemberList) {
+            plCollabMemberList.innerHTML = (col.collaborators || [])
+              .map((m) => `<li><strong>${NM.esc(m.name || 'Pengguna')}</strong> <span>${m.role === 'owner' ? 'Pemilik' : 'Kontributor'}</span></li>`)
+              .join('');
+          }
+        }
+      }
+
+      async function openCollabDialog() {
+        if (!plCollabDialog) return;
+        const active = getActivePlaylist();
+        if (collabPlaylist) {
+          renderCollabDialogState(collabPlaylist);
+        } else if (active.collabToken && window.NM_API?.getCollabPlaylist) {
+          try {
+            const r = await NM_API.getCollabPlaylist(active.collabToken);
+            if (r?.playlist) collabPlaylist = r.playlist;
+          } catch {}
+          renderCollabDialogState(collabPlaylist);
+        } else {
+          renderCollabDialogState(null);
+        }
+        if (!plCollabDialog.open) plCollabDialog.showModal();
+      }
+
+      plCollabBtn?.addEventListener('click', openCollabDialog);
+      plCollabDialog?.querySelectorAll('[data-close-dialog]').forEach((b) => {
+        b.addEventListener('click', () => plCollabDialog.close());
+      });
+
+      plCollabEnableBtn?.addEventListener('click', async () => {
+        const active = getActivePlaylist();
+        plCollabEnableBtn.disabled = true;
+        try {
+          const res = await NM_API.createCollabPlaylist({
+            playlistId: plId,
+            name: active.name,
+            description: active.desc || '',
+            tracks: tracks
+          });
+          if (res?.playlist) {
+            collabPlaylist = res.playlist;
+            // Store collabToken on local playlist metadata
+            const all = NM.getPlaylists();
+            const target = all.find((p) => p.id === plId);
+            if (target) {
+              target.collabToken = res.playlist.token;
+              NM.savePlaylists(all);
+            }
+            renderCollabDialogState(collabPlaylist);
+            NM.announce('Mode kolaboratif aktif! Bagikan tautannya ke temanmu.', true);
+          }
+        } catch (err) {
+          NM.announce(err?.message || 'Silakan masuk akun untuk mengaktifkan kolaborasi.', true);
+        } finally {
+          plCollabEnableBtn.disabled = false;
+        }
+      });
+
+      plCollabCopyBtn?.addEventListener('click', async () => {
+        if (!plCollabLinkInput?.value) return;
+        try {
+          await navigator.clipboard.writeText(plCollabLinkInput.value);
+          NM.announce('Link undangan kolaborasi disalin!', true);
+        } catch {
+          plCollabLinkInput.select();
+        }
+      });
+
+      plCollabDisableBtn?.addEventListener('click', async () => {
+        if (!collabPlaylist?.token) return;
+        if (!window.confirm('Nonaktifkan mode kolaboratif untuk playlist ini?')) return;
+        try {
+          await NM_API.deleteCollabPlaylist(collabPlaylist.token);
+          const all = NM.getPlaylists();
+          const target = all.find((p) => p.id === plId);
+          if (target) {
+            delete target.collabToken;
+            NM.savePlaylists(all);
+          }
+          collabPlaylist = null;
+          renderCollabDialogState(null);
+          plCollabDialog.close();
+          NM.announce('Mode kolaboratif dinonaktifkan.', true);
+        } catch (err) {
+          NM.announce(err?.message || 'Gagal menonaktifkan kolaborasi.', true);
+        }
+      });
+
+      async function loadCollabMode() {
+        if (!collabTokenParam || !window.NM_API?.getCollabPlaylist) return;
+        try {
+          const res = await NM_API.getCollabPlaylist(collabTokenParam);
+          if (res?.playlist) {
+            collabPlaylist = res.playlist;
+            // Auto-join if user is logged in
+            NM_API.joinCollabPlaylist(collabTokenParam)
+              .then((jr) => {
+                if (jr?.playlist) {
+                  collabPlaylist = jr.playlist;
+                  renderPage();
+                  syncPlaylistOfflineBtn();
+                }
+              })
+              .catch(() => {});
+            renderPage();
+            syncPlaylistOfflineBtn();
+            if (plTypeEl) plTypeEl.textContent = `Playlist Kolaboratif · ${(collabPlaylist.collaborators || []).length} kontributor`;
+            if (plAddToggleBtn) plAddToggleBtn.hidden = false;
+            // Poll every 12s while page is mounted (auto-cleaned on SPA navigation)
+            collabPollTimer = setInterval(async () => {
+              if (!document.body.contains(plTrackList)) {
+                clearInterval(collabPollTimer);
+                collabPollTimer = null;
+                return;
+              }
+              if (navigator.onLine === false) return;
+              try {
+                const fresh = await NM_API.getCollabPlaylist(collabTokenParam);
+                if (fresh?.playlist) {
+                  collabPlaylist = fresh.playlist;
+                  renderPage();
+                  syncPlaylistOfflineBtn();
+                }
+              } catch {}
+            }, 12000);
+          }
+        } catch (err) {
+          NM.announce(err?.message || 'Playlist kolaboratif tidak ditemukan.', true);
+        }
+      }
+
+      if (isLikedPage && plCollabBtn) plCollabBtn.hidden = true;
+
+      if (collabTokenParam) {
+        loadCollabMode();
+      } else {
+        renderPage();
+        syncPlaylistOfflineBtn();
+        hydrateMissingCovers();
+      }
       syncPublicViewers();
     });
   </script>

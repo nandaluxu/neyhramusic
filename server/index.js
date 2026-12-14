@@ -27,6 +27,14 @@ import { getSongChords } from './scrapers/chords.js';
 import { upsertTracksCatalog, findTracksInDb, normalizeTrackTitle } from './lib/db.js';
 import { resolveVerifiedAudio, fetchFromCachedCandidate } from './scrapers/stream-resolver.js';
 import { importExternalPlaylist } from './scrapers/playlist-import.js';
+import {
+  createOrEnableCollabPlaylist,
+  getCollabPlaylist,
+  listUserCollabPlaylists,
+  joinCollabPlaylist,
+  mutateCollabTracks,
+  deleteCollabPlaylist
+} from './lib/collab-playlists.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -257,6 +265,70 @@ api.post('/playlists/public', asyncHandler(async (req, res) => {
   }
   if (!saved) throw new HttpError('Data playlist tidak valid', 400);
   res.json({ success: true, playlist: saved });
+}));
+
+/* ---------- Collaborative Playlists (MongoDB + fallback) ---------- */
+api.post('/playlists/collab', asyncHandler(async (req, res) => {
+  const sess = getSessionUser(req);
+  if (!sess?.uid) throw new HttpError('Silakan masuk akun untuk membuat playlist kolaboratif.', 401);
+  const { playlistId = '', name = '', description = '', tracks = [] } = req.body || {};
+  const playlist = await createOrEnableCollabPlaylist({
+    owner: { uid: sess.uid, name: sess.name || 'Pengguna', avatar: sess.avatar || '' },
+    playlistId,
+    name,
+    description,
+    tracks
+  });
+  if (!playlist) throw new HttpError('Gagal membuat playlist kolaboratif.', 400);
+  res.json({ success: true, token: playlist.token, playlist });
+}));
+
+api.get('/playlists/collab/mine', asyncHandler(async (req, res) => {
+  const sess = getSessionUser(req);
+  if (!sess?.uid) return res.json({ success: true, playlists: [] });
+  const playlists = await listUserCollabPlaylists(sess.uid);
+  res.json({ success: true, playlists });
+}));
+
+api.get('/playlists/collab/:token', asyncHandler(async (req, res) => {
+  const playlist = await getCollabPlaylist(req.params.token);
+  if (!playlist) throw new HttpError('Playlist kolaboratif tidak ditemukan.', 404);
+  res.json({ success: true, playlist });
+}));
+
+api.post('/playlists/collab/:token/join', asyncHandler(async (req, res) => {
+  const sess = getSessionUser(req);
+  if (!sess?.uid) throw new HttpError('Silakan masuk akun untuk bergabung sebagai kolaborator.', 401);
+  const playlist = await joinCollabPlaylist(req.params.token, {
+    uid: sess.uid,
+    name: sess.name || 'Pengguna',
+    avatar: sess.avatar || ''
+  });
+  if (!playlist) throw new HttpError('Playlist kolaboratif tidak ditemukan.', 404);
+  res.json({ success: true, playlist });
+}));
+
+api.post('/playlists/collab/:token/tracks', asyncHandler(async (req, res) => {
+  const sess = getSessionUser(req);
+  if (!sess?.uid) throw new HttpError('Silakan masuk akun untuk mengubah lagu di playlist kolaboratif.', 401);
+  const result = await mutateCollabTracks(req.params.token, {
+    uid: sess.uid,
+    name: sess.name || 'Pengguna',
+    avatar: sess.avatar || ''
+  }, req.body || {});
+  if (result.error === 'not_found') throw new HttpError('Playlist kolaboratif tidak ditemukan.', 404);
+  if (result.error === 'forbidden') throw new HttpError('Kamu belum bergabung sebagai kolaborator playlist ini.', 403);
+  if (result.error) throw new HttpError('Gagal memperbarui lagu playlist kolaboratif.', 400);
+  res.json({ success: true, playlist: result.playlist });
+}));
+
+api.delete('/playlists/collab/:token', asyncHandler(async (req, res) => {
+  const sess = getSessionUser(req);
+  if (!sess?.uid) throw new HttpError('Silakan masuk akun terlebih dahulu.', 401);
+  const result = await deleteCollabPlaylist(req.params.token, sess.uid);
+  if (result.error === 'not_found') throw new HttpError('Playlist kolaboratif tidak ditemukan.', 404);
+  if (result.error === 'forbidden') throw new HttpError('Hanya pemilik yang dapat menonaktifkan mode kolaboratif.', 403);
+  res.json({ success: true, deleted: true });
 }));
 
 api.delete('/playlists/public/:id', asyncHandler(async (req, res) => {
@@ -757,6 +829,9 @@ api.post('/music/import-playlist', asyncHandler(async (req, res) => {
   const limit = Number(req.body?.limit) || 25;
   const retryMode = Boolean(req.body?.retryMode);
   const data = await importExternalPlaylist({ url, text, rawTracks, offset, limit, retryMode });
+  if (Array.isArray(data?.tracks) && data.tracks.length) {
+    saveTracksToVaultAsync(data.tracks);
+  }
   res.json({ success: true, ...data });
 }));
 

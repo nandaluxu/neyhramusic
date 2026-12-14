@@ -53,7 +53,13 @@
     code: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="m8 18-6-6 6-6M16 6l6 6-6 6"/></svg>',
     import: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>',
     server: '<svg aria-hidden="true" viewBox="0 0 24 24"><rect class="s" x="3" y="4" width="18" height="6" rx="1.5"/><rect class="s" x="3" y="14" width="18" height="6" rx="1.5"/><circle class="f" cx="7" cy="7" r="1"/><circle class="f" cx="7" cy="17" r="1"/></svg>',
-    guitar: '<svg aria-hidden="true" viewBox="0 0 24 24"><rect class="s" x="4" y="4" width="16" height="16" rx="2.5"/><path class="s" d="M4 9h16M4 14h16M9.33 4v16M14.67 4v16"/><circle class="f" cx="9.33" cy="11.5" r="1.5"/><circle class="f" cx="14.67" cy="16.5" r="1.5"/></svg>'
+    guitar: '<svg aria-hidden="true" viewBox="0 0 24 24"><rect class="s" x="4" y="4" width="16" height="16" rx="2.5"/><path class="s" d="M4 9h16M4 14h16M9.33 4v16M14.67 4v16"/><circle class="f" cx="9.33" cy="11.5" r="1.5"/><circle class="f" cx="14.67" cy="16.5" r="1.5"/></svg>',
+    card: '<svg aria-hidden="true" viewBox="0 0 24 24"><rect class="s" x="3" y="4" width="18" height="16" rx="2.5"/><path class="s" d="M7 9h6M7 13h10M7 16.5h5"/></svg>',
+    ambience: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M4 14.5A4.5 4.5 0 0 1 8.5 10h.6A5.5 5.5 0 0 1 19.5 11.5a3.5 3.5 0 0 1-.5 7H7.5A3.5 3.5 0 0 1 4 14.5Z"/><path class="s" d="M8 19.5v2M12 19.5v2.5M16 19.5v2"/></svg>',
+    download: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>',
+    check: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="m5 13 4 4L19 7"/></svg>',
+    users: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle class="s" cx="9" cy="7" r="4"/><path class="s" d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+    wifiOff: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M2 2 22 22M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 5.17-2.62M14.12 10.12A10 10 0 0 1 19 13M12 20h.01"/></svg>'
   };
 
   /* ---------- Persistent State (sessionStorage + localStorage for playlists & custom media) ---------- */
@@ -332,7 +338,8 @@
     playbackRate: 1,
     chordsEnabled: false,
     chordInstrument: 'guitar',
-    chordTranspose: 0
+    chordTranspose: 0,
+    audioFade: true
   };
   try {
     Object.assign(P, JSON.parse(localStorage.getItem(PREF_KEY) || '{}'));
@@ -964,6 +971,10 @@
         </div>
         ${wide ? `<div class="track-album">${esc(track.al || '')}</div>` : ''}
         <div class="track-duration">${track.d ? fmt(track.d) : esc(track.plays || '')}</div>
+        ${track.id ? (() => {
+          const isOff = typeof NM_API !== 'undefined' && typeof NM_API.isTrackOffline === 'function' && NM_API.isTrackOffline(track.id);
+          return `<button type="button" class="offline-row-btn${isOff ? ' is-saved' : ''}" data-action="offline-track" data-offline-id="${esc(track.id)}" aria-pressed="${isOff}" title="${isOff ? 'Tersimpan offline di web (klik untuk hapus)' : 'Simpan offline di web'}" aria-label="${isOff ? 'Hapus dari penyimpanan offline' : 'Simpan offline'} ${esc(track.t)}">${isOff ? I.check : I.download}</button>`;
+        })() : ''}
         <button type="button" class="like-btn" data-action="like-track" data-like="${esc(track.t)}" aria-pressed="${liked}" aria-label="${liked ? 'Hapus suka' : 'Sukai'} ${esc(track.t)}">${I.heart}</button>
       </div>`;
   }
@@ -1061,9 +1072,14 @@
 
       <div class="rail-group">
         <div class="rail-heading">Playlist</div>
-        <button type="button" class="btn-new-playlist" id="nmCreatePlBtn">
-          ${I.plus}<span class="nav-label">Buat playlist</span>
-        </button>
+        <div class="rail-pl-actions">
+          <button type="button" class="btn-new-playlist" id="nmCreatePlBtn">
+            ${I.plus}<span class="nav-label">Buat playlist</span>
+          </button>
+          <button type="button" class="btn-import-link" id="nmSidebarImportBtn" title="Impor link Spotify, YouTube Music, atau Kolaborasi">
+            ${I.import}<span class="nav-label">Impor</span>
+          </button>
+        </div>
         <ul class="playlist-list" id="nmPlaylistList"></ul>
       </div>
 
@@ -1102,6 +1118,9 @@
           <button type="button" class="search-clear" id="nmSearchClear" aria-label="Hapus pencarian">${I.close}</button>
           <div class="search-suggest" id="nmSuggestBox" role="listbox" aria-label="Saran pencarian"></div>
         </form>
+        <div class="nm-offline-pill" id="nmOfflineBadge" role="status" aria-live="polite" hidden>
+          ${I.wifiOff}<span>Mode Offline</span>
+        </div>
         <div class="topbar-actions" id="nmAuthArea">
           <button type="button" class="icon-control mobile-search-toggle" id="nmMobileSearch" aria-expanded="false" aria-controls="nmSearchForm" aria-label="Buka pencarian">${I.search}</button>
           <button type="button" class="btn btn-ghost" data-auth-mode="login">Masuk</button>
@@ -1164,6 +1183,7 @@
       </div>
 
       <div class="player-right">
+        <button type="button" class="p-btn" id="nmAmbienceBtn" aria-pressed="false" aria-expanded="false" aria-controls="nmAmbiencePop" aria-label="Suara latar fokus (Ambience)" title="Suara Latar Fokus">${I.ambience}</button>
         <button type="button" class="p-btn" id="nmMicBtn" aria-pressed="false" aria-expanded="false" aria-controls="nmLyricsDrawer" aria-label="Buka panel lirik kanan">${I.mic}</button>
         <button type="button" class="p-btn" id="nmQueueBtn" aria-pressed="false" aria-expanded="false" aria-controls="nmQueueDrawer" aria-label="Buka panel antrean">${I.queue}</button>
         <button type="button" class="p-btn" id="nmMute" aria-pressed="false" aria-label="Bisukan suara">${I.vol}</button>
@@ -1396,6 +1416,7 @@
           <div class="full-panel-meta">
             <span id="nmFullPanelMeta"></span>
             <div class="full-panel-tools" id="nmFullTransTools" hidden>
+              <button type="button" class="full-trans-icon" id="nmFullCardBtn" aria-label="Buat kartu lirik estetik" title="Buat Kartu Lirik (PNG)">${I.card}</button>
               <button type="button" class="full-trans-icon" id="nmFullChordBtn" aria-pressed="false" aria-label="Tampilkan chord lagu" title="Chord lagu" hidden>${I.guitar}</button>
               <button type="button" class="full-trans-icon" id="nmFullLyricsOnlyBtn" aria-pressed="false" aria-label="Mode layar lirik penuh" title="Layar Lirik Penuh">${I.expand}</button>
               <button type="button" class="full-trans-icon" id="nmFullTransBtn" aria-pressed="false" aria-label="Terjemahkan lirik" title="Terjemahkan lirik">${I.translate}</button>
@@ -1624,6 +1645,29 @@
       $('#nmQueueBtn')?.click();
     } else if (e.key.toLowerCase() === 'f') {
       $('#nmPlayerCoverWrap')?.click();
+    } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      const t = cur();
+      if (!t) return;
+      e.preventDefault();
+      const dur = t.d || (Number.isFinite(audio.duration) ? Math.floor(audio.duration) : 0);
+      if (!dur) return;
+      const delta = e.key === 'ArrowRight' ? 5 : -5;
+      const nextSec = Math.max(0, Math.min(dur, (Number.isFinite(audio.currentTime) ? audio.currentTime : S.pos) + delta));
+      S.pos = nextSec;
+      if (loadedTrackId && Number.isFinite(audio.duration)) {
+        try { audio.currentTime = nextSec; } catch {}
+      }
+      paint();
+    } else if (e.shiftKey && e.key.toLowerCase() === 'n') {
+      e.preventDefault();
+      NM.next();
+    } else if (e.shiftKey && e.key.toLowerCase() === 'p') {
+      e.preventDefault();
+      NM.prev();
+    } else if (e.key.toLowerCase() === 'c' && P.chordsEnabled) {
+      e.preventDefault();
+      const btn = $('#nmFullChordBtn');
+      if (btn && !btn.hidden) btn.click();
     }
   });
 
@@ -4456,6 +4500,14 @@
       importUrl?.focus();
       return;
     }
+    if (url && /[?&]collab=([A-Za-z0-9_-]+)/.test(url)) {
+      const m = url.match(/[?&]collab=([A-Za-z0-9_-]+)/);
+      if (m && m[1]) {
+        importDialog.close();
+        softNavigate(`/playlist?collab=${encodeURIComponent(m[1])}`);
+        return;
+      }
+    }
     importFetchBtn.disabled = true;
     importSaveBtn.hidden = true;
     importPreview.hidden = true;
@@ -4610,10 +4662,51 @@
     input.style.setProperty('--val', `${Math.max(0, Math.min(100, pct))}%`);
   }
 
+  let audioFadeRaf = 0;
+  function cancelAudioFade() {
+    if (audioFadeRaf) {
+      cancelAnimationFrame(audioFadeRaf);
+      audioFadeRaf = 0;
+    }
+  }
+
   function applyAudioVolume() {
+    cancelAudioFade();
     audio.muted = Boolean(S.muted);
     audio.volume = Math.max(0, Math.min(1, S.vol / 100));
   }
+
+  function fadeInAudioVolume(durationMs = 240) {
+    cancelAudioFade();
+    const target = Math.max(0, Math.min(1, S.vol / 100));
+    audio.muted = Boolean(S.muted);
+    if (S.muted || P.audioFade === false || target <= 0.02) {
+      audio.volume = target;
+      return;
+    }
+    const startVol = Math.min(target * 0.12, 0.08);
+    audio.volume = startVol;
+    const t0 = performance.now();
+    const step = (now) => {
+      if (audio.paused || S.muted) {
+        audioFadeRaf = 0;
+        return;
+      }
+      const p = Math.min(1, (now - t0) / durationMs);
+      const eased = 1 - Math.pow(1 - p, 3);
+      audio.volume = Math.max(0, Math.min(1, startVol + (target - startVol) * eased));
+      if (p < 1) {
+        audioFadeRaf = requestAnimationFrame(step);
+      } else {
+        audioFadeRaf = 0;
+      }
+    };
+    audioFadeRaf = requestAnimationFrame(step);
+  }
+
+  audio.addEventListener('play', () => {
+    fadeInAudioVolume(240);
+  });
 
   const nmCurEl = $('#nmCur');
   const nmTotEl = $('#nmTot');
@@ -5792,7 +5885,37 @@
         const item = q[Number(row.dataset.index)];
         if (item) openTrackContextMenu(e, item);
       });
-      container.addEventListener('click', (e) => {
+      container.addEventListener('click', async (e) => {
+        const offBtn = e.target.closest('[data-action="offline-track"]');
+        if (offBtn) {
+          e.stopPropagation();
+          const row = offBtn.closest('.track-row');
+          const item = row ? getQueue()[Number(row.dataset.index)] : null;
+          const vid = offBtn.dataset.offlineId || item?.id || '';
+          if (!vid || !item) return;
+          if (offBtn.classList.contains('is-loading')) return;
+          if (NM_API.isTrackOffline?.(vid)) {
+            await NM_API.removeTrackOffline(vid);
+            announce(`"${item.t}" dihapus dari penyimpanan offline web.`, true);
+          } else {
+            if (!navigator.onLine) {
+              announce('Sedang offline — tidak bisa menyimpan lagu baru.', true);
+              return;
+            }
+            offBtn.classList.add('is-loading');
+            offBtn.disabled = true;
+            try {
+              await NM_API.saveTrackOffline(item, { withLyrics: true });
+              announce(`"${item.t}" tersimpan offline di web.`, true);
+            } catch (err) {
+              announce(err?.message || 'Gagal menyimpan lagu ke cache offline.', true);
+            } finally {
+              offBtn.classList.remove('is-loading');
+              offBtn.disabled = false;
+            }
+          }
+          return;
+        }
         const likeBtn = e.target.closest('[data-action="like-track"]');
         if (likeBtn) {
           const row = likeBtn.closest('.track-row');
@@ -6581,6 +6704,369 @@
       NM_API.prefetchAudioUrl(t.id);
     }
   }
+
+  /* ---------- Lazy-loaded Extras: Ambience Mixer & Shareable Lyric Card PNG ---------- */
+  let extrasModulePromise = null;
+  function ensureExtrasModule() {
+    if (window.NM_EXTRAS) return Promise.resolve(window.NM_EXTRAS);
+    if (extrasModulePromise) return extrasModulePromise;
+    extrasModulePromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = '/extras.js';
+      s.async = true;
+      s.onload = () => (window.NM_EXTRAS ? resolve(window.NM_EXTRAS) : reject(new Error('NM_EXTRAS missing')));
+      s.onerror = () => {
+        extrasModulePromise = null;
+        reject(new Error('Gagal memuat modul ekstra'));
+      };
+      document.head.appendChild(s);
+    });
+    return extrasModulePromise;
+  }
+
+  // --- Ambience Mixer Popover ---
+  const ambBtn = $('#nmAmbienceBtn');
+  let ambPop = null;
+
+  function ensureAmbiencePop() {
+    if (ambPop) return ambPop;
+    ambPop = document.createElement('div');
+    ambPop.id = 'nmAmbiencePop';
+    ambPop.className = 'nm-amb-pop';
+    ambPop.setAttribute('role', 'dialog');
+    ambPop.setAttribute('aria-label', 'Suara Latar Fokus');
+    ambPop.hidden = true;
+    ambPop.innerHTML = `
+      <div class="nm-amb-head">
+        <div>
+          <strong class="nm-amb-title">Suara Latar Fokus</strong>
+          <span class="nm-amb-sub">Berjalan terpisah di belakang musik</span>
+        </div>
+        <button type="button" class="nm-amb-off" id="nmAmbOffBtn" hidden>Matikan</button>
+      </div>
+      <div class="nm-amb-grid" id="nmAmbGrid"></div>
+      <div class="nm-amb-vol-row">
+        <span class="nm-amb-vol-lbl">Volume latar</span>
+        <input type="range" class="range-slider nm-amb-vol" id="nmAmbVol" min="5" max="100" value="35" aria-label="Volume suara latar">
+        <span class="nm-amb-vol-val" id="nmAmbVolVal">35%</span>
+      </div>`;
+    document.body.appendChild(ambPop);
+
+    const grid = $('#nmAmbGrid');
+    const volSlider = $('#nmAmbVol');
+    const volVal = $('#nmAmbVolVal');
+    const offBtn = $('#nmAmbOffBtn');
+
+    function syncAmbUI() {
+      const st = window.NM_EXTRAS ? window.NM_EXTRAS.getAmbience() : { mode: 'off', volume: 0.35 };
+      const isOn = st.mode && st.mode !== 'off';
+      if (ambBtn) {
+        ambBtn.classList.toggle('is-amb-active', isOn);
+        ambBtn.setAttribute('aria-pressed', String(isOn));
+      }
+      if (offBtn) offBtn.hidden = !isOn;
+      const pct = Math.round((st.volume || 0.35) * 100);
+      if (volSlider) {
+        volSlider.value = String(pct);
+        syncSliderVisual(volSlider, pct);
+      }
+      if (volVal) volVal.textContent = `${pct}%`;
+      if (grid) {
+        grid.querySelectorAll('.nm-amb-chip').forEach((b) => {
+          b.setAttribute('aria-pressed', String(b.dataset.ambMode === st.mode));
+        });
+      }
+    }
+
+    ensureExtrasModule().then((ext) => {
+      if (!grid) return;
+      grid.innerHTML = ext.AMBIENCE_MODES.map((m) => `
+        <button type="button" class="nm-amb-chip" data-amb-mode="${esc(m.id)}" aria-pressed="false">
+          <span class="nm-amb-chip-name">${esc(m.label)}</span>
+          <span class="nm-amb-chip-desc">${esc(m.desc)}</span>
+        </button>`).join('');
+
+      grid.querySelectorAll('.nm-amb-chip').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const curSt = ext.getAmbience();
+          const targetMode = curSt.mode === btn.dataset.ambMode ? 'off' : btn.dataset.ambMode;
+          ext.setAmbience(targetMode, curSt.volume);
+          syncAmbUI();
+        });
+      });
+      syncAmbUI();
+    }).catch(() => {
+      announce('Gagal memuat suara latar fokus.');
+    });
+
+    volSlider?.addEventListener('input', () => {
+      const pct = Number(volSlider.value) || 35;
+      if (volVal) volVal.textContent = `${pct}%`;
+      syncSliderVisual(volSlider, pct);
+      if (window.NM_EXTRAS) window.NM_EXTRAS.setAmbienceVolume(pct / 100);
+    });
+
+    offBtn?.addEventListener('click', () => {
+      if (window.NM_EXTRAS) window.NM_EXTRAS.setAmbience('off');
+      syncAmbUI();
+    });
+
+    ambPop._syncAmbUI = syncAmbUI;
+    return ambPop;
+  }
+
+  function closeAmbiencePop() {
+    if (!ambPop || ambPop.hidden) return;
+    ambPop.hidden = true;
+    ambBtn?.setAttribute('aria-expanded', 'false');
+  }
+
+  ambBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const pop = ensureAmbiencePop();
+    const nextOpen = pop.hidden;
+    pop.hidden = !nextOpen;
+    ambBtn.setAttribute('aria-expanded', String(nextOpen));
+    if (nextOpen && pop._syncAmbUI) pop._syncAmbUI();
+  });
+
+  document.addEventListener('click', (e) => {
+    if (ambPop && !ambPop.hidden && !ambPop.contains(e.target) && e.target !== ambBtn && !ambBtn?.contains(e.target)) {
+      closeAmbiencePop();
+    }
+  });
+
+  // --- Shareable Lyric Card Modal (PNG 1080x1350) ---
+  const fullCardBtn = $('#nmFullCardBtn');
+  let cardBackdrop = null;
+  const cardState = { selected: new Set(), lines: [], themeId: 'obsidian', track: null };
+
+  function closeLyricCardModal() {
+    if (!cardBackdrop || cardBackdrop.hidden) return;
+    cardBackdrop.hidden = true;
+  }
+
+  function ensureLyricCardModal() {
+    if (cardBackdrop) return cardBackdrop;
+    cardBackdrop = document.createElement('div');
+    cardBackdrop.id = 'nmLyricCardModal';
+    cardBackdrop.className = 'nm-card-backdrop';
+    cardBackdrop.hidden = true;
+    cardBackdrop.innerHTML = `
+      <div class="nm-card-dialog" role="dialog" aria-modal="true" aria-labelledby="nmCardTitle">
+        <div class="nm-card-head">
+          <div>
+            <h3 class="nm-card-title" id="nmCardTitle">Buat Kartu Lirik</h3>
+            <p class="nm-card-sub">Pilih 1–5 baris lirik lalu unduh sebagai PNG HD (1080×1350)</p>
+          </div>
+          <button type="button" class="nm-card-close" id="nmCardCloseBtn" aria-label="Tutup">&times;</button>
+        </div>
+        <div class="nm-card-body">
+          <div class="nm-card-preview-col">
+            <canvas class="nm-card-canvas" id="nmLyricCardCanvas" width="1080" height="1350"></canvas>
+            <div class="nm-card-themes" id="nmCardThemes"></div>
+          </div>
+          <div class="nm-card-lines-col">
+            <div class="nm-card-lines-head">
+              <span>Pilih Baris Lirik</span>
+              <span class="nm-card-count" id="nmCardCount">0 / 5</span>
+            </div>
+            <div class="nm-card-lines-list" id="nmCardLinesList"></div>
+          </div>
+        </div>
+        <div class="nm-card-foot">
+          <button type="button" class="nm-card-btn nm-card-btn--ghost" id="nmCardCopyBtn">Salin Teks</button>
+          <button type="button" class="nm-card-btn nm-card-btn--primary" id="nmCardDownloadBtn">Unduh PNG</button>
+        </div>
+      </div>`;
+    document.body.appendChild(cardBackdrop);
+
+    cardBackdrop.addEventListener('click', (e) => {
+      if (e.target === cardBackdrop) closeLyricCardModal();
+    });
+    $('#nmCardCloseBtn')?.addEventListener('click', closeLyricCardModal);
+
+    $('#nmCardCopyBtn')?.addEventListener('click', async () => {
+      const picked = getPickedCardLines();
+      if (!picked.length) return;
+      const t = cardState.track;
+      const text = `${picked.join('\n')}\n\n— ${t?.title || 'Lagu'} · ${t?.artist || 'NeyhraMusic'}`;
+      try {
+        await navigator.clipboard.writeText(text);
+        announce('Teks lirik disalin ke clipboard.', true);
+      } catch {
+        announce('Gagal menyalin teks lirik.', true);
+      }
+    });
+
+    $('#nmCardDownloadBtn')?.addEventListener('click', () => {
+      const canvas = $('#nmLyricCardCanvas');
+      if (!canvas) return;
+      const t = cardState.track;
+      const slug = String(t?.title || 'kartu-lirik').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'kartu-lirik';
+      const a = document.createElement('a');
+      a.download = `neyhramusic-${slug}.png`;
+      a.href = canvas.toDataURL('image/png');
+      a.click();
+      announce('Kartu lirik PNG mulai diunduh.', true);
+    });
+
+    return cardBackdrop;
+  }
+
+  function getPickedCardLines() {
+    const idxs = Array.from(cardState.selected).sort((a, b) => a - b);
+    return idxs.map((i) => cardState.lines[i]).filter(Boolean);
+  }
+
+  async function redrawLyricCard() {
+    const ext = window.NM_EXTRAS;
+    const canvas = $('#nmLyricCardCanvas');
+    if (!ext || !canvas) return;
+    const picked = getPickedCardLines();
+    const countEl = $('#nmCardCount');
+    if (countEl) countEl.textContent = `${picked.length} / 5`;
+    await ext.renderLyricCardCanvas(canvas, {
+      track: cardState.track,
+      lines: picked.length ? picked : [cardState.lines[0] || ''],
+      themeId: cardState.themeId
+    });
+  }
+
+  async function openLyricCardModal() {
+    const t = cur();
+    const rawLines = (F.lyrics?.lines || [])
+      .map((l) => String(l?.text || '').trim())
+      .filter((txt) => txt && txt !== '♪' && txt !== '...');
+    if (!t || !rawLines.length) {
+      announce('Lirik belum tersedia untuk dibuat kartu.', true);
+      return;
+    }
+
+    let ext;
+    try {
+      ext = await ensureExtrasModule();
+    } catch {
+      announce('Gagal memuat pembuat kartu lirik.', true);
+      return;
+    }
+
+    const modal = ensureLyricCardModal();
+    cardState.track = t;
+    cardState.lines = rawLines;
+    cardState.selected.clear();
+
+    // Auto-preselect active line + next 2 lines (fallback to first 3 lines)
+    let startIdx = 0;
+    if (F.lyrics?.synced && F.activeIdx >= 0) {
+      const activeText = String(F.lyrics.lines[F.activeIdx]?.text || '').trim();
+      const found = rawLines.indexOf(activeText);
+      if (found >= 0) startIdx = found;
+    }
+    for (let i = startIdx; i < Math.min(rawLines.length, startIdx + 3); i++) {
+      cardState.selected.add(i);
+    }
+
+    const themesEl = $('#nmCardThemes');
+    if (themesEl) {
+      themesEl.innerHTML = ext.CARD_THEMES.map((th) => `
+        <button type="button" class="nm-card-theme-chip" data-card-theme="${esc(th.id)}" aria-pressed="${th.id === cardState.themeId}">
+          ${esc(th.name)}
+        </button>`).join('');
+      themesEl.querySelectorAll('.nm-card-theme-chip').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          cardState.themeId = btn.dataset.cardTheme;
+          themesEl.querySelectorAll('.nm-card-theme-chip').forEach((b) => {
+            b.setAttribute('aria-pressed', String(b.dataset.cardTheme === cardState.themeId));
+          });
+          redrawLyricCard();
+        });
+      });
+    }
+
+    const listEl = $('#nmCardLinesList');
+    if (listEl) {
+      listEl.innerHTML = rawLines.map((line, i) => `
+        <button type="button" class="nm-card-line-opt" data-line-idx="${i}" aria-pressed="${cardState.selected.has(i)}">
+          <span class="nm-card-line-num">${i + 1}</span>
+          <span class="nm-card-line-txt">${esc(line)}</span>
+        </button>`).join('');
+      listEl.querySelectorAll('.nm-card-line-opt').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.dataset.lineIdx);
+          if (cardState.selected.has(idx)) {
+            if (cardState.selected.size <= 1) return;
+            cardState.selected.delete(idx);
+          } else {
+            if (cardState.selected.size >= 5) {
+              announce('Maksimal 5 baris lirik untuk satu kartu.', true);
+              return;
+            }
+            cardState.selected.add(idx);
+          }
+          btn.setAttribute('aria-pressed', String(cardState.selected.has(idx)));
+          redrawLyricCard();
+        });
+      });
+    }
+
+    modal.hidden = false;
+    await redrawLyricCard();
+
+    // Scroll active selection into view inside the modal list only
+    const firstPicked = listEl?.querySelector('[aria-pressed="true"]');
+    if (firstPicked && listEl) {
+      listEl.scrollTop = Math.max(0, firstPicked.offsetTop - 48);
+    }
+  }
+
+  fullCardBtn?.addEventListener('click', openLyricCardModal);
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeAmbiencePop();
+      closeLyricCardModal();
+    }
+  });
+
+  /* ---------- Service Worker Registration + Offline Mode Detection ---------- */
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+    });
+  }
+
+  $('#nmSidebarImportBtn')?.addEventListener('click', (e) => {
+    openImportDialog(e.currentTarget);
+  });
+
+  function syncOfflineRowButtons() {
+    if (typeof NM_API === 'undefined' || typeof NM_API.isTrackOffline !== 'function') return;
+    document.querySelectorAll('.offline-row-btn[data-offline-id]').forEach((btn) => {
+      const saved = NM_API.isTrackOffline(btn.dataset.offlineId);
+      btn.classList.toggle('is-saved', saved);
+      btn.setAttribute('aria-pressed', String(saved));
+      btn.title = saved ? 'Tersimpan offline di web (klik untuk hapus)' : 'Simpan offline di web';
+      btn.innerHTML = saved ? I.check : I.download;
+    });
+  }
+  window.addEventListener('nm:offline-change', syncOfflineRowButtons);
+
+  function applyNetworkState(announceChange = false) {
+    const online = navigator.onLine !== false;
+    document.documentElement.classList.toggle('is-offline', !online);
+    const badge = $('#nmOfflineBadge');
+    if (badge) badge.hidden = online;
+    const liveEl = $('#nmLiveText');
+    if (liveEl && !online) liveEl.textContent = 'Mode Offline';
+    window.dispatchEvent(new CustomEvent('nm:network-change', { detail: { online } }));
+    if (announceChange) {
+      announce(online ? 'Kembali online.' : 'Koneksi terputus — beralih ke Mode Offline.', true);
+    }
+  }
+  window.addEventListener('online', () => applyNetworkState(true));
+  window.addEventListener('offline', () => applyNetworkState(true));
+  applyNetworkState(false);
 
   paint();
   hydrateRestoredTrack();

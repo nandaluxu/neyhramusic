@@ -155,6 +155,13 @@
               </div>
               <div class="setting-row">
                 <div class="setting-copy">
+                  <span class="setting-name" id="lblAudioFade">Fade-In Audio Halus</span>
+                  <span class="setting-desc">Naikkan volume secara lembut (240ms) saat mulai atau melanjutkan lagu agar tidak mengejutkan telinga</span>
+                </div>
+                <button type="button" class="switch-btn" role="switch" id="setAudioFade" aria-labelledby="lblAudioFade" aria-checked="true"></button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy">
                   <span class="setting-name" id="lblChords">Fitur Chord Lagu (Opsional)</span>
                   <span class="setting-desc">Tampilkan tombol Chord di panel lirik untuk melihat kunci gitar, transpose, dan diagram SVG</span>
                 </div>
@@ -230,6 +237,40 @@
             </div>
           </section>
 
+          <section class="settings-group" id="offline" aria-labelledby="sg-offline">
+            <h2 class="settings-group-title" id="sg-offline">Pengelola Cache Offline</h2>
+            <p class="setting-desc" style="margin:-6px 0 12px">Lagu yang disimpan offline disimpan aman di penyimpanan browser (Cache API) agar tetap bisa diputar walau koneksi internet mati total.</p>
+            <div class="nm-off-stats-grid">
+              <div class="nm-off-stat-card">
+                <span class="nm-off-stat-lbl">Lagu Offline</span>
+                <strong class="nm-off-stat-val" id="offStatPinned">0 lagu</strong>
+                <span class="nm-off-stat-sub" id="offStatPinnedSize">0 MB</span>
+              </div>
+              <div class="nm-off-stat-card">
+                <span class="nm-off-stat-lbl">Cache Audio Sementara</span>
+                <strong class="nm-off-stat-val" id="offStatTemp">0 lagu</strong>
+                <span class="nm-off-stat-sub" id="offStatTempSize">0 MB</span>
+              </div>
+              <div class="nm-off-stat-card">
+                <span class="nm-off-stat-lbl">Cache Lirik Lokal</span>
+                <strong class="nm-off-stat-val" id="offStatLyrics">0 lagu</strong>
+                <span class="nm-off-stat-sub" id="offStatLyricsSize">0 KB</span>
+              </div>
+            </div>
+            <div class="nm-off-quota-bar" id="offQuotaRow" hidden>
+              <div class="nm-off-quota-head">
+                <span>Pemakaian Penyimpanan Browser</span>
+                <span id="offQuotaText">0 MB / 0 MB</span>
+              </div>
+              <div class="nm-off-quota-track"><div class="nm-off-quota-fill" id="offQuotaFill" style="width:0%"></div></div>
+            </div>
+            <div class="nm-off-actions-row">
+              <button type="button" class="btn btn-secondary" id="clearTempCacheBtn">Bersihkan Cache Sementara</button>
+              <button type="button" class="btn btn-secondary" id="clearAllOfflineBtn">Hapus Semua Lagu Offline</button>
+            </div>
+            <div class="nm-off-list" id="offTracksManagerList"></div>
+          </section>
+
           <section class="settings-group" aria-labelledby="sg-storage">
             <h2 class="settings-group-title" id="sg-storage">Impor &amp; Penyimpanan Lokal</h2>
             <div class="settings-list">
@@ -274,6 +315,9 @@
               <div class="kbd-item"><span>Panel Antrean</span><kbd class="kbd-key">Q</kbd></div>
               <div class="kbd-item"><span>Pemutar Layar Penuh</span><kbd class="kbd-key">F</kbd></div>
               <div class="kbd-item"><span>Bisukan Suara</span><kbd class="kbd-key">M</kbd></div>
+              <div class="kbd-item"><span>Mundur / Maju 5 Detik</span><kbd class="kbd-key">← / →</kbd></div>
+              <div class="kbd-item"><span>Lagu Berikutnya / Sebelumnya</span><kbd class="kbd-key">Shift + N / P</kbd></div>
+              <div class="kbd-item"><span>Toggle Chord (Jika Aktif)</span><kbd class="kbd-key">C</kbd></div>
               <div class="kbd-item"><span>Tutup Panel / Dialog</span><kbd class="kbd-key">Esc</kbd></div>
             </div>
           </section>
@@ -301,6 +345,7 @@
       const setSleepTimer = document.getElementById('setSleepTimer');
       const sleepTimerStat = document.getElementById('sleepTimerStat');
       const setLang = document.getElementById('setLang');
+      const setAudioFade = document.getElementById('setAudioFade');
       const setChordsEnabled = document.getElementById('setChordsEnabled');
       const setChordInstrument = document.getElementById('setChordInstrument');
       const rowChordInstrument = document.getElementById('rowChordInstrument');
@@ -348,6 +393,7 @@
         setLyricsSource.value = p.lyricsSource || 'auto';
         setLyricAnim.value = p.lyricAnim || 'wipe';
         setLyricBlur.setAttribute('aria-checked', String(p.lyricBlur !== false));
+        if (setAudioFade) setAudioFade.setAttribute('aria-checked', String(p.audioFade !== false));
         setLyricRoman.setAttribute('aria-checked', String(p.lyricRomanize !== false));
         const offMs = Number(p.lyricOffsetMs) || 0;
         setLyricOffset.value = offMs;
@@ -480,6 +526,13 @@
         say(`Bahasa terjemahan default diubah ke ${setLang.value.toUpperCase()}.`);
       });
 
+      setAudioFade?.addEventListener('click', () => {
+        const next = NM.getPrefs().audioFade === false;
+        NM.setPref('audioFade', next);
+        syncAll();
+        say(next ? 'Fade-In Audio Halus diaktifkan.' : 'Fade-In Audio Halus dinonaktifkan.');
+      });
+
       setChordsEnabled.addEventListener('click', () => {
         const next = !NM.getPrefs().chordsEnabled;
         NM.setPref('chordsEnabled', next);
@@ -530,6 +583,98 @@
         syncAll();
         say('Data sesi pemutaran berhasil direset.');
       });
+
+      /* ---------- Pengelola Cache Offline ---------- */
+      const offStatPinned = document.getElementById('offStatPinned');
+      const offStatPinnedSize = document.getElementById('offStatPinnedSize');
+      const offStatTemp = document.getElementById('offStatTemp');
+      const offStatTempSize = document.getElementById('offStatTempSize');
+      const offStatLyrics = document.getElementById('offStatLyrics');
+      const offStatLyricsSize = document.getElementById('offStatLyricsSize');
+      const offQuotaRow = document.getElementById('offQuotaRow');
+      const offQuotaText = document.getElementById('offQuotaText');
+      const offQuotaFill = document.getElementById('offQuotaFill');
+      const clearTempCacheBtn = document.getElementById('clearTempCacheBtn');
+      const clearAllOfflineBtn = document.getElementById('clearAllOfflineBtn');
+      const offTracksManagerList = document.getElementById('offTracksManagerList');
+
+      function fmtSize(bytes) {
+        const b = Number(bytes || 0);
+        if (b >= 1024 * 1024 * 1024) return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+        if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+        if (b >= 1024) return `${Math.round(b / 1024)} KB`;
+        return '0 KB';
+      }
+
+      async function renderOfflineManager() {
+        if (!window.NM_API?.getOfflineStorageStats) return;
+        const st = await NM_API.getOfflineStorageStats();
+        if (offStatPinned) offStatPinned.textContent = `${st.offlineCount} lagu`;
+        if (offStatPinnedSize) offStatPinnedSize.textContent = fmtSize(st.offlineBytes);
+        if (offStatTemp) offStatTemp.textContent = `${st.tempAudioCount} lagu`;
+        if (offStatTempSize) offStatTempSize.textContent = fmtSize(st.tempAudioBytes);
+        if (offStatLyrics) offStatLyrics.textContent = `${st.lyricsCount} lagu`;
+        if (offStatLyricsSize) offStatLyricsSize.textContent = fmtSize(st.lyricsBytes);
+
+        if (offQuotaRow && st.quotaBytes > 0) {
+          offQuotaRow.hidden = false;
+          const pct = Math.min(100, (st.usageBytes / st.quotaBytes) * 100);
+          if (offQuotaText) offQuotaText.textContent = `${fmtSize(st.usageBytes)} / ${fmtSize(st.quotaBytes)}`;
+          if (offQuotaFill) offQuotaFill.style.width = `${pct.toFixed(1)}%`;
+        }
+
+        const list = NM_API.listOfflineTracks ? NM_API.listOfflineTracks() : [];
+        if (clearAllOfflineBtn) clearAllOfflineBtn.disabled = list.length === 0;
+        if (!offTracksManagerList) return;
+
+        if (!list.length) {
+          offTracksManagerList.innerHTML = '<p class="setting-desc" style="padding:10px 0">Belum ada lagu yang disimpan offline. Tekan ikon unduh di lagu atau tombol "Simpan Offline" di playlist.</p>';
+          return;
+        }
+
+        offTracksManagerList.innerHTML = list.map((tr, idx) => `
+          <div class="nm-off-item" data-off-idx="${idx}">
+            <div class="nm-off-item-meta">
+              <strong class="nm-off-item-title">${NM.esc(tr.t)}</strong>
+              <span class="nm-off-item-sub">${NM.esc(tr.a || 'Artis')} · ${fmtSize(tr.sizeBytes)}</span>
+            </div>
+            <div class="nm-off-item-btns">
+              <button type="button" class="btn btn-secondary nm-off-play-btn" data-off-play="${idx}">Putar</button>
+              <button type="button" class="btn btn-ghost nm-off-del-btn" data-off-del="${NM.esc(tr.id)}">Hapus</button>
+            </div>
+          </div>`).join('');
+
+        offTracksManagerList.querySelectorAll('[data-off-play]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const i = Number(btn.dataset.offPlay);
+            if (list[i]) NM.play(list, i, 'Lagu Offline');
+          });
+        });
+        offTracksManagerList.querySelectorAll('[data-off-del]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const id = btn.dataset.offDel;
+            await NM_API.removeTrackOffline(id);
+            say('Lagu dihapus dari penyimpanan offline web.');
+            renderOfflineManager();
+          });
+        });
+      }
+
+      clearTempCacheBtn?.addEventListener('click', async () => {
+        await NM_API.clearTempAudioCache();
+        say('Cache audio sementara dibersihkan. Lagu offline tetap aman.');
+        renderOfflineManager();
+      });
+
+      clearAllOfflineBtn?.addEventListener('click', async () => {
+        if (!window.confirm('Hapus semua lagu yang tersimpan offline dari browser ini?')) return;
+        await NM_API.clearAllOfflineTracks();
+        say('Semua lagu offline berhasil dihapus.');
+        renderOfflineManager();
+      });
+
+      window.addEventListener('nm:offline-change', renderOfflineManager);
+      renderOfflineManager();
 
       syncAll();
     });

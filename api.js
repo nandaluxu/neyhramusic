@@ -93,6 +93,9 @@
   const AUDIO_CACHE_TTL_MS = 45 * 60 * 1000; // VPS signed URL valid 2 jam & dilayani dari disk cache
   const AUDIO_MEM_MAX = 80;
   const AUDIO_BLOB_CACHE_NAME = 'neyhra-audio-v1';
+  const OFFLINE_AUDIO_CACHE_NAME = 'neyhra-offline-v1';
+  const OFFLINE_COVER_CACHE_NAME = 'neyhra-offline-covers-v1';
+  const OFFLINE_META_KEY = 'nm-offline-tracks-v1';
   const AUDIO_BLOB_MEM_MAX = 12;
   const AUDIO_STORAGE_MAX = 25;
   const AUDIO_CACHE_MAX_BYTES = 25 * 1024 * 1024; // maksimal 25 MB per lagu
@@ -152,12 +155,21 @@
     if (memUrl) return memUrl;
     if (!canUseCacheStorage()) return null;
     try {
-      const cache = await window.caches.open(AUDIO_BLOB_CACHE_NAME);
-      const res = await cache.match(cacheKeyForAudio(videoId));
+      let res = null;
+      let hitCacheName = AUDIO_BLOB_CACHE_NAME;
+      const offCache = await window.caches.open(OFFLINE_AUDIO_CACHE_NAME);
+      const offHit = await offCache.match(cacheKeyForAudio(videoId));
+      if (offHit && offHit.ok) {
+        res = offHit;
+        hitCacheName = OFFLINE_AUDIO_CACHE_NAME;
+      } else {
+        const tempCache = await window.caches.open(AUDIO_BLOB_CACHE_NAME);
+        res = await tempCache.match(cacheKeyForAudio(videoId));
+      }
       if (!res || !res.ok) return null;
       const blob = await res.blob();
       if (!blob || blob.size < 4096) {
-        await cache.delete(cacheKeyForAudio(videoId)).catch(() => {});
+        const cDel = await window.caches.open(hitCacheName); await cDel.delete(cacheKeyForAudio(videoId)).catch(() => {});
         return null;
       }
       const mimeType = blob.type || res.headers.get('content-type') || 'audio/mp4';
@@ -449,6 +461,244 @@
     }
   } catch {}
 
+
+  /* ---------- Pinned Offline Storage Manager (Cache API + Metadata Index) ---------- */
+  function readOfflineMetaMap() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(OFFLINE_META_KEY) || '{}');
+      return raw && typeof raw === 'object' ? raw : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function writeOfflineMetaMap(map) {
+    try {
+      localStorage.setItem(OFFLINE_META_KEY, JSON.stringify(map || {}));
+    } catch {}
+    try {
+      window.dispatchEvent(new CustomEvent('nm:offline-change'));
+    } catch {}
+  }
+
+  function isTrackOffline(videoId) {
+    if (!videoId) return false;
+    const map = readOfflineMetaMap();
+    return Boolean(map[String(videoId)]);
+  }
+
+  function listOfflineTracks() {
+    const map = readOfflineMetaMap();
+    return Object.values(map)
+      .filter((x) => x && x.id && x.t)
+      .sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+  }
+
+  async function saveTrackOffline(track, opts = {}) {
+    const videoId = String(track?.id || '').trim();
+    if (!videoId) throw new Error('ID lagu tidak ditemukan');
+    if (!canUseCacheStorage()) throw new Error('Browser tidak mendukung penyimpanan offline (Cache API)');
+
+    const offCache = await window.caches.open(OFFLINE_AUDIO_CACHE_NAME);
+    const key = cacheKeyForAudio(videoId);
+    let blob = null;
+    let mimeType = 'audio/mp4';
+
+    // 1. Reuse if already in offline cache
+    const existingOff = await offCache.match(key);
+    if (existingOff && existingOff.ok) {
+      blob = await existingOff.blob();
+      mimeType = blob.type || existingOff.headers.get('content-type') || 'audio/mp4';
+    }
+
+    // 2. Reuse if already in temp audio cache
+    if (!blob || blob.size < 4096) {
+      try {
+        const tempCache = await window.caches.open(AUDIO_BLOB_CACHE_NAME);
+        const existingTemp = await tempCache.match(key);
+        if (existingTemp && existingTemp.ok) {
+          blob = await existingTemp.blob();
+          mimeType = blob.type || existingTemp.headers.get('content-type') || 'audio/mp4';
+        }
+      } catch {}
+    }
+
+    // 3. Otherwise fetch audio stream and store in pinned offline cache
+    if (!blob || blob.size < 4096) {
+      const info = await getAudioUrl(videoId);
+      if (!info?.url) throw new Error('Stream audio tidak tersedia');
+      const res = await fetch(info.url, { mode: 'cors' });
+      if (!res.ok) throw new Error(`Gagal mengunduh audio (HTTP ${res.status})`);
+      blob = await res.blob();
+      if (!blob || blob.size < 4096) throw new Error('Data audio kosong');
+      if (blob.size > 40 * 1024 * 1024) throw new Error('Ukuran audio melebihi batas 40 MB');
+      mimeType = blob.type || res.headers.get('content-type') || 'audio/mp4';
+    }
+
+    await offCache.put(key, new Response(blob, {
+      status: 200,
+      headers: {
+        'Content-Type': mimeType,
+        'Content-Length': String(blob.size)
+      }
+    }));
+
+    // Cache cover image for offline rendering
+    const imgUrl = String(track.img || '').trim();
+    if (imgUrl && !imgUrl.startsWith('data:')) {
+      window.caches.open(OFFLINE_COVER_CACHE_NAME).then(async (c) => {
+        try {
+          const r = await fetch(imgUrl, { mode: 'no-cors' });
+          if (r) await c.put(imgUrl, r);
+        } catch {}
+      }).catch(() => {});
+    }
+
+    // Pre-cache lyrics silently if requested
+    if (opts.withLyrics !== false && track.t) {
+      try {
+        window.NM_API?.lyrics?.({
+          title: track.t,
+          artist: track.a || '',
+          album: track.al || '',
+          duration: track.d || 0,
+          videoId
+        }).catch(() => {});
+      } catch {}
+    }
+
+    const map = readOfflineMetaMap();
+    map[videoId] = {
+      id: videoId,
+      t: String(track.t || 'Tanpa Judul'),
+      a: String(track.a || 'Artis'),
+      al: String(track.al || ''),
+      d: Number(track.d || 0),
+      img: imgUrl,
+      artistId: String(track.artistId || ''),
+      sizeBytes: blob.size,
+      savedAt: Date.now()
+    };
+    writeOfflineMetaMap(map);
+    return map[videoId];
+  }
+
+  async function removeTrackOffline(videoId) {
+    const id = String(videoId || '').trim();
+    if (!id) return false;
+    if (canUseCacheStorage()) {
+      try {
+        const offCache = await window.caches.open(OFFLINE_AUDIO_CACHE_NAME);
+        await offCache.delete(cacheKeyForAudio(id));
+      } catch {}
+    }
+    const map = readOfflineMetaMap();
+    if (map[id]) {
+      delete map[id];
+      writeOfflineMetaMap(map);
+    }
+    return true;
+  }
+
+  async function savePlaylistOffline(tracks, onProgress) {
+    const list = (Array.isArray(tracks) ? tracks : []).filter((t) => t && t.id);
+    let done = 0;
+    let failed = 0;
+    const total = list.length;
+    if (typeof onProgress === 'function') onProgress({ done, failed, total });
+
+    for (const tr of list) {
+      if (isTrackOffline(tr.id)) {
+        done++;
+        if (typeof onProgress === 'function') onProgress({ done, failed, total, current: tr });
+        continue;
+      }
+      try {
+        await saveTrackOffline(tr, { withLyrics: true });
+        done++;
+      } catch {
+        failed++;
+      }
+      if (typeof onProgress === 'function') onProgress({ done, failed, total, current: tr });
+    }
+    return { done, failed, total };
+  }
+
+  async function getOfflineStorageStats() {
+    const offlineList = listOfflineTracks();
+    let offlineBytes = offlineList.reduce((acc, x) => acc + (Number(x.sizeBytes) || 0), 0);
+    let tempAudioCount = 0;
+    let tempAudioBytes = 0;
+
+    if (canUseCacheStorage()) {
+      try {
+        const tempCache = await window.caches.open(AUDIO_BLOB_CACHE_NAME);
+        const keys = await tempCache.keys();
+        tempAudioCount = keys.length;
+        for (const req of keys) {
+          const r = await tempCache.match(req);
+          const cl = Number(r?.headers?.get('content-length') || 0);
+          if (cl > 0) tempAudioBytes += cl;
+          else if (r) {
+            try { tempAudioBytes += (await r.clone().blob()).size; } catch {}
+          }
+        }
+      } catch {}
+    }
+
+    let lyricsCount = 0;
+    let lyricsBytes = 0;
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && (k.startsWith('nm-ls:lyrics:') || k.startsWith('nm-lyrics'))) {
+          lyricsCount++;
+          lyricsBytes += (localStorage.getItem(k) || '').length * 2;
+        }
+      }
+    } catch {}
+
+    let quotaBytes = 0;
+    let usageBytes = 0;
+    try {
+      if (navigator.storage && typeof navigator.storage.estimate === 'function') {
+        const est = await navigator.storage.estimate();
+        quotaBytes = Number(est.quota || 0);
+        usageBytes = Number(est.usage || 0);
+      }
+    } catch {}
+
+    return {
+      offlineCount: offlineList.length,
+      offlineBytes,
+      tempAudioCount,
+      tempAudioBytes,
+      lyricsCount,
+      lyricsBytes,
+      quotaBytes,
+      usageBytes
+    };
+  }
+
+  async function clearTempAudioCache() {
+    if (canUseCacheStorage()) {
+      await window.caches.delete(AUDIO_BLOB_CACHE_NAME).catch(() => {});
+    }
+    audioBlobCache.clear();
+    audioMemCache.clear();
+    try { window.dispatchEvent(new CustomEvent('nm:offline-change')); } catch {}
+    return true;
+  }
+
+  async function clearAllOfflineTracks() {
+    if (canUseCacheStorage()) {
+      await window.caches.delete(OFFLINE_AUDIO_CACHE_NAME).catch(() => {});
+      await window.caches.delete(OFFLINE_COVER_CACHE_NAME).catch(() => {});
+    }
+    writeOfflineMetaMap({});
+    return true;
+  }
+
   window.NM_API = {
     hdThumb,
     bestThumb,
@@ -680,6 +930,27 @@
     registerTracks: (tracks) =>
       postJson('/api/music/tracks/register', { tracks: Array.isArray(tracks) ? tracks.slice(0, 80) : [] }, { timeoutMs: 8000 }).catch(() => ({ success: false })),
     resolveTracks: (items) =>
-      postJson('/api/music/tracks/resolve', { items: Array.isArray(items) ? items.slice(0, 25) : [] }, { timeoutMs: 18000 })
+      postJson('/api/music/tracks/resolve', { items: Array.isArray(items) ? items.slice(0, 25) : [] }, { timeoutMs: 18000 }),
+    isTrackOffline,
+    listOfflineTracks,
+    saveTrackOffline,
+    removeTrackOffline,
+    savePlaylistOffline,
+    getOfflineStorageStats,
+    clearTempAudioCache,
+    clearAllOfflineTracks,
+    createCollabPlaylist: (payload) =>
+      postJson('/api/playlists/collab', payload, { timeoutMs: 12000 }),
+    listMyCollabPlaylists: () =>
+      request('/api/playlists/collab/mine', {}, { timeoutMs: 10000 }).catch(() => ({ success: true, playlists: [] })),
+    getCollabPlaylist: (token) =>
+      request(`/api/playlists/collab/${encodeURIComponent(token)}`, {}, { timeoutMs: 10000 }),
+    joinCollabPlaylist: (token) =>
+      postJson(`/api/playlists/collab/${encodeURIComponent(token)}/join`, {}, { timeoutMs: 10000 }),
+    mutateCollabTracks: (token, payload) =>
+      postJson(`/api/playlists/collab/${encodeURIComponent(token)}/tracks`, payload, { timeoutMs: 10000 }),
+    deleteCollabPlaylist: (token) =>
+      fetch(`/api/playlists/collab/${encodeURIComponent(token)}`, { method: 'DELETE', credentials: 'same-origin' })
+        .then((r) => r.json().catch(() => ({})))
   };
 })();
