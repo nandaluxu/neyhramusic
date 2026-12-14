@@ -155,6 +155,24 @@
               </div>
               <div class="setting-row">
                 <div class="setting-copy">
+                  <span class="setting-name" id="lblChords">Fitur Chord Lagu (Opsional)</span>
+                  <span class="setting-desc">Tampilkan tombol Chord di panel lirik untuk melihat kunci gitar, transpose, dan diagram SVG</span>
+                </div>
+                <button type="button" class="switch-btn" role="switch" id="setChordsEnabled" aria-labelledby="lblChords" aria-checked="false"></button>
+              </div>
+              <div class="setting-row" id="rowChordInstrument">
+                <div class="setting-copy">
+                  <label class="setting-name" for="setChordInstrument">Instrumen Diagram Chord</label>
+                  <span class="setting-desc">Instrumen bawaan saat menekan chord untuk melihat posisi jari</span>
+                </div>
+                <select class="setting-select" id="setChordInstrument">
+                  <option value="guitar">Gitar (6 Senar)</option>
+                  <option value="ukulele">Ukulele (4 Senar)</option>
+                  <option value="piano">Piano (Tuts)</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy">
                   <label class="setting-name" for="setPlaybackRate">Kecepatan Putar</label>
                   <span class="setting-desc">Atur tempo audio (pitch tetap terjaga alami)</span>
                 </div>
@@ -262,6 +280,9 @@
       const setSleepTimer = document.getElementById('setSleepTimer');
       const sleepTimerStat = document.getElementById('sleepTimerStat');
       const setLang = document.getElementById('setLang');
+      const setChordsEnabled = document.getElementById('setChordsEnabled');
+      const setChordInstrument = document.getElementById('setChordInstrument');
+      const rowChordInstrument = document.getElementById('rowChordInstrument');
       const setVol = document.getElementById('setVol');
       const setVolVal = document.getElementById('setVolVal');
       const themeGrid = document.getElementById('themeGrid');
@@ -311,6 +332,10 @@
         setLyricOffsetVal.textContent = offMs === 0 ? '0 ms (Normal)' : `${offMs > 0 ? '+' : ''}${offMs} ms`;
         setPlaybackRate.value = String(p.playbackRate || 1);
         setLang.value = p.transLang || 'id';
+        const chOn = Boolean(p.chordsEnabled);
+        setChordsEnabled.setAttribute('aria-checked', String(chOn));
+        setChordInstrument.value = p.chordInstrument || 'guitar';
+        if (rowChordInstrument) rowChordInstrument.style.opacity = chOn ? '1' : '0.52';
         renderSleepTimerStatus();
         NM.syncCustomSelects?.();
         const vol = Number(p.defaultVol ?? NM.get().vol ?? 75);
@@ -428,6 +453,20 @@
         NM.setPref('transLang', setLang.value);
         syncAll();
         say(`Bahasa terjemahan default diubah ke ${setLang.value.toUpperCase()}.`);
+      });
+
+      setChordsEnabled.addEventListener('click', () => {
+        const next = !NM.getPrefs().chordsEnabled;
+        NM.setPref('chordsEnabled', next);
+        syncAll();
+        say(next ? 'Fitur Chord diaktifkan — tombol Chord kini muncul di panel lirik.' : 'Fitur Chord dinonaktifkan.');
+      });
+
+      setChordInstrument.addEventListener('change', () => {
+        NM.setPref('chordInstrument', setChordInstrument.value);
+        syncAll();
+        const label = setChordInstrument.options[setChordInstrument.selectedIndex]?.text || setChordInstrument.value;
+        say(`Instrumen diagram chord diubah ke ${label}.`);
       });
 
       setVol.addEventListener('input', () => {

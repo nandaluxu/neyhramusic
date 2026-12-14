@@ -370,6 +370,7 @@
 
   const inFlight = new Map();
   const lyricsMemCache = new Map();
+  const chordsMemCache = new Map();
   const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
   const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -521,6 +522,58 @@
               if (firstKey) lyricsMemCache.delete(firstKey);
             }
             lyricsMemCache.set(ck, data);
+            storageSet(localStorage, ck, data, WEEK_MS);
+          }
+          return data;
+        })
+        .finally(() => {
+          if (inFlight.get(ck) === p) inFlight.delete(ck);
+        });
+      if (!refresh) inFlight.set(ck, p);
+      return p;
+    },
+    peekCachedChords: ({ title, artist }) => {
+      const ck = `nm-c7:chords:v1:${hashStr(`${String(title || '').trim().toLowerCase()}|${String(artist || '').trim().toLowerCase()}`)}`;
+      if (chordsMemCache.has(ck)) return chordsMemCache.get(ck);
+      const hit = storageGet(localStorage, ck);
+      if (hit && hit.chords && hit.chords.content) {
+        chordsMemCache.set(ck, hit);
+        return hit;
+      }
+      return null;
+    },
+    chords: ({ title, artist = '', refresh = false }) => {
+      const ck = `nm-c7:chords:v1:${hashStr(`${String(title || '').trim().toLowerCase()}|${String(artist || '').trim().toLowerCase()}`)}`;
+      if (refresh) {
+        chordsMemCache.delete(ck);
+        try { localStorage.removeItem(ck); } catch (e) {}
+      } else {
+        if (chordsMemCache.has(ck)) {
+          const memHit = chordsMemCache.get(ck);
+          storageSet(localStorage, ck, memHit, WEEK_MS);
+          return Promise.resolve(memHit);
+        }
+        const hit = storageGet(localStorage, ck);
+        if (hit && hit.chords && hit.chords.content) {
+          chordsMemCache.set(ck, hit);
+          storageSet(localStorage, ck, hit, WEEK_MS);
+          return Promise.resolve(hit);
+        }
+        if (hit !== undefined) {
+          try { localStorage.removeItem(ck); } catch (e) {}
+        }
+        if (inFlight.has(ck)) return inFlight.get(ck);
+      }
+      const params = { title, artist };
+      if (refresh) params.refresh = '1';
+      const p = request('/api/music/chords', params, { timeoutMs: 20000 })
+        .then((data) => {
+          if (data?.chords?.content) {
+            if (chordsMemCache.size >= 30) {
+              const firstKey = chordsMemCache.keys().next().value;
+              if (firstKey) chordsMemCache.delete(firstKey);
+            }
+            chordsMemCache.set(ck, data);
             storageSet(localStorage, ck, data, WEEK_MS);
           }
           return data;

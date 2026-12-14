@@ -52,7 +52,8 @@
     link: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M10 13a5 5 0 0 0 7.1 0l2.8-2.8a5 5 0 0 0-7.1-7.1L11 4.9M14 11a5 5 0 0 0-7.1 0L4.1 13.8a5 5 0 0 0 7.1 7.1L13 19.1"/></svg>',
     code: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="m8 18-6-6 6-6M16 6l6 6-6 6"/></svg>',
     import: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>',
-    server: '<svg aria-hidden="true" viewBox="0 0 24 24"><rect class="s" x="3" y="4" width="18" height="6" rx="1.5"/><rect class="s" x="3" y="14" width="18" height="6" rx="1.5"/><circle class="f" cx="7" cy="7" r="1"/><circle class="f" cx="7" cy="17" r="1"/></svg>'
+    server: '<svg aria-hidden="true" viewBox="0 0 24 24"><rect class="s" x="3" y="4" width="18" height="6" rx="1.5"/><rect class="s" x="3" y="14" width="18" height="6" rx="1.5"/><circle class="f" cx="7" cy="7" r="1"/><circle class="f" cx="7" cy="17" r="1"/></svg>',
+    guitar: '<svg aria-hidden="true" viewBox="0 0 24 24"><rect class="s" x="4" y="4" width="16" height="16" rx="2.5"/><path class="s" d="M4 9h16M4 14h16M9.33 4v16M14.67 4v16"/><circle class="f" cx="9.33" cy="11.5" r="1.5"/><circle class="f" cx="14.67" cy="16.5" r="1.5"/></svg>'
   };
 
   /* ---------- Persistent State (sessionStorage + localStorage for playlists & custom media) ---------- */
@@ -90,7 +91,9 @@
     lyricBlur: true,
     lyricRomanize: true,
     lyricOffsetMs: 0,
-    playbackRate: 1
+    playbackRate: 1,
+    chordsEnabled: false,
+    chordInstrument: 'guitar'
   };
   try {
     Object.assign(P, JSON.parse(localStorage.getItem(PREF_KEY) || '{}'));
@@ -941,6 +944,7 @@
         <button type="button" class="lyr-frame-expand-btn" id="nmLyrCardToggle" aria-pressed="false" aria-label="Lirik penuh" title="Lirik penuh">${I.expand}</button>
         <div class="lyrics-drawer-scroll" id="nmLyrDrawerBody"></div>
         <button type="button" class="lyr-sync-pill" id="nmLyrDrawerSyncBtn" aria-label="Kembali ke lirik aktif" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v4"></path><path d="M12 18v4"></path><path d="M2 12h4"></path><path d="M18 12h4"></path></svg><span>Sinkronkan</span></button>
+        <button type="button" class="lyr-chord-fab" id="nmLyrDrawerChord" aria-pressed="false" aria-label="Tampilkan chord lagu" title="Chord lagu" hidden>${I.guitar}</button>
         <button type="button" class="lyr-trans-fab" id="nmLyrDrawerTrans" aria-pressed="false" aria-label="Terjemahkan lirik" title="Terjemahkan lirik">${I.translate}</button>
       </div>
     </aside>
@@ -1143,6 +1147,7 @@
           <div class="full-panel-meta">
             <span id="nmFullPanelMeta"></span>
             <div class="full-panel-tools" id="nmFullTransTools" hidden>
+              <button type="button" class="full-trans-icon" id="nmFullChordBtn" aria-pressed="false" aria-label="Tampilkan chord lagu" title="Chord lagu" hidden>${I.guitar}</button>
               <button type="button" class="full-trans-icon" id="nmFullLyricsOnlyBtn" aria-pressed="false" aria-label="Mode layar lirik penuh" title="Layar Lirik Penuh">${I.expand}</button>
               <button type="button" class="full-trans-icon" id="nmFullTransBtn" aria-pressed="false" aria-label="Terjemahkan lirik" title="Terjemahkan lirik">${I.translate}</button>
             </div>
@@ -1174,7 +1179,25 @@
           <button type="button" class="full-m-ctrl-btn full-m-like-btn" id="nmFullLike" aria-pressed="false" aria-label="Sukai lagu">${I.heart}</button>
         </div>
       </div>
-    </section>`
+    </section>
+
+    <div class="ch-popover-backdrop" id="nmChordPopover" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="nmChordPopTitle">
+      <div class="ch-popover-card">
+        <div class="ch-popover-head">
+          <div>
+            <div class="ch-popover-title" id="nmChordPopTitle">C</div>
+            <div class="ch-popover-sub" id="nmChordPopSub">Diagram Gitar</div>
+          </div>
+          <button type="button" class="icon-control" id="nmChordPopClose" aria-label="Tutup diagram chord">${I.close}</button>
+        </div>
+        <div class="ch-inst-seg ch-inst-seg--pop" id="nmChordPopInst" role="tablist" aria-label="Pilih instrumen">
+          <button type="button" class="ch-inst-btn" data-ch-pop-inst="guitar" aria-pressed="true">Gitar</button>
+          <button type="button" class="ch-inst-btn" data-ch-pop-inst="ukulele" aria-pressed="false">Ukulele</button>
+          <button type="button" class="ch-inst-btn" data-ch-pop-inst="piano" aria-pressed="false">Piano</button>
+        </div>
+        <div class="ch-popover-svg" id="nmChordPopSvg"></div>
+      </div>
+    </div>`
   );
 
   /* ---------- Mobile Drawer ---------- */
@@ -1211,6 +1234,7 @@
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      if ($('#nmChordPopover') && !$('#nmChordPopover').hidden) { closeChordPopover(); return; }
       closeContextMenu();
       if ($('#nmLyricsDrawer')?.classList.contains('open')) closeLyricsDrawer();
       else if ($('#nmQueueDrawer')?.classList.contains('open')) closeQueueDrawer();
@@ -1718,6 +1742,7 @@
   const fullLyricsBtn = $('#nmFullLyricsBtn');
   const fullUpNextBtn = $('#nmFullUpNextBtn');
   const fullTransBtn = $('#nmFullTransBtn');
+  const fullChordBtn = $('#nmFullChordBtn');
   const fullPanelMeta = $('#nmFullPanelMeta');
   const fullPanelBody = $('#nmFullPanelBody');
   const fullSyncBtn = $('#nmFullSyncBtn');
@@ -1761,7 +1786,14 @@
     transCache: {}, /* `${trackKey}|${lang}` -> { provider, translations } */
     activeIdx: -1,
     userScrollingUntil: 0,
-    returnFocus: null
+    returnFocus: null,
+    chordOn: false,
+    chordTrackKey: '',
+    chordSeq: 0,
+    chordLoading: false,
+    chordData: null,
+    chordTranspose: 0,
+    chordAutoScroll: false
   };
 
   function trackIdentity(t) {
@@ -1816,6 +1848,11 @@
     const transTools = $('#nmFullTransTools');
     if (transTools) transTools.hidden = !showTransControls;
     fullTransBtn.setAttribute('aria-pressed', String(F.transOn));
+    if (fullChordBtn) {
+      fullChordBtn.hidden = !P.chordsEnabled;
+      fullChordBtn.setAttribute('aria-pressed', String(Boolean(P.chordsEnabled && F.chordOn)));
+    }
+    fullTransBtn.hidden = Boolean(P.chordsEnabled && F.chordOn);
   }
 
   function openFullPlayer(initialPanel = 'none', trigger = null) {
@@ -1840,6 +1877,7 @@
     if (!F.open) return;
     F.open = false;
     stopWordSyncLoop();
+    stopChordAutoScroll();
     document.body.classList.remove('full-open');
     fullOverlay.classList.remove('open');
     fullOverlay.setAttribute('aria-hidden', 'true');
@@ -1867,12 +1905,22 @@
       drawerSyncPaused = false;
       setSyncPillVisible(fullSyncBtn, false);
       setSyncPillVisible(lyrDrawerSyncBtn, false);
+      F.chordSeq++;
+      F.chordTrackKey = '';
+      F.chordData = null;
+      F.chordLoading = false;
+      F.chordTranspose = 0;
+      stopChordAutoScroll();
+      closeChordPopover();
+      if (P.chordsEnabled && ((F.open && F.panel === 'lyrics' && F.chordOn) || (lyrDrawerOpen && lyrDrawerChordOn))) {
+        fetchCurrentTrackChords(false);
+      }
     }
   }
 
   function showLyricsLoadingUI() {
     const loadSig = `LOAD|${F.trackKey}|${F.panel}`;
-    if (F.open && F.panel !== 'none' && lastFullRenderSig !== loadSig) {
+    if (F.open && F.panel !== 'none' && !(F.panel === 'lyrics' && P.chordsEnabled && F.chordOn) && lastFullRenderSig !== loadSig) {
       lastFullRenderSig = loadSig;
       fullSyncPaused = false;
       setSyncPillVisible(fullSyncBtn, false);
@@ -1884,7 +1932,7 @@
         </div>`;
     }
     const dLoadSig = `DLOAD|${F.trackKey}`;
-    if (lyrDrawerOpen && lyrDrawerBody && lastDrawerRenderSig !== dLoadSig) {
+    if (lyrDrawerOpen && !(P.chordsEnabled && lyrDrawerChordOn) && lyrDrawerBody && lastDrawerRenderSig !== dLoadSig) {
       lastDrawerRenderSig = dLoadSig;
       drawerSyncPaused = false;
       setSyncPillVisible(lyrDrawerSyncBtn, false);
@@ -2089,8 +2137,303 @@
     }
   }
 
+  /* ---------- Optional Song Chords Controller (lazy-loaded chords.js) ---------- */
+  let chordsScriptPromise = null;
+  let chordAutoScrollTimer = null;
+  let chordPopoverCurrentName = '';
+
+  function ensureChordsModule() {
+    if (window.NM_CHORDS) return Promise.resolve(window.NM_CHORDS);
+    if (chordsScriptPromise) return chordsScriptPromise;
+    chordsScriptPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = '/chords.js';
+      script.async = true;
+      script.onload = () => (window.NM_CHORDS ? resolve(window.NM_CHORDS) : reject(new Error('Modul chord gagal dimuat.')));
+      script.onerror = () => {
+        chordsScriptPromise = null;
+        reject(new Error('Gagal memuat modul diagram chord.'));
+      };
+      document.head.appendChild(script);
+    });
+    return chordsScriptPromise;
+  }
+
+  function stopChordAutoScroll() {
+    F.chordAutoScroll = false;
+    if (chordAutoScrollTimer) {
+      clearInterval(chordAutoScrollTimer);
+      chordAutoScrollTimer = null;
+    }
+    document.querySelectorAll('[data-ch-autoscroll]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+  }
+
+  function toggleChordAutoScroll(container) {
+    if (F.chordAutoScroll) {
+      stopChordAutoScroll();
+      return;
+    }
+    F.chordAutoScroll = true;
+    document.querySelectorAll('[data-ch-autoscroll]').forEach((b) => b.setAttribute('aria-pressed', 'true'));
+    if (chordAutoScrollTimer) clearInterval(chordAutoScrollTimer);
+    chordAutoScrollTimer = setInterval(() => {
+      if (!F.chordAutoScroll) return;
+      if (!container || !container.isConnected) {
+        stopChordAutoScroll();
+        return;
+      }
+      if (!S.playing) return;
+      const maxScroll = container.scrollHeight - container.clientHeight;
+      if (maxScroll <= 0 || container.scrollTop >= maxScroll - 2) {
+        stopChordAutoScroll();
+        return;
+      }
+      container.scrollTop += 1;
+    }, 55);
+  }
+
+  function closeChordPopover() {
+    const pop = $('#nmChordPopover');
+    if (!pop || pop.hidden) return;
+    pop.hidden = true;
+    pop.setAttribute('aria-hidden', 'true');
+    chordPopoverCurrentName = '';
+  }
+
+  async function openChordPopover(chordName, instOverride = null) {
+    const pop = $('#nmChordPopover');
+    if (!pop || !chordName) return;
+    try {
+      const mod = await ensureChordsModule();
+      const inst = instOverride || P.chordInstrument || 'guitar';
+      chordPopoverCurrentName = chordName;
+      const titleEl = $('#nmChordPopTitle');
+      const subEl = $('#nmChordPopSub');
+      const svgEl = $('#nmChordPopSvg');
+      const instLabels = { guitar: 'Diagram Gitar', ukulele: 'Diagram Ukulele', piano: 'Diagram Piano' };
+      if (titleEl) titleEl.textContent = chordName;
+      if (subEl) subEl.textContent = instLabels[inst] || 'Diagram Gitar';
+      pop.querySelectorAll('[data-ch-pop-inst]').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.chPopInst === inst));
+      });
+      if (svgEl) svgEl.innerHTML = mod.renderDiagramSvg(chordName, inst);
+      pop.hidden = false;
+      pop.setAttribute('aria-hidden', 'false');
+    } catch (err) {
+      announce(err.message || 'Gagal membuka diagram chord.', true);
+    }
+  }
+
+  $('#nmChordPopClose')?.addEventListener('click', closeChordPopover);
+  $('#nmChordPopover')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) closeChordPopover();
+  });
+  document.querySelectorAll('[data-ch-pop-inst]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const inst = btn.dataset.chPopInst;
+      if (!inst) return;
+      NM.setPref('chordInstrument', inst);
+      if (chordPopoverCurrentName) openChordPopover(chordPopoverCurrentName, inst);
+    });
+  });
+
+  function syncChordButtonsVisibility() {
+    const enabled = Boolean(P.chordsEnabled);
+    if (fullChordBtn) {
+      fullChordBtn.hidden = !enabled;
+      fullChordBtn.setAttribute('aria-pressed', String(enabled && F.chordOn));
+    }
+    if (fullTransBtn) {
+      fullTransBtn.hidden = Boolean(enabled && F.chordOn);
+    }
+    const dChord = $('#nmLyrDrawerChord');
+    if (dChord) {
+      dChord.hidden = !enabled;
+      dChord.setAttribute('aria-pressed', String(enabled && lyrDrawerChordOn));
+    }
+    const dTrans = $('#nmLyrDrawerTrans');
+    if (dTrans) {
+      dTrans.hidden = Boolean(enabled && lyrDrawerChordOn);
+    }
+  }
+
+  async function fetchCurrentTrackChords(forceRetry = false) {
+    const t = cur();
+    const key = trackIdentity(t);
+    if (!t || !key) return;
+    if (!forceRetry && F.chordTrackKey === key && F.chordData && !F.chordData.error) {
+      if (F.open && F.panel === 'lyrics' && F.chordOn) renderFullPanel();
+      if (lyrDrawerOpen && lyrDrawerChordOn) renderLyricsDrawer();
+      return;
+    }
+    if (!forceRetry && F.chordTrackKey === key && F.chordLoading) {
+      if (F.open && F.panel === 'lyrics' && F.chordOn) renderFullPanel();
+      if (lyrDrawerOpen && lyrDrawerChordOn) renderLyricsDrawer();
+      return;
+    }
+
+    const seq = ++F.chordSeq;
+    F.chordTrackKey = key;
+    F.chordLoading = true;
+    F.chordData = null;
+    if (F.open && F.panel === 'lyrics' && F.chordOn) renderFullPanel();
+    if (lyrDrawerOpen && lyrDrawerChordOn) renderLyricsDrawer();
+
+    try {
+      const [, res] = await Promise.all([
+        ensureChordsModule(),
+        NM_API.chords({ title: t.t, artist: t.a || '', refresh: forceRetry })
+      ]);
+      if (seq !== F.chordSeq || trackIdentity(cur()) !== key) return;
+      F.chordData = { trackKey: key, ...(res.chords || { found: false, content: '' }) };
+    } catch (err) {
+      if (seq !== F.chordSeq || trackIdentity(cur()) !== key) return;
+      F.chordData = { trackKey: key, found: false, content: '', error: err.message || 'Gagal memuat chord lagu.' };
+    } finally {
+      if (seq === F.chordSeq && trackIdentity(cur()) === key) {
+        F.chordLoading = false;
+        if (F.open && F.panel === 'lyrics' && F.chordOn) renderFullPanel();
+        if (lyrDrawerOpen && lyrDrawerChordOn) renderLyricsDrawer();
+      }
+    }
+  }
+
+  function renderChordView(container, mode = 'full') {
+    if (!container) return;
+    const curKey = trackIdentity(cur());
+    if (mode === 'full') {
+      fullSyncPaused = false;
+      setSyncPillVisible(fullSyncBtn, false);
+      fullPanelMeta.textContent = '';
+    } else {
+      drawerSyncPaused = false;
+      setSyncPillVisible(lyrDrawerSyncBtn, false);
+    }
+
+    if (F.chordLoading && F.chordTrackKey === curKey) {
+      const loadSig = `CHLOAD|${mode}|${curKey}`;
+      if ((mode === 'full' ? lastFullRenderSig : lastDrawerRenderSig) === loadSig) return;
+      if (mode === 'full') lastFullRenderSig = loadSig;
+      else lastDrawerRenderSig = loadSig;
+      container.innerHTML = `
+        <div class="loading-banner visible" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <span>Mencari chord lagu...</span>
+        </div>`;
+      return;
+    }
+
+    const data = F.chordData;
+    if (!data || data.trackKey !== curKey) {
+      fetchCurrentTrackChords(false);
+      return;
+    }
+
+    if (data.error || !data.content) {
+      const emptySig = `CHEMPTY|${mode}|${curKey}|${data.error || ''}`;
+      if ((mode === 'full' ? lastFullRenderSig : lastDrawerRenderSig) === emptySig) return;
+      if (mode === 'full') lastFullRenderSig = emptySig;
+      else lastDrawerRenderSig = emptySig;
+      container.innerHTML = `
+        <div class="state-box${data.error ? ' state-box--error' : ''}">
+          <div class="state-title">${data.error ? 'Gagal memuat chord' : 'Chord belum tersedia'}</div>
+          <p class="state-desc">${esc(data.error || 'Chord untuk lagu ini belum ditemukan di katalog.')}</p>
+          <button type="button" class="btn-secondary" data-retry-chords style="margin-top:0.75rem">Coba cari ulang</button>
+        </div>`;
+      container.querySelector('[data-retry-chords]')?.addEventListener('click', () => fetchCurrentTrackChords(true));
+      return;
+    }
+
+    const mod = window.NM_CHORDS;
+    if (!mod) {
+      ensureChordsModule().then(() => renderChordView(container, mode)).catch(() => {});
+      return;
+    }
+
+    const inst = P.chordInstrument || 'guitar';
+    const tr = F.chordTranspose || 0;
+    const sig = `CHVIEW|${mode}|${curKey}|${tr}|${inst}|${F.chordAutoScroll ? 1 : 0}|${data.content.length}`;
+    if ((mode === 'full' ? lastFullRenderSig : lastDrawerRenderSig) === sig && container.childElementCount > 0) return;
+    if (mode === 'full') lastFullRenderSig = sig;
+    else lastDrawerRenderSig = sig;
+
+    const formatted = mod.formatChordSheet(data.content, tr);
+    const trLabel = tr === 0 ? '0' : (tr > 0 ? `+${tr}` : `${tr}`);
+    const keyInfo = data.tonality ? mod.transposeChord(data.tonality, tr) : '';
+    const capoInfo = data.capo && Number(data.capo) > 0 ? `Capo ${data.capo}` : '';
+    const metaBadges = [
+      keyInfo ? `<span class="ch-meta-pill">Nada ${esc(keyInfo)}</span>` : '',
+      capoInfo ? `<span class="ch-meta-pill">${esc(capoInfo)}</span>` : ''
+    ].filter(Boolean).join('');
+
+    const uniqueHtml = formatted.uniqueChords.length
+      ? `<div class="ch-unique-strip" aria-label="Daftar chord dalam lagu">
+          ${formatted.uniqueChords.map((c) => `<button type="button" class="ch-pill" data-chord="${esc(c)}">${esc(c)}</button>`).join('')}
+        </div>`
+      : '';
+
+    container.innerHTML = `
+      <div class="ch-wrap ch-wrap--${mode}">
+        <div class="ch-toolbar">
+          <div class="ch-transpose-group" role="group" aria-label="Transpose chord">
+            <span class="ch-tool-label">Transpose</span>
+            <button type="button" class="ch-step-btn" data-ch-tr="-1" aria-label="Turunkan setengah nada">−</button>
+            <button type="button" class="ch-tr-val" data-ch-tr="0" title="Reset transpose">${trLabel}</button>
+            <button type="button" class="ch-step-btn" data-ch-tr="1" aria-label="Naikkan setengah nada">+</button>
+          </div>
+          <div class="ch-tool-right">
+            ${metaBadges}
+            <button type="button" class="ch-action-pill" data-ch-autoscroll aria-pressed="${F.chordAutoScroll ? 'true' : 'false'}" title="Gulir otomatis saat lagu diputar">Auto-scroll</button>
+          </div>
+        </div>
+        <div class="ch-subbar">
+          <div class="ch-inst-seg" role="group" aria-label="Instrumen diagram chord">
+            <button type="button" class="ch-inst-btn" data-ch-inst="guitar" aria-pressed="${inst === 'guitar'}">Gitar</button>
+            <button type="button" class="ch-inst-btn" data-ch-inst="ukulele" aria-pressed="${inst === 'ukulele'}">Ukulele</button>
+            <button type="button" class="ch-inst-btn" data-ch-inst="piano" aria-pressed="${inst === 'piano'}">Piano</button>
+          </div>
+          <span class="ch-hint">Klik chord untuk lihat diagram</span>
+        </div>
+        ${uniqueHtml}
+        <div class="ch-sheet">${formatted.html}</div>
+      </div>`;
+
+    container.querySelectorAll('[data-ch-tr]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const delta = Number(btn.dataset.chTr);
+        if (delta === 0) F.chordTranspose = 0;
+        else F.chordTranspose = Math.max(-11, Math.min(11, (F.chordTranspose || 0) + delta));
+        if (F.open && F.panel === 'lyrics' && F.chordOn) renderFullPanel();
+        if (lyrDrawerOpen && lyrDrawerChordOn) renderLyricsDrawer();
+      });
+    });
+
+    container.querySelectorAll('[data-ch-inst]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextInst = btn.dataset.chInst;
+        if (nextInst) NM.setPref('chordInstrument', nextInst);
+      });
+    });
+
+    container.querySelector('[data-ch-autoscroll]')?.addEventListener('click', () => {
+      toggleChordAutoScroll(container);
+    });
+
+    container.querySelectorAll('[data-chord]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ch = btn.dataset.chord;
+        if (ch) openChordPopover(ch);
+      });
+    });
+  }
+
   function renderFullPanel() {
     if (!F.open || F.panel === 'none') return;
+    if (F.panel === 'lyrics' && P.chordsEnabled && F.chordOn) {
+      updateWordSyncLoopState();
+      renderChordView(fullPanelBody, 'full');
+      return;
+    }
     const curKey = trackIdentity(cur());
     if (F.loading && F.trackKey === curKey) {
       showLyricsLoadingUI();
@@ -2383,7 +2726,9 @@
   }
   function wordSyncFrame() {
     wordSyncRafId = 0;
-    const lyricsVisible = ((F.open && F.panel === 'lyrics') || lyrDrawerOpen) && F.lyrics?.synced;
+    const fullLyrVis = F.open && F.panel === 'lyrics' && !(P.chordsEnabled && F.chordOn);
+    const drawerLyrVis = lyrDrawerOpen && !(P.chordsEnabled && lyrDrawerChordOn);
+    const lyricsVisible = (fullLyrVis || drawerLyrVis) && F.lyrics?.synced;
     if (!S.playing || document.visibilityState !== 'visible' || !lyricsVisible) return;
     const nowMs = getLyricClockMs();
     if (F.open && F.panel === 'lyrics') {
@@ -2407,7 +2752,7 @@
   document.addEventListener('visibilitychange', updateWordSyncLoopState);
 
   function syncActiveLyricLine(currentMs, forceScroll = false) {
-    if (!F.open || F.panel !== 'lyrics' || !F.lyrics?.synced || !F.lyrics.lines.length || F.lyrics.trackKey !== trackIdentity(cur())) return;
+    if (!F.open || F.panel !== 'lyrics' || (P.chordsEnabled && F.chordOn) || !F.lyrics?.synced || !F.lyrics.lines.length || F.lyrics.trackKey !== trackIdentity(cur())) return;
     const lines = F.lyrics.lines;
     let idx = -1;
     for (let i = 0; i < lines.length; i++) {
@@ -2866,6 +3211,7 @@
   const lyrDrawerTitle = $('#nmLyrDrawerTitle');
   const lyrDrawerBody = $('#nmLyrDrawerBody');
   const lyrDrawerTrans = $('#nmLyrDrawerTrans');
+  const lyrDrawerChord = $('#nmLyrDrawerChord');
   const lyrCardToggle = $('#nmLyrCardToggle');
   const lyrHeroCard = $('#nmLyrHeroCard');
   const lyrHeroArt = $('#nmLyrHeroArt');
@@ -2874,6 +3220,7 @@
   const lyrHeroLike = $('#nmLyrHeroLike');
   let lyrDrawerOpen = false;
   let lyrDrawerTransOn = false;
+  let lyrDrawerChordOn = false;
   let lyrHeroVisible = true;
   let lyrDrawerActiveIdx = -1;
   let lyrDrawerReturnFocus = null;
@@ -2972,6 +3319,7 @@
     if (!lyrDrawerOpen) return;
     lyrDrawerOpen = false;
     stopWordSyncLoop();
+    stopChordAutoScroll();
     lyricsDrawer.classList.remove('open');
     lyricsDrawer.setAttribute('aria-hidden', 'true');
     micBtn.setAttribute('aria-pressed', 'false');
@@ -2997,6 +3345,11 @@
 
   function renderLyricsDrawer() {
     if (!lyrDrawerOpen) return;
+    if (P.chordsEnabled && lyrDrawerChordOn) {
+      updateWordSyncLoopState();
+      renderChordView(lyrDrawerBody, 'drawer');
+      return;
+    }
     const curKey = trackIdentity(cur());
     if (F.loading && F.trackKey === curKey) {
       showLyricsLoadingUI();
@@ -3063,7 +3416,7 @@
   }
 
   function syncDrawerLyricLine(ms, forceScroll = false) {
-    if (!lyrDrawerOpen || !F.lyrics?.synced || !F.lyrics.lines.length || F.lyrics.trackKey !== trackIdentity(cur())) return;
+    if (!lyrDrawerOpen || (P.chordsEnabled && lyrDrawerChordOn) || !F.lyrics?.synced || !F.lyrics.lines.length || F.lyrics.trackKey !== trackIdentity(cur())) return;
     const lines = F.lyrics.lines;
     let idx = -1;
     for (let i = 0; i < lines.length; i++) {
@@ -3148,6 +3501,19 @@
     else openLyricsDrawer(e.currentTarget);
   });
   $('#nmLyrDrawerClose')?.addEventListener('click', closeLyricsDrawer);
+  lyrDrawerChord?.addEventListener('click', () => {
+    if (!P.chordsEnabled) return;
+    lyrDrawerChordOn = !lyrDrawerChordOn;
+    if (!lyrDrawerChordOn) stopChordAutoScroll();
+    lastDrawerRenderSig = '';
+    syncChordButtonsVisibility();
+    if (lyrDrawerChordOn) {
+      fetchCurrentTrackChords(false);
+    } else {
+      renderLyricsDrawer();
+    }
+  });
+
   lyrDrawerTrans?.addEventListener('click', () => {
     lyrDrawerTransOn = !lyrDrawerTransOn;
     lyrDrawerTrans.setAttribute('aria-pressed', String(lyrDrawerTransOn));
@@ -3590,6 +3956,20 @@
     F.panel = F.panel === 'upnext' ? 'none' : 'upnext';
     updateFullControls();
     if (F.panel === 'upnext') ensureFullDataLoaded();
+  });
+
+  fullChordBtn?.addEventListener('click', () => {
+    if (!P.chordsEnabled) return;
+    F.chordOn = !F.chordOn;
+    if (!F.chordOn) stopChordAutoScroll();
+    lastFullRenderSig = '';
+    updateFullControls();
+    syncChordButtonsVisibility();
+    if (F.chordOn) {
+      fetchCurrentTrackChords(false);
+    } else {
+      renderFullPanel();
+    }
   });
 
   fullTransBtn?.addEventListener('click', () => {
@@ -4128,7 +4508,8 @@
       if (err?.name === 'NotAllowedError') {
         setPlayerStatus('Klik tombol Putar untuk memulai audio.');
         S.playing = false;
-        paint();
+        syncChordButtonsVisibility();
+  paint();
         return false;
       }
       throw err;
@@ -4838,6 +5219,26 @@
           syncActiveLyricLine(nowMs, true);
         }
         if (lyrDrawerOpen) syncDrawerLyricLine(nowMs, true);
+      }
+      if (key === 'chordsEnabled') {
+        if (!val) {
+          F.chordOn = false;
+          lyrDrawerChordOn = false;
+          stopChordAutoScroll();
+          closeChordPopover();
+        }
+        lastFullRenderSig = '';
+        lastDrawerRenderSig = '';
+        updateFullControls();
+        syncChordButtonsVisibility();
+        if (F.open && F.panel === 'lyrics') renderFullPanel();
+        if (lyrDrawerOpen) renderLyricsDrawer();
+      }
+      if (key === 'chordInstrument') {
+        lastFullRenderSig = '';
+        lastDrawerRenderSig = '';
+        if (F.open && F.panel === 'lyrics' && F.chordOn) renderFullPanel();
+        if (lyrDrawerOpen && lyrDrawerChordOn) renderLyricsDrawer();
       }
     },
     getPlaylists: () => S.playlists,

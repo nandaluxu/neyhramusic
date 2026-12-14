@@ -23,6 +23,7 @@ import {
 } from './lib/public-playlists.js';
 import * as music from './scrapers/music.js';
 import { getSyncedLyrics, normalizeLyricsSource, translateLyricLines } from './scrapers/lyrics.js';
+import { getSongChords } from './scrapers/chords.js';
 import { resolveVerifiedAudio, fetchFromCachedCandidate } from './scrapers/stream-resolver.js';
 import { importExternalPlaylist } from './scrapers/playlist-import.js';
 
@@ -141,6 +142,49 @@ async function resolveLyricsCached({ id, title, artist, album, duration, source 
   });
 
   if (!refresh) lyricsInFlight.set(key, job);
+  return job;
+}
+
+const chordsInFlight = new Map();
+async function resolveChordsCached({ title, artist, refresh = false }) {
+  const normT = String(title || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const normA = String(artist || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const key = `mchords|v1|${normT}|${normA}`;
+  if (refresh) {
+    cache.delete(key);
+  } else {
+    const hit = cache.get(key);
+    if (hit !== undefined && (hit.content || hit._emptyFresh)) {
+      if (hit.content) {
+        cache.set(key, hit, SEVEN_DAYS_MS);
+        vpsCacheTouch(key, SEVEN_DAYS_SEC);
+      }
+      return hit;
+    }
+    if (chordsInFlight.has(key)) return chordsInFlight.get(key);
+  }
+
+  const job = (async () => {
+    if (!refresh) {
+      const vpsHit = await vpsCacheGet(key);
+      if (vpsHit && vpsHit.content) {
+        cache.set(key, vpsHit, SEVEN_DAYS_MS);
+        return vpsHit;
+      }
+    }
+    const result = await getSongChords({ title, artist });
+    if (result?.content) {
+      cache.set(key, result, SEVEN_DAYS_MS);
+      vpsCacheSet(key, result, SEVEN_DAYS_SEC);
+    } else {
+      cache.set(key, { ...result, _emptyFresh: true }, 60 * 1000);
+    }
+    return result;
+  })().finally(() => {
+    if (chordsInFlight.get(key) === job) chordsInFlight.delete(key);
+  });
+
+  if (!refresh) chordsInFlight.set(key, job);
   return job;
 }
 const cachedStream = cachedFn((id) => `mstream|${id}`, (id) => music.musicStream(id), 45 * 60 * 1000);
@@ -386,6 +430,25 @@ api.get('/music/lyrics', asyncHandler(async (req, res) => {
     ? { synced: lyrics.synced, wordSynced: Boolean(lyrics.wordSynced), provider: lyrics.provider, songwriters: lyrics.songwriters || '', lines: lyrics.lines, upNext: lyrics.upNext, related: lyrics.related }
     : lyrics;
   res.json({ success: true, lyrics: cleanLyrics });
+}));
+
+api.get('/music/chords', asyncHandler(async (req, res) => {
+  const title = req.query.title ? String(req.query.title).trim() : '';
+  const artist = req.query.artist ? String(req.query.artist).trim() : '';
+  const refresh = req.query.refresh === '1';
+  if (!title) throw new HttpError("Parameter 'title' wajib diisi", 400);
+  const chords = await resolveChordsCached({ title, artist, refresh });
+  if (refresh) {
+    res.setHeader('Cache-Control', 'no-store');
+  } else if (chords?.content) {
+    setEdgeCache(res, SEVEN_DAYS_SEC, 2592000);
+  } else {
+    setEdgeCache(res, 60, 120);
+  }
+  const clean = chords && '_emptyFresh' in chords
+    ? { found: false, provider: chords.provider || 'none', title: chords.title || title, artist: chords.artist || artist, content: '' }
+    : chords;
+  res.json({ success: true, chords: clean });
 }));
 
 const translateInFlight = new Map();
