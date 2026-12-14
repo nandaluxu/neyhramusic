@@ -2272,9 +2272,22 @@
     syncActiveLyricLine((S.pos || 0) * 1000, true);
   });
 
-  $('#nmPlayerCoverWrap')?.addEventListener('click', (e) => {
+  const openNowPlayingFromBar = (trigger) => {
     if (F.open) closeFullPlayer();
-    else openFullPlayer('none', e.currentTarget);
+    else openFullPlayer('none', trigger);
+  };
+  $('#nmPlayerCoverWrap')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openNowPlayingFromBar(e.currentTarget);
+  });
+  $('#nmArtist')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openNowPlayingFromBar(e.currentTarget);
+  });
+  $('#nmPlayer .player-now')?.addEventListener('click', (e) => {
+    if (e.target.closest('button:not(#nmPlayerCoverWrap), input')) return;
+    openNowPlayingFromBar(e.currentTarget);
   });
 
   /* ---------- Right-Click Context Menu, Credits & Embed Studio ---------- */

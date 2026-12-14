@@ -3623,7 +3623,7 @@ dialog.nm-dialog.nm-dialog--wide {
 .drawer-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: 100;
   background: rgba(8, 10, 9, 0.72);
   display: none;
 }
@@ -3935,12 +3935,12 @@ dialog.nm-dialog::backdrop {
     left: 0;
     bottom: 0;
     width: min(290px, 84vw);
-    z-index: 70;
+    z-index: 105;
     transform: translateX(-100%);
     visibility: hidden;
     pointer-events: none;
     transition: transform 0.24s var(--ease), visibility 0.24s;
-    padding-bottom: 2rem;
+    padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
     box-shadow: none;
   }
 
@@ -7455,4 +7455,11 @@ main.nm-page-enter .media-card:nth-child(n+7), main.nm-page-enter .track-row:nth
   .lyr-sync-pill:active {
     transform: translateX(-50%);
   }
+}
+
+.player-meta {
+  cursor: pointer;
+}
+.player-artist {
+  pointer-events: auto;
 }
