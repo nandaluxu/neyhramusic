@@ -1547,7 +1547,13 @@
     };
 
     sendHeartbeat();
-    setInterval(sendHeartbeat, 20000);
+    setInterval(() => {
+      if (document.hidden && !S.playing) return;
+      sendHeartbeat();
+    }, 20000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) sendHeartbeat();
+    });
     setTimeout(() => syncPublicPlaylistsToServer(S.playlists), 400);
     document.addEventListener('nm:change', () => {
       clearTimeout(window.__nmHbDebounce);
@@ -3323,39 +3329,57 @@
     audio.volume = Math.max(0, Math.min(1, S.vol / 100));
   }
 
+  const nmCurEl = $('#nmCur');
+  const nmTotEl = $('#nmTot');
+  const nmFullSeekEl = $('#nmFullSeek');
+  const nmFullCurEl = $('#nmFullCur');
+  const nmFullTotEl = $('#nmFullTot');
+  let lastTickSec = -1;
+  let lastTickDur = -1;
+
   function tick() {
     const t = cur();
     if (!t) {
-      $('#nmCur').textContent = '0:00';
+      if (nmCurEl) nmCurEl.textContent = '0:00';
       if (seekEl) {
         seekEl.value = 0;
         syncSliderVisual(seekEl, 0);
       }
+      lastTickSec = -1;
+      lastTickDur = -1;
       return;
     }
     const dur = t.d || (Number.isFinite(audio.duration) ? Math.floor(audio.duration) : 0);
     S.pos = dur ? Math.min(S.pos, dur) : S.pos;
+    const sec = Math.floor(S.pos);
     const pct = dur > 0 ? (S.pos / dur) * 100 : 0;
-    $('#nmCur').textContent = fmt(S.pos);
-    $('#nmTot').textContent = fmt(dur);
-    if (seekEl) {
-      seekEl.max = dur || 100;
-      seekEl.value = Math.floor(S.pos);
-      seekEl.setAttribute('aria-valuetext', `${fmt(S.pos)} dari ${fmt(dur)}`);
-      syncSliderVisual(seekEl, pct);
+
+    if (sec !== lastTickSec || dur !== lastTickDur) {
+      lastTickSec = sec;
+      lastTickDur = dur;
+      const curStr = fmt(sec);
+      const durStr = fmt(dur);
+      if (nmCurEl) nmCurEl.textContent = curStr;
+      if (nmTotEl) nmTotEl.textContent = durStr;
+      if (seekEl) {
+        seekEl.max = dur || 100;
+        seekEl.value = sec;
+        seekEl.setAttribute('aria-valuetext', `${curStr} dari ${durStr}`);
+      }
+      if (F.open) {
+        if (nmFullSeekEl) {
+          nmFullSeekEl.max = dur || 100;
+          nmFullSeekEl.value = sec;
+        }
+        if (nmFullCurEl) nmFullCurEl.textContent = curStr;
+        if (nmFullTotEl) nmFullTotEl.textContent = durStr;
+      }
     }
-    const fSeek = $('#nmFullSeek');
-    if (fSeek) {
-      fSeek.max = dur || 100;
-      fSeek.value = Math.floor(S.pos);
-      syncSliderVisual(fSeek, pct);
-    }
-    const fCur = $('#nmFullCur');
-    const fTot = $('#nmFullTot');
-    if (fCur) fCur.textContent = fmt(S.pos);
-    if (fTot) fTot.textContent = fmt(dur);
-    syncActiveLyricLine((S.pos || 0) * 1000);
-    syncDrawerLyricLine((S.pos || 0) * 1000);
+    if (seekEl) syncSliderVisual(seekEl, pct);
+    if (F.open && nmFullSeekEl) syncSliderVisual(nmFullSeekEl, pct);
+
+    if (F.open && F.panel === 'lyrics') syncActiveLyricLine((S.pos || 0) * 1000);
+    if (lyrDrawerOpen) syncDrawerLyricLine((S.pos || 0) * 1000);
   }
 
   function paint() {

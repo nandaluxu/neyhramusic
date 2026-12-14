@@ -309,7 +309,12 @@
       withClientCache(sessionStorage, `nm-ss:mood:${browseId}:${params}`, 10 * 60 * 1000, () =>
         request('/api/music/mood', { browseId, params })
       ),
-    search: (q, filter = 'songs') => request('/api/music/search', { q, filter }),
+    search: (q, filter = 'songs') => {
+      const norm = String(q || '').trim().toLowerCase();
+      return withClientCache(sessionStorage, `nm-ss:search:${filter}:${norm}`, 3 * 60 * 1000, () =>
+        request('/api/music/search', { q, filter })
+      );
+    },
     suggestions: (q) =>
       withClientCache(sessionStorage, `nm-ss:sugg:${q.toLowerCase()}`, 5 * 60 * 1000, () =>
         request('/api/music/suggestions', { q }, { timeoutMs: 5000 })

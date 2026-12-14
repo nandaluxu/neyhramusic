@@ -280,21 +280,22 @@ async function translateDeepL(lines, targetLang) {
 
 async function translateGoogleFallback(lines, targetLang) {
   const tl = targetLang === 'zh-Hans' ? 'zh-CN' : targetLang;
-  const CHUNK_SIZE = 20;
-  const out = [];
-
+  const CHUNK_SIZE = 25;
+  const chunks = [];
   for (let i = 0; i < lines.length; i += CHUNK_SIZE) {
-    const chunk = lines.slice(i, i + CHUNK_SIZE);
-    const joined = chunk.join('\n');
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(joined)}`;
-    const data = await httpJson(url, { timeout: 8000, tag: 'google-translate' });
-    const full = Array.isArray(data?.[0]) ? data[0].map((seg) => seg?.[0] || '').join('') : '';
-    const split = full.split(/\r?\n/);
-    for (let j = 0; j < chunk.length; j++) {
-      out.push((split[j] || chunk[j]).trim());
-    }
+    chunks.push(lines.slice(i, i + CHUNK_SIZE));
   }
-  return out;
+  const translatedChunks = await Promise.all(
+    chunks.map(async (chunk) => {
+      const joined = chunk.join('\n');
+      const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(joined)}`;
+      const data = await httpJson(url, { timeout: 8000, tag: 'google-translate' });
+      const full = Array.isArray(data?.[0]) ? data[0].map((seg) => seg?.[0] || '').join('') : '';
+      const split = full.split(/\r?\n/);
+      return chunk.map((orig, j) => (split[j] || orig).trim());
+    })
+  );
+  return translatedChunks.flat();
 }
 
 export async function translateLyricLines(rawLines = [], target = 'id') {
@@ -303,22 +304,22 @@ export async function translateLyricLines(rawLines = [], target = 'id') {
 
   const targetLang = normalizeTargetLang(target);
 
-  /* Try DeepL Mobile first (from kuro-core/translator.rs); fast timeout so fallback is snappy */
+  /* Try DeepL Mobile first; parallelize remaining chunks once first chunk succeeds */
   try {
     const first = await translateDeepL(lines.slice(0, 50), targetLang);
     if (first) {
-      const all = [...first];
-      let ok = true;
+      const restChunks = [];
       for (let i = 50; i < lines.length; i += 50) {
-        const res = await translateDeepL(lines.slice(i, i + 50), targetLang);
-        if (!res) {
-          ok = false;
-          break;
-        }
-        all.push(...res);
+        restChunks.push(lines.slice(i, i + 50));
       }
-      if (ok && all.length === lines.length) {
-        return { targetLang, provider: 'DeepL', translations: all };
+      const restResults = restChunks.length
+        ? await Promise.all(restChunks.map((c) => translateDeepL(c, targetLang)))
+        : [];
+      if (restResults.every(Boolean)) {
+        const all = [...first, ...restResults.flat()];
+        if (all.length === lines.length) {
+          return { targetLang, provider: 'DeepL', translations: all };
+        }
       }
     }
   } catch {

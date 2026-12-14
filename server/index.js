@@ -41,7 +41,7 @@ async function vpsCacheGet(key) {
   try {
     const r = await fetch(`${VPS_API_BASE}/api/music/cache?key=${encodeURIComponent(key)}`, {
       headers: { 'X-Music-Key': VPS_API_KEY },
-      signal: AbortSignal.timeout(2500)
+      signal: AbortSignal.timeout(1500)
     });
     if (!r.ok) return undefined;
     const data = await r.json().catch(() => null);
@@ -175,12 +175,14 @@ api.post('/presence/heartbeat', asyncHandler(async (req, res) => {
 api.get('/playlists/public', asyncHandler(async (req, res) => {
   const q = String(req.query.q || '').trim();
   const playlists = await listPublicPlaylists(q);
+  setEdgeCache(res, 30, 120);
   res.json({ success: true, playlists });
 }));
 
 api.get('/playlists/public/:id', asyncHandler(async (req, res) => {
   const playlist = await getPublicPlaylist(req.params.id);
   if (!playlist) throw new HttpError('Playlist publik tidak ditemukan', 404);
+  setEdgeCache(res, 30, 120);
   res.json({ success: true, playlist });
 }));
 
@@ -221,6 +223,7 @@ api.post('/playlists/public/:id/view', asyncHandler(async (req, res) => {
 api.get('/users/:handle', asyncHandler(async (req, res) => {
   const data = await getPublicProfile(req.params.handle);
   if (!data) throw new HttpError('Profil pengguna tidak ditemukan', 404);
+  setEdgeCache(res, 30, 120);
   res.json({ success: true, ...data });
 }));
 
@@ -749,12 +752,17 @@ const HTML_PAGES = new Map([
   ['/embed', 'embed.html']
 ]);
 
+const htmlTemplateCache = new Map();
 app.get(Array.from(HTML_PAGES.keys()), (req, res, next) => {
   const fileName = HTML_PAGES.get(req.path.toLowerCase());
   if (!fileName) return next();
   const fullPath = path.join(ROOT_DIR, fileName);
   try {
-    let html = fs.readFileSync(fullPath, 'utf8');
+    let html = htmlTemplateCache.get(fileName);
+    if (!html) {
+      html = fs.readFileSync(fullPath, 'utf8');
+      htmlTemplateCache.set(fileName, html);
+    }
     const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
     const host = String(req.headers['x-forwarded-host'] || req.get('host') || '').split(',')[0].trim();
     const origin = (process.env.APP_URL || (host ? `${proto}://${host}` : 'https://music.neyhraplayground.my.id')).replace(/\/+$/, '');
@@ -762,6 +770,7 @@ app.get(Array.from(HTML_PAGES.keys()), (req, res, next) => {
       html = html.replaceAll('https://music.neyhraplayground.my.id', origin);
     }
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=300, stale-while-revalidate=3600');
     res.send(html);
   } catch (err) {
     next(err);
