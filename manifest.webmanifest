@@ -1,7 +1,7 @@
 {
   "name": "NeyhraMusic",
   "short_name": "NeyhraMusic",
-  "description": "Streaming musik web modern dengan lirik tersinkronisasi, terjemahan, personalisasi selera, dan impor playlist.",
+  "description": "Dengarkan musik tanpa iklan, gratis, langsung di browser.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

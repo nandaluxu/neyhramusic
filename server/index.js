@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import compression from 'compression';
 import path from 'node:path';
+import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
 import { TtlCache } from './lib/cache.js';
@@ -532,6 +533,36 @@ app.use(
   '/assets',
   express.static(path.join(ROOT_DIR, 'assets'), { maxAge: '1d' })
 );
+const HTML_PAGES = new Map([
+  ['/', 'index.html'],
+  ['/cari', 'cari.html'],
+  ['/artis', 'artis.html'],
+  ['/playlist', 'playlist.html'],
+  ['/pengaturan', 'pengaturan.html'],
+  ['/profil', 'profil.html'],
+  ['/terbaru', 'terbaru.html'],
+  ['/embed', 'embed.html']
+]);
+
+app.get(Array.from(HTML_PAGES.keys()), (req, res, next) => {
+  const fileName = HTML_PAGES.get(req.path.toLowerCase());
+  if (!fileName) return next();
+  const fullPath = path.join(ROOT_DIR, fileName);
+  try {
+    let html = fs.readFileSync(fullPath, 'utf8');
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+    const host = String(req.headers['x-forwarded-host'] || req.get('host') || '').split(',')[0].trim();
+    const origin = (process.env.APP_URL || (host ? `${proto}://${host}` : 'https://music.neyhraplayground.my.id')).replace(/\/+$/, '');
+    if (origin && origin !== 'https://music.neyhraplayground.my.id') {
+      html = html.replaceAll('https://music.neyhraplayground.my.id', origin);
+    }
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(html);
+  } catch (err) {
+    next(err);
+  }
+});
+
 app.use(express.static(ROOT_DIR, { index: 'index.html', extensions: ['html'] }));
 
 app.use((err, req, res, next) => {
