@@ -9,7 +9,7 @@ import { Readable } from 'node:stream';
 import { TtlCache } from './lib/cache.js';
 import { HttpError, extractVideoId } from './lib/http.js';
 import { mountAuthRoutes, getSessionUser } from './lib/auth.js';
-import { recordPresenceHeartbeat } from './lib/redis.js';
+import { recordPresenceHeartbeat, redisGetJson, redisSetJson, redisDel } from './lib/redis.js';
 import {
   listPublicPlaylists,
   getPublicPlaylist,
@@ -68,19 +68,15 @@ function setEdgeCache(res, sMaxAge, swr = sMaxAge * 4) {
 function cachedFn(keyFn, resolver, ttl = TTL_MS, vpsTtlSec = 0) {
   return async (...args) => {
     const key = keyFn(...args);
-    const hit = cache.get(key);
-    if (hit !== undefined) return hit;
-    if (vpsTtlSec > 0) {
-      const vpsHit = await vpsCacheGet(key);
-      if (vpsHit !== undefined) {
-        cache.set(key, vpsHit, ttl);
-        return vpsHit;
+    return cache.getOrSet(key, ttl, async () => {
+      if (vpsTtlSec > 0) {
+        const vpsHit = await vpsCacheGet(key);
+        if (vpsHit !== undefined) return vpsHit;
       }
-    }
-    const value = await resolver(...args);
-    cache.set(key, value, ttl);
-    if (vpsTtlSec > 0) vpsCacheSet(key, value, vpsTtlSec);
-    return value;
+      const value = await resolver(...args);
+      if (vpsTtlSec > 0) vpsCacheSet(key, value, vpsTtlSec);
+      return value;
+    });
   };
 }
 
@@ -428,31 +424,97 @@ api.get('/music/playlist', asyncHandler(async (req, res) => {
 const MUSIC_API_BASE = (process.env.MUSIC_API_BASE || 'https://api.neyhraplayground.my.id').replace(/\/+$/, '');
 const MUSIC_API_KEY = String(process.env.MUSIC_API_KEY || '').trim();
 
+const AUDIO_EXT_L1_MS = 30 * 60 * 1000;
+const AUDIO_EXT_L2_SEC = 25 * 60;
+const AUDIO_RES_L1_MS = 45 * 60 * 1000;
+const AUDIO_RES_L2_SEC = 35 * 60;
+const audioInFlight = new Map();
+
 async function resolveExternalAudio(id, refresh = false) {
   const cacheKey = `mext|${id}`;
-  if (refresh) cache.delete(cacheKey);
-  const hit = cache.get(cacheKey);
-  if (hit) return hit;
+  const redisKey = `nm:audio:ext:${id}`;
+  const flightKey = `ext|${id}`;
 
-  const url = `${MUSIC_API_BASE}/api/music/audio?id=${encodeURIComponent(id)}${refresh ? '&refresh=1' : ''}`;
-  const res = await fetch(url, {
-    headers: { 'X-Music-Key': MUSIC_API_KEY },
-    signal: AbortSignal.timeout(25000)
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data.success || !data.track?.streamUrl) {
-    throw new HttpError(data.error || `Gagal mengambil stream dari music API (HTTP ${res.status})`, 502);
+  if (refresh) {
+    cache.delete(cacheKey);
+    redisDel(redisKey);
+  } else {
+    const hit = cache.get(cacheKey);
+    if (hit) return hit;
+    if (audioInFlight.has(flightKey)) return audioInFlight.get(flightKey);
   }
-  const track = {
-    id,
-    engine: data.track.engine || 'external',
-    mimeType: data.track.mimeType || 'audio/mp4',
-    durationSeconds: Number(data.track.durationSeconds) || 0,
-    streamUrl: data.track.streamUrl,
-    proxyUrl: data.track.streamUrl
-  };
-  cache.set(cacheKey, track, 30 * 60 * 1000);
-  return track;
+
+  const job = (async () => {
+    if (!refresh) {
+      const rHit = await redisGetJson(redisKey);
+      if (rHit && rHit.streamUrl) {
+        cache.set(cacheKey, rHit, AUDIO_EXT_L1_MS);
+        return rHit;
+      }
+    }
+
+    const url = `${MUSIC_API_BASE}/api/music/audio?id=${encodeURIComponent(id)}${refresh ? '&refresh=1' : ''}`;
+    const res = await fetch(url, {
+      headers: { 'X-Music-Key': MUSIC_API_KEY },
+      signal: AbortSignal.timeout(22000)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success || !data.track?.streamUrl) {
+      throw new HttpError(data.error || `Gagal mengambil stream dari music API (HTTP ${res.status})`, 502);
+    }
+    const track = {
+      id,
+      engine: data.track.engine || 'external',
+      mimeType: data.track.mimeType || 'audio/mp4',
+      durationSeconds: Number(data.track.durationSeconds) || 0,
+      streamUrl: data.track.streamUrl,
+      proxyUrl: data.track.streamUrl
+    };
+    cache.set(cacheKey, track, AUDIO_EXT_L1_MS);
+    redisSetJson(redisKey, track, AUDIO_EXT_L2_SEC);
+    return track;
+  })().finally(() => {
+    if (audioInFlight.get(flightKey) === job) audioInFlight.delete(flightKey);
+  });
+
+  if (!refresh) audioInFlight.set(flightKey, job);
+  return job;
+}
+
+async function resolveLocalCandidate(id, refresh = false) {
+  const cacheKey = `mresolved|${id}`;
+  const redisKey = `nm:audio:res:${id}`;
+  const flightKey = `res|${id}`;
+
+  if (refresh) {
+    cache.delete(cacheKey);
+    redisDel(redisKey);
+  } else {
+    const hit = cache.get(cacheKey);
+    if (hit) return hit;
+    if (audioInFlight.has(flightKey)) return audioInFlight.get(flightKey);
+  }
+
+  const job = (async () => {
+    if (!refresh) {
+      const rHit = await redisGetJson(redisKey);
+      if (rHit && rHit.url) {
+        cache.set(cacheKey, rHit, AUDIO_RES_L1_MS);
+        return rHit;
+      }
+    }
+    const resolved = await resolveVerifiedAudio(id, 'bytes=0-1023');
+    resolved.upstream.body?.cancel().catch(() => {});
+    const candidate = resolved.candidate;
+    cache.set(cacheKey, candidate, AUDIO_RES_L1_MS);
+    redisSetJson(redisKey, candidate, AUDIO_RES_L2_SEC);
+    return candidate;
+  })().finally(() => {
+    if (audioInFlight.get(flightKey) === job) audioInFlight.delete(flightKey);
+  });
+
+  if (!refresh) audioInFlight.set(flightKey, job);
+  return job;
 }
 
 /* Permanent Media Upload & Replace/Delete -> VPS Music API */
@@ -509,20 +571,18 @@ api.get('/music/audio', asyncHandler(async (req, res) => {
   if (!id) throw new HttpError('ID lagu tidak valid', 400);
   const refresh = req.query.refresh === '1';
 
+  if (refresh) {
+    res.setHeader('Cache-Control', 'no-store');
+  } else {
+    res.setHeader('Cache-Control', 'public, max-age=600, s-maxage=900, stale-while-revalidate=1800');
+  }
+
   if (MUSIC_API_KEY) {
     const track = await resolveExternalAudio(id, refresh);
     return res.json({ success: true, track });
   }
 
-  const cacheKey = `mresolved|${id}`;
-  if (refresh) cache.delete(cacheKey);
-  let candidate = cache.get(cacheKey);
-  if (!candidate) {
-    const resolved = await resolveVerifiedAudio(id, 'bytes=0-1023');
-    resolved.upstream.body?.cancel().catch(() => {});
-    candidate = resolved.candidate;
-    cache.set(cacheKey, candidate, 45 * 60 * 1000);
-  }
+  const candidate = await resolveLocalCandidate(id, refresh);
   res.json({
     success: true,
     track: {
@@ -543,21 +603,33 @@ api.get('/music/play', asyncHandler(async (req, res) => {
 
   if (MUSIC_API_KEY) {
     const track = await resolveExternalAudio(id, refresh);
-    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Cache-Control', refresh ? 'no-store' : 'private, max-age=900');
     return res.redirect(302, track.streamUrl);
   }
 
   const range = req.headers.range || '';
   const cacheKey = `mresolved|${id}`;
-  if (refresh) cache.delete(cacheKey);
+  const redisKey = `nm:audio:res:${id}`;
+  if (refresh) {
+    cache.delete(cacheKey);
+    redisDel(redisKey);
+  }
 
   let candidate = cache.get(cacheKey);
-  let upstream = null;
+  if (!candidate && !refresh) {
+    const rHit = await redisGetJson(redisKey);
+    if (rHit && rHit.url) {
+      candidate = rHit;
+      cache.set(cacheKey, candidate, AUDIO_RES_L1_MS);
+    }
+  }
 
+  let upstream = null;
   if (candidate) {
     upstream = await fetchFromCachedCandidate(candidate, range);
     if (!upstream) {
       cache.delete(cacheKey);
+      redisDel(redisKey);
       candidate = null;
     }
   }
@@ -566,7 +638,8 @@ api.get('/music/play', asyncHandler(async (req, res) => {
     const resolved = await resolveVerifiedAudio(id, range);
     candidate = resolved.candidate;
     upstream = resolved.upstream;
-    cache.set(cacheKey, candidate, 45 * 60 * 1000);
+    cache.set(cacheKey, candidate, AUDIO_RES_L1_MS);
+    redisSetJson(redisKey, candidate, AUDIO_RES_L2_SEC);
   }
 
   res.status(upstream.status);
@@ -578,6 +651,7 @@ api.get('/music/play', asyncHandler(async (req, res) => {
     res.setHeader('content-type', candidate.mimeType);
   }
   if (!res.getHeader('accept-ranges')) res.setHeader('accept-ranges', 'bytes');
+  res.setHeader('Cache-Control', 'private, max-age=1800');
 
   if (upstream.body) {
     const nodeStream = Readable.fromWeb(upstream.body);

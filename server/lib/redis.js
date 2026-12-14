@@ -37,14 +37,17 @@ function getTcpClient() {
   return tcpClient;
 }
 
-async function runRedisPipeline(commands) {
+async function runRedisPipeline(commands, timeoutMs = 4000) {
   const client = getTcpClient();
   if (client) {
     const p = client.pipeline();
     for (const [cmd, ...args] of commands) {
       p.call(cmd, ...args);
     }
-    const rows = await p.exec();
+    const rows = await Promise.race([
+      p.exec(),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Redis TCP timeout')), timeoutMs))
+    ]);
     return rows.map(([err, result]) => {
       if (err) throw err;
       return { result };
@@ -60,10 +63,37 @@ async function runRedisPipeline(commands) {
       'Content-Type': 'application/json'
     },
     body: JSON.stringify(commands),
-    signal: AbortSignal.timeout(4000)
+    signal: AbortSignal.timeout(timeoutMs)
   });
   if (!res.ok) throw new Error(`Redis HTTP ${res.status}`);
   return res.json();
+}
+
+/* ---------- Fast Shared JSON Cache (L2 Redis for Vercel Serverless instances) ---------- */
+export async function redisGetJson(key, timeoutMs = 1200) {
+  if (!isRedisConfigured() || !key) return undefined;
+  try {
+    const res = await runRedisPipeline([['GET', String(key)]], timeoutMs);
+    const raw = res?.[0]?.result;
+    if (!raw || typeof raw !== 'string') return undefined;
+    return JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+export function redisSetJson(key, value, ttlSeconds = 1800) {
+  if (!isRedisConfigured() || !key || value === undefined) return;
+  try {
+    const payload = JSON.stringify(value);
+    const ttl = Math.max(30, Math.floor(Number(ttlSeconds) || 1800));
+    runRedisPipeline([['SET', String(key), payload, 'EX', String(ttl)]], 2000).catch(() => {});
+  } catch {}
+}
+
+export function redisDel(key) {
+  if (!isRedisConfigured() || !key) return;
+  runRedisPipeline([['DEL', String(key)]], 1500).catch(() => {});
 }
 
 export async function recordPresenceHeartbeat({ sessionId, playing = false }) {

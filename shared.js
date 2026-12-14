@@ -572,10 +572,15 @@
   const cur = () => S.queue[S.i] || null;
   let catalog = [];
 
-  /* Real HTML5 audio element */
+  /* Real HTML5 audio element + hidden warm-up preloader for gapless-feel next track */
   const audio = new Audio();
-  audio.preload = 'metadata';
+  audio.preload = 'auto';
+  const preloadAudio = new Audio();
+  preloadAudio.preload = 'auto';
+  preloadAudio.muted = true;
   let loadedTrackId = null;
+  let preloadedTrackId = null;
+  let prefetchTimer = null;
   let loadSeq = 0;
 
   let toastTimer = null;
@@ -3383,6 +3388,48 @@
     }
   }
 
+  function isSlowOrSaveData() {
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (!conn) return false;
+    return Boolean(conn.saveData || conn.effectiveType === 'slow-2g' || conn.effectiveType === '2g');
+  }
+
+  function warmNextTrackAudio(nextTrack) {
+    if (!nextTrack?.id || !window.NM_API?.prefetchAudioUrl) return;
+    if (nextTrack.id === loadedTrackId) return;
+    NM_API.prefetchAudioUrl(nextTrack.id).then((stream) => {
+      if (!stream?.url || isSlowOrSaveData()) return;
+      if (cur()?.id === nextTrack.id || preloadedTrackId === nextTrack.id) return;
+      preloadedTrackId = nextTrack.id;
+      try {
+        preloadAudio.preload = 'auto';
+        preloadAudio.src = stream.url;
+        preloadAudio.load();
+      } catch (e) {}
+    });
+  }
+
+  function scheduleUpcomingPrefetch() {
+    clearTimeout(prefetchTimer);
+    if (!window.NM_API?.prefetchAudioUrl || !S.queue.length || S.queue.length < 2) return;
+    if (isSlowOrSaveData()) return;
+    // Wait 1.2s so the active track gets full bandwidth first
+    prefetchTimer = setTimeout(() => {
+      const len = S.queue.length;
+      if (len < 2 || S.shuffle) return;
+      const next1 = S.queue[(S.i + 1) % len];
+      if (next1?.id && next1.id !== loadedTrackId) {
+        warmNextTrackAudio(next1);
+      }
+      if (len > 2) {
+        const next2 = S.queue[(S.i + 2) % len];
+        if (next2?.id && next2.id !== loadedTrackId && next2.id !== next1?.id) {
+          NM_API.prefetchAudioUrl(next2.id);
+        }
+      }
+    }, 1200);
+  }
+
   async function startPlayback(seekStart = false) {
     const t = cur();
     if (!t) return;
@@ -3402,12 +3449,17 @@
       }
 
       const seq = ++loadSeq;
+      retriedTrackId = null;
+      clearTimeout(prefetchTimer);
       try {
         audio.pause();
       } catch (e) {}
-      setPlayerStatus('Memuat audio...');
+
+      const cachedStream = typeof NM_API.peekAudioUrl === 'function' ? NM_API.peekAudioUrl(t.id) : null;
+      if (!cachedStream) setPlayerStatus('Memuat audio...');
+
       try {
-        const stream = await NM_API.getAudioUrl(t.id);
+        const stream = cachedStream || (await NM_API.getAudioUrl(t.id));
         if (seq !== loadSeq) return;
         if (stream.durationSeconds && !t.d) t.d = stream.durationSeconds;
         loadedTrackId = t.id;
@@ -3418,18 +3470,29 @@
         if (S.playing) {
           await safeAudioPlay(seq);
         }
-        if (seq === loadSeq) paint();
+        if (seq === loadSeq) {
+          paint();
+          scheduleUpcomingPrefetch();
+        }
       } catch (err) {
         if (seq !== loadSeq || isPlayInterruptError(err)) return;
-        // Automatic fallback: retry fresh proxy stream once before pausing
+        if (typeof NM_API.invalidateAudioUrl === 'function') NM_API.invalidateAudioUrl(t.id);
+        // Automatic fallback: retry fresh audio URL / proxy stream once before pausing
         try {
+          let freshUrl = `/api/music/play?id=${encodeURIComponent(t.id)}&refresh=1&t=${Date.now()}`;
+          try {
+            const refreshed = await NM_API.getAudioUrl(t.id, { refresh: true, timeoutMs: 18000 });
+            if (seq !== loadSeq) return;
+            if (refreshed?.url) freshUrl = refreshed.url;
+          } catch (e) {}
           loadedTrackId = t.id;
-          audio.src = `/api/music/play?id=${encodeURIComponent(t.id)}&refresh=1&t=${Date.now()}`;
+          audio.src = freshUrl;
           applyAudioVolume();
           if (S.playing) await safeAudioPlay(seq);
           if (seq === loadSeq) {
             setPlayerStatus('');
             paint();
+            scheduleUpcomingPrefetch();
           }
           return;
         } catch (retryErr) {
@@ -3484,12 +3547,29 @@
   });
 
   let retriedTrackId = null;
-  audio.addEventListener('error', () => {
-    if (!loadedTrackId) return;
-    if (retriedTrackId !== loadedTrackId) {
-      retriedTrackId = loadedTrackId;
+  audio.addEventListener('playing', () => {
+    scheduleUpcomingPrefetch();
+  });
+
+  audio.addEventListener('error', async () => {
+    const failedId = loadedTrackId;
+    if (!failedId) return;
+    if (typeof window.NM_API?.invalidateAudioUrl === 'function') {
+      window.NM_API.invalidateAudioUrl(failedId);
+    }
+    if (retriedTrackId !== failedId) {
+      retriedTrackId = failedId;
       setPlayerStatus('Mencoba sumber audio cadangan...');
-      audio.src = `/api/music/play?id=${encodeURIComponent(loadedTrackId)}&refresh=1&t=${Date.now()}`;
+      let fallbackUrl = `/api/music/play?id=${encodeURIComponent(failedId)}&refresh=1&t=${Date.now()}`;
+      if (typeof window.NM_API?.getAudioUrl === 'function') {
+        try {
+          const fresh = await window.NM_API.getAudioUrl(failedId, { refresh: true, timeoutMs: 15000 });
+          if (loadedTrackId !== failedId) return;
+          if (fresh?.url) fallbackUrl = fresh.url;
+        } catch (e) {}
+      }
+      if (loadedTrackId !== failedId) return;
+      audio.src = fallbackUrl;
       if (S.playing) audio.play().catch(() => {});
       return;
     }
@@ -3643,11 +3723,15 @@
     },
     play(q, idx, sourceName) {
       if (q && q.length) {
+        const nextIdx = idx || 0;
+        const nextTrack = q[nextIdx];
         S.queue = [...q];
-        S.i = idx || 0;
+        S.i = nextIdx;
         S.pos = 0;
         if (sourceName) S.sourceName = sourceName;
-        loadedTrackId = null;
+        if (!nextTrack?.id || loadedTrackId !== nextTrack.id) {
+          loadedTrackId = null;
+        }
       }
       if (!cur()) return;
       S.playing = true;
@@ -3730,6 +3814,22 @@
       return Object.values(map).sort((a, b) => (b.followedAt || 0) - (a.followedAt || 0));
     },
     bindTrackContainer(container, getQueue, getSourceName) {
+      let hoverPrefetchTimer = null;
+      container.addEventListener('pointerover', (e) => {
+        if (e.pointerType && e.pointerType !== 'mouse') return;
+        const row = e.target.closest('.track-row');
+        if (!row || !window.NM_API?.prefetchAudioUrl) return;
+        const q = getQueue();
+        const item = q[Number(row.dataset.index)];
+        if (!item?.id) return;
+        clearTimeout(hoverPrefetchTimer);
+        hoverPrefetchTimer = setTimeout(() => {
+          window.NM_API.prefetchAudioUrl(item.id);
+        }, 140);
+      });
+      container.addEventListener('pointerout', (e) => {
+        if (e.target.closest('.track-row')) clearTimeout(hoverPrefetchTimer);
+      });
       container.addEventListener('contextmenu', (e) => {
         const row = e.target.closest('.track-row');
         if (!row) return;

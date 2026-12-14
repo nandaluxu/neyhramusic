@@ -1,9 +1,11 @@
 /* 5-tier bulletproof audio stream resolver:
-   1. InnerTube IOS (with matching IOS User-Agent)
-   2. InnerTube ANDROID_VR (Kuro / VR client, bypasses most web/iOS blocks)
-   3. simpel-ytapi downloader-v1 (@distube/ytdl-core)
-   4. simpel-ytapi downloader-v2 (SSYouTube)
-   5. simpel-ytapi downloader-v3 (SnapYT)
+   Fast parallel tier:
+     1a. InnerTube ANDROID_VR (Kuro / VR client, bypasses most web/iOS blocks)
+     1b. InnerTube IOS (with matching IOS User-Agent)
+   Fallback sequential tier:
+     2. simpel-ytapi downloader-v1 (@distube/ytdl-core)
+     3. simpel-ytapi downloader-v3 (SnapYT)
+     4. simpel-ytapi downloader-v2 (SSYouTube)
 */
 import { httpJson, HttpError, BROWSERS } from '../lib/http.js';
 import { downloadV1 } from './downloader-v1.js';
@@ -43,7 +45,7 @@ async function fetchInnerTubeClient(videoId, clientConfig, headers, ua, engineNa
       contentCheckOk: true,
       racyCheckOk: true
     }),
-    timeout: 9000,
+    timeout: 6000,
     tag: engineName
   });
 
@@ -144,14 +146,15 @@ async function tryV3(videoId) {
   };
 }
 
-const ENGINES = [tryAndroidVr, tryIos, tryV1, tryV3, tryV2];
+const FAST_ENGINES = [tryAndroidVr, tryIos];
+const FALLBACK_ENGINES = [tryV1, tryV3, tryV2];
 
 /* Probe that the resolved URL actually returns 200/206 audio bytes (not 403/HTML) */
-async function openUpstreamStream(candidate, rangeHeader) {
+async function openUpstreamStream(candidate, rangeHeader, timeoutMs = 8000) {
   const headers = { 'User-Agent': candidate.ua };
   if (rangeHeader) headers.Range = rangeHeader;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(candidate.url, { headers, redirect: 'follow', signal: controller.signal });
     clearTimeout(timer);
@@ -173,10 +176,38 @@ async function openUpstreamStream(candidate, rangeHeader) {
 
 export async function resolveVerifiedAudio(videoId, rangeHeader = 'bytes=0-1023') {
   const errors = [];
-  for (const engineFn of ENGINES) {
+
+  /* Stage 1: Race fast InnerTube clients in parallel, cancelling any losing stream cleanly */
+  let settledWinner = false;
+  try {
+    const winner = await Promise.any(
+      FAST_ENGINES.map(async (engineFn) => {
+        const candidate = await engineFn(videoId);
+        const upstream = await openUpstreamStream(candidate, rangeHeader, 7000);
+        if (!upstream) {
+          throw new Error(`${candidate.engine}: upstream rejected stream`);
+        }
+        if (settledWinner) {
+          upstream.body?.cancel().catch(() => {});
+          throw new Error('superseded');
+        }
+        settledWinner = true;
+        return { candidate, upstream };
+      })
+    );
+    return winner;
+  } catch (aggErr) {
+    const list = aggErr?.errors || [aggErr];
+    for (const e of list) {
+      if (e?.message && e.message !== 'superseded') errors.push(e.message);
+    }
+  }
+
+  /* Stage 2: Sequential fallback downloaders */
+  for (const engineFn of FALLBACK_ENGINES) {
     try {
       const candidate = await engineFn(videoId);
-      const upstream = await openUpstreamStream(candidate, rangeHeader);
+      const upstream = await openUpstreamStream(candidate, rangeHeader, 9000);
       if (upstream) {
         return { candidate, upstream };
       }
@@ -185,9 +216,10 @@ export async function resolveVerifiedAudio(videoId, rangeHeader = 'bytes=0-1023'
       errors.push(err.message || 'engine failed');
     }
   }
+
   throw new HttpError(`Semua sumber audio gagal (${errors.slice(0, 3).join('; ')})`, 502);
 }
 
 export async function fetchFromCachedCandidate(candidate, rangeHeader) {
-  return openUpstreamStream(candidate, rangeHeader);
+  return openUpstreamStream(candidate, rangeHeader, 8000);
 }

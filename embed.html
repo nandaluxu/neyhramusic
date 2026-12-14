@@ -459,7 +459,13 @@
       }
 
       const audio = new Audio();
+      audio.preload = 'auto';
       let streamLoaded = false;
+      let retriedEmbed = false;
+
+      if (id && window.NM_API?.prefetchAudioUrl) {
+        NM_API.prefetchAudioUrl(id);
+      }
 
       function syncPlayIcon() {
         const playing = !audio.paused && !audio.ended;
@@ -468,15 +474,35 @@
         playBtn.setAttribute('aria-label', playing ? 'Jeda' : 'Putar');
       }
 
-      playBtn.addEventListener('click', () => {
+      playBtn.addEventListener('click', async () => {
         if (!id) return;
         if (!streamLoaded) {
           streamLoaded = true;
-          audio.src = `/api/music/play?id=${encodeURIComponent(id)}`;
+          const cached = window.NM_API?.peekAudioUrl ? NM_API.peekAudioUrl(id) : null;
+          if (cached?.url) {
+            audio.src = cached.url;
+          } else if (window.NM_API?.getAudioUrl) {
+            try {
+              const stream = await NM_API.getAudioUrl(id);
+              audio.src = stream.url;
+            } catch (e) {
+              audio.src = `/api/music/play?id=${encodeURIComponent(id)}`;
+            }
+          } else {
+            audio.src = `/api/music/play?id=${encodeURIComponent(id)}`;
+          }
         }
         if (audio.paused) audio.play().catch(() => {});
         else audio.pause();
         syncPlayIcon();
+      });
+
+      audio.addEventListener('error', () => {
+        if (!id || retriedEmbed) return;
+        retriedEmbed = true;
+        if (window.NM_API?.invalidateAudioUrl) NM_API.invalidateAudioUrl(id);
+        audio.src = `/api/music/play?id=${encodeURIComponent(id)}&refresh=1&t=${Date.now()}`;
+        audio.play().catch(() => {});
       });
 
       audio.addEventListener('play', syncPlayIcon);

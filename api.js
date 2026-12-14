@@ -89,14 +89,122 @@
     }
   }
 
-  async function getAudioUrl(videoId) {
-    const data = await request('/api/music/audio', { id: videoId }, { timeoutMs: 20000 });
-    const track = data.track || {};
-    const url = track.proxyUrl || `/api/music/play?id=${encodeURIComponent(videoId)}`;
-    return {
-      url,
-      durationSeconds: track.durationSeconds || 0
-    };
+  /* ---------- 2-Tier Client Audio Stream Cache (L1 Memory + L2 sessionStorage + In-Flight Deduplication) ---------- */
+  const AUDIO_CACHE_TTL_MS = 25 * 60 * 1000;
+  const AUDIO_MEM_MAX = 120;
+  const AUDIO_SS_PREFIX = 'nm-audio:';
+  const audioMemCache = new Map();
+  const audioInFlight = new Map();
+
+  function readAudioCache(videoId) {
+    if (!videoId) return null;
+    const now = Date.now();
+    const mem = audioMemCache.get(videoId);
+    if (mem) {
+      if (mem.exp > now && mem.data?.url) {
+        audioMemCache.delete(videoId);
+        audioMemCache.set(videoId, mem);
+        return mem.data;
+      }
+      audioMemCache.delete(videoId);
+    }
+    try {
+      const raw = sessionStorage.getItem(AUDIO_SS_PREFIX + videoId);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.exp > now && parsed.data?.url) {
+          audioMemCache.set(videoId, parsed);
+          return parsed.data;
+        }
+        sessionStorage.removeItem(AUDIO_SS_PREFIX + videoId);
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function writeAudioCache(videoId, data, ttlMs = AUDIO_CACHE_TTL_MS) {
+    if (!videoId || !data?.url) return data;
+    const entry = { exp: Date.now() + ttlMs, at: Date.now(), data };
+    if (audioMemCache.has(videoId)) {
+      audioMemCache.delete(videoId);
+    } else if (audioMemCache.size >= AUDIO_MEM_MAX) {
+      const oldest = audioMemCache.keys().next().value;
+      audioMemCache.delete(oldest);
+    }
+    audioMemCache.set(videoId, entry);
+    try {
+      sessionStorage.setItem(AUDIO_SS_PREFIX + videoId, JSON.stringify(entry));
+    } catch (e) {
+      // Evict oldest nm-audio:* entries if sessionStorage is full
+      try {
+        const items = [];
+        for (let i = 0; i < sessionStorage.length; i++) {
+          const k = sessionStorage.key(i);
+          if (k && k.startsWith(AUDIO_SS_PREFIX)) {
+            let at = 0;
+            try { at = JSON.parse(sessionStorage.getItem(k))?.at || 0; } catch {}
+            items.push([k, at]);
+          }
+        }
+        items.sort((a, b) => a[1] - b[1]);
+        for (const [k] of items.slice(0, Math.max(5, Math.ceil(items.length / 3)))) {
+          sessionStorage.removeItem(k);
+        }
+        sessionStorage.setItem(AUDIO_SS_PREFIX + videoId, JSON.stringify(entry));
+      } catch {}
+    }
+    return data;
+  }
+
+  function invalidateAudioUrl(videoId) {
+    if (!videoId) return;
+    audioMemCache.delete(videoId);
+    try {
+      sessionStorage.removeItem(AUDIO_SS_PREFIX + videoId);
+    } catch (e) {}
+  }
+
+  function peekAudioUrl(videoId) {
+    return readAudioCache(videoId);
+  }
+
+  async function getAudioUrl(videoId, opts = {}) {
+    const refresh = Boolean(opts && opts.refresh);
+    if (refresh) {
+      invalidateAudioUrl(videoId);
+    } else {
+      const cached = readAudioCache(videoId);
+      if (cached) return cached;
+      if (audioInFlight.has(videoId)) return audioInFlight.get(videoId);
+    }
+
+    const params = refresh ? { id: videoId, refresh: '1' } : { id: videoId };
+    const p = request('/api/music/audio', params, { timeoutMs: opts.timeoutMs || 18000 })
+      .then((data) => {
+        const track = data.track || {};
+        const url = track.proxyUrl || `/api/music/play?id=${encodeURIComponent(videoId)}`;
+        const result = {
+          url,
+          durationSeconds: Number(track.durationSeconds) || 0,
+          mimeType: track.mimeType || 'audio/mp4'
+        };
+        return writeAudioCache(videoId, result);
+      })
+      .finally(() => {
+        if (audioInFlight.get(videoId) === p) audioInFlight.delete(videoId);
+      });
+
+    if (!refresh) audioInFlight.set(videoId, p);
+    return p;
+  }
+
+  function prefetchAudioUrl(videoId) {
+    if (!videoId) return Promise.resolve(null);
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (conn && conn.saveData) return Promise.resolve(null);
+    const cached = readAudioCache(videoId);
+    if (cached) return Promise.resolve(cached);
+    return getAudioUrl(videoId, { timeoutMs: 12000 }).catch(() => null);
   }
 
   async function postJson(path, body, opts = {}) {
@@ -260,6 +368,9 @@
       withClientCache(sessionStorage, `nm-ss:album:${id}`, 30 * 60 * 1000, () => request('/api/music/album', { id })),
     playlist: (id) =>
       withClientCache(sessionStorage, `nm-ss:playlist:${id}`, 15 * 60 * 1000, () => request('/api/music/playlist', { id })),
-    getAudioUrl
+    getAudioUrl,
+    peekAudioUrl,
+    prefetchAudioUrl,
+    invalidateAudioUrl
   };
 })();
