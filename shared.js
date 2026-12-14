@@ -58,37 +58,9 @@
   const KEY = 'nm-state-v2';
   const PL_KEY = 'nm-playlists-v1';
   const MEDIA_KEY = 'nm-playlist-media-v1';
-  const defaultPlaylists = [
-    {
-      id: 'morning-vibes',
-      name: 'Morning vibes',
-      desc: 'Pilihan lagu santai untuk memulai hari',
-      tracks: [
-        { id: '5F28ye50-Kc', t: 'Teh Hijau', a: 'Tulus', d: 213, img: 'https://yt3.googleusercontent.com/xrGDyYO3umAVFds-l0sH0eW5bO-gN1bW2c_0-default=w544-h544-l90-rj' },
-        { id: 'J7p4bzqLvCw', t: 'Blinding Lights', a: 'The Weeknd', d: 202, img: '' },
-        { id: '3_g2un5M350', t: 'Starboy (feat. Daft Punk)', a: 'The Weeknd', d: 230, img: '' },
-        { id: 'E7kHvjvU6JY', t: 'Hati-Hati di Jalan', a: 'Tulus', d: 242, img: '' }
-      ]
-    },
-    {
-      id: 'sunny-days',
-      name: 'Sunny days',
-      desc: 'Ritme cerah untuk menemani aktivitas',
-      tracks: [
-        { id: 'J7p4bzqLvCw', t: 'Blinding Lights', a: 'The Weeknd', d: 202, img: '' },
-        { id: '5F28ye50-Kc', t: 'Teh Hijau', a: 'Tulus', d: 213, img: '' }
-      ]
-    },
-    {
-      id: 'tgif',
-      name: 'TGIF',
-      desc: 'Lagu berenergi menjelang akhir pekan',
-      tracks: [
-        { id: '3_g2un5M350', t: 'Starboy (feat. Daft Punk)', a: 'The Weeknd', d: 230, img: '' },
-        { id: 'E7kHvjvU6JY', t: 'Hati-Hati di Jalan', a: 'Tulus', d: 242, img: '' }
-      ]
-    }
-  ];
+  const defaultPlaylists = [];
+  const LEGACY_BUILTIN_PL_IDS = new Set(['morning-vibes', 'sunny-days', 'tgif']);
+  const CLEANUP_BUILTIN_KEY = 'nm-removed-builtins-v1';
 
   /* Theme catalog (Default: Monochrome) */
   const THEMES = [
@@ -139,9 +111,22 @@
   function loadStoredPlaylists() {
     try {
       const saved = JSON.parse(localStorage.getItem(PL_KEY) || 'null');
-      if (Array.isArray(saved) && saved.length) return saved;
+      if (Array.isArray(saved)) {
+        if (!localStorage.getItem(CLEANUP_BUILTIN_KEY)) {
+          const removed = saved.filter((p) => p && LEGACY_BUILTIN_PL_IDS.has(p.id));
+          const cleaned = saved.filter((p) => p && !LEGACY_BUILTIN_PL_IDS.has(p.id));
+          localStorage.setItem(CLEANUP_BUILTIN_KEY, '1');
+          if (removed.length) {
+            localStorage.setItem(PL_KEY, JSON.stringify(cleaned));
+            removed.forEach((p) => window.NM_API?.unpublishPlaylist?.(p.id).catch(() => {}));
+          }
+          return cleaned;
+        }
+        return saved;
+      }
+      localStorage.setItem(CLEANUP_BUILTIN_KEY, '1');
     } catch (e) {}
-    return JSON.parse(JSON.stringify(defaultPlaylists));
+    return [];
   }
 
   function saveStoredPlaylists(list) {
@@ -1379,6 +1364,10 @@
   function renderPlaylists() {
     const ul = $('#nmPlaylistList');
     if (!ul) return;
+    if (!S.playlists.length) {
+      ul.innerHTML = '<li class="playlist-empty" style="padding:0.45rem 0.75rem;font-size:0.78rem;color:var(--text-muted)">Belum ada playlist</li>';
+      return;
+    }
     const activePlId = page === 'playlist' ? new URLSearchParams(location.search).get('id') : '';
     const mediaMap = loadPlaylistMedia();
     ul.innerHTML = S.playlists

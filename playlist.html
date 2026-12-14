@@ -192,7 +192,7 @@
   <script>
     window.addEventListener('DOMContentLoaded', () => {
       const params = new URLSearchParams(window.location.search);
-      const plId = params.get('id') || 'morning-vibes';
+      const plId = params.get('id') || (NM.getPlaylists()[0]?.id || 'liked');
       const isLikedPage = plId === 'liked';
 
       const plTitleEl = document.getElementById('plTitle');
