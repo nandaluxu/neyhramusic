@@ -61,6 +61,14 @@ function vpsCacheSet(key, value, ttlSeconds = SEVEN_DAYS_SEC) {
   }).catch(() => {});
 }
 
+function vpsCacheTouch(key, ttlSeconds = SEVEN_DAYS_SEC) {
+  if (!VPS_API_KEY) return;
+  fetch(`${VPS_API_BASE}/api/music/cache?key=${encodeURIComponent(key)}&touch=1&touchOnly=1&ttlSeconds=${ttlSeconds}`, {
+    headers: { 'X-Music-Key': VPS_API_KEY },
+    signal: AbortSignal.timeout(1500)
+  }).catch(() => {});
+}
+
 function setEdgeCache(res, sMaxAge, swr = sMaxAge * 4) {
   res.setHeader('Cache-Control', `public, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}`);
 }
@@ -99,6 +107,11 @@ async function resolveLyricsCached({ id, title, artist, album, duration, refresh
   } else {
     const hit = cache.get(key);
     if (hit !== undefined && (hit.lines?.length > 0 || hit._emptyFresh)) {
+      if (hit.lines?.length > 0) {
+        // Sliding 7-day TTL: perpanjang masa cache L1 & VPS saat lirik diakses
+        cache.set(key, hit, SEVEN_DAYS_MS);
+        vpsCacheTouch(key, SEVEN_DAYS_SEC);
+      }
       return hit;
     }
     if (lyricsInFlight.has(key)) return lyricsInFlight.get(key);
@@ -308,22 +321,42 @@ api.get('/music/lyrics', asyncHandler(async (req, res) => {
   res.json({ success: true, lyrics: cleanLyrics });
 }));
 
+const translateInFlight = new Map();
 api.post('/music/translate', asyncHandler(async (req, res) => {
   const lines = Array.isArray(req.body?.lines) ? req.body.lines : [];
   const target = req.body?.target ? String(req.body.target) : 'id';
   if (!lines.length) throw new HttpError("Body 'lines' wajib berupa array teks", 400);
   const hash = crypto.createHash('sha256').update(`${target}\n${lines.join('\n')}`).digest('hex').slice(0, 24);
   const key = `mtrans|${target}|${hash}`;
+
   let result = cache.get(key);
-  if (!result) {
-    result = await vpsCacheGet(key);
-    if (result) cache.set(key, result, SEVEN_DAYS_MS);
-  }
-  if (!result) {
-    result = await translateLyricLines(lines, target);
+  if (result && Array.isArray(result.translations) && result.translations.length > 0) {
+    // Sliding 7-day TTL: perpanjang L1 & VPS saat terjemahan diakses
     cache.set(key, result, SEVEN_DAYS_MS);
-    vpsCacheSet(key, result, SEVEN_DAYS_SEC);
+    vpsCacheTouch(key, SEVEN_DAYS_SEC);
+    return res.json({ success: true, ...result });
   }
+
+  let job = translateInFlight.get(key);
+  if (!job) {
+    job = (async () => {
+      const vpsHit = await vpsCacheGet(key);
+      if (vpsHit && Array.isArray(vpsHit.translations) && vpsHit.translations.length > 0) {
+        cache.set(key, vpsHit, SEVEN_DAYS_MS);
+        return vpsHit;
+      }
+      const fresh = await translateLyricLines(lines, target);
+      if (fresh && Array.isArray(fresh.translations) && fresh.translations.length > 0) {
+        cache.set(key, fresh, SEVEN_DAYS_MS);
+        vpsCacheSet(key, fresh, SEVEN_DAYS_SEC);
+      }
+      return fresh;
+    })().finally(() => {
+      if (translateInFlight.get(key) === job) translateInFlight.delete(key);
+    });
+    translateInFlight.set(key, job);
+  }
+  result = await job;
   res.json({ success: true, ...result });
 }));
 

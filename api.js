@@ -417,6 +417,21 @@
     return p;
   }
 
+  // Bersihkan cache lirik/terjemahan lokal yang sudah nganggur >7 hari
+  try {
+    const now = Date.now();
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith('nm-c7:')) continue;
+      try {
+        const parsed = JSON.parse(localStorage.getItem(k) || 'null');
+        if (!parsed || (parsed.e && parsed.e <= now)) localStorage.removeItem(k);
+      } catch {
+        localStorage.removeItem(k);
+      }
+    }
+  } catch {}
+
   window.NM_API = {
     hdThumb,
     bestThumb,
@@ -452,6 +467,8 @@
       } else {
         const hit = storageGet(localStorage, ck);
         if (hit && hit.lyrics && Array.isArray(hit.lyrics.lines) && hit.lyrics.lines.length > 0) {
+          // Sliding 7-day TTL: perpanjang masa cache lokal setiap kali lirik dibuka
+          storageSet(localStorage, ck, hit, WEEK_MS);
           return Promise.resolve(hit);
         }
         if (hit !== undefined) {
@@ -477,9 +494,28 @@
     translate: (lines, target = 'id') => {
       const arr = Array.isArray(lines) ? lines : [];
       const ck = `nm-c7:trans:${target}:${hashStr(arr.join('\n'))}`;
-      return withClientCache(localStorage, ck, WEEK_MS, () =>
-        postJson('/api/music/translate', { lines: arr, target }, { timeoutMs: 20000 })
-      );
+      const hit = storageGet(localStorage, ck);
+      if (hit && Array.isArray(hit.translations) && hit.translations.length > 0) {
+        // Sliding 7-day TTL: perpanjang masa cache lokal setiap kali terjemahan dibuka
+        storageSet(localStorage, ck, hit, WEEK_MS);
+        return Promise.resolve(hit);
+      }
+      if (hit !== undefined) {
+        try { localStorage.removeItem(ck); } catch (e) {}
+      }
+      if (inFlight.has(ck)) return inFlight.get(ck);
+      const p = postJson('/api/music/translate', { lines: arr, target }, { timeoutMs: 20000 })
+        .then((data) => {
+          if (data && Array.isArray(data.translations) && data.translations.length > 0) {
+            storageSet(localStorage, ck, data, WEEK_MS);
+          }
+          return data;
+        })
+        .finally(() => {
+          if (inFlight.get(ck) === p) inFlight.delete(ck);
+        });
+      inFlight.set(ck, p);
+      return p;
     },
     forYou: (seedIds, topArtists, artistIds = {}) =>
       postJson('/api/music/for-you', { seedIds, topArtists, artistIds }, { timeoutMs: 18000 }),

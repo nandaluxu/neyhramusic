@@ -3638,30 +3638,21 @@
 
   function scheduleUpcomingPrefetch() {
     clearTimeout(prefetchTimer);
-    if (!window.NM_API || !S.queue.length) return;
+    if (!window.NM_API || !S.queue.length || S.queue.length < 2) return;
     if (isSlowOrSaveData()) return;
     const currentId = cur()?.id || loadedTrackId;
-    // Tunggu 1.5 detik biar playback lagu aktif lancar dulu, lalu preload:
-    // 1) Cache lagu aktif ke browser Cache API (jika belum ter-cache)
-    // 2) Preload lagu berikutnya di antrian (next 1 & next 2 secara berurutan -> langsung siap putar 0ms + ter-cache di VPS)
+    // Tunggu 4 detik agar buffer awal lagu aktif aman dulu, lalu preload HANYA lagu berikutnya di antrian
+    // (jangan pernah download ulang currentId saat sedang streaming agar bandwidth tidak rebutan di detik 8-10)
     prefetchTimer = setTimeout(async () => {
       if (!S.playing) return;
-      const targets = [];
-      if (currentId && !NM_API.peekCachedAudioBlobUrl?.(currentId)) {
-        targets.push(currentId);
-      }
       const len = S.queue.length;
-      if (len >= 2) {
-        const next1 = S.queue[(S.i + 1) % len];
-        if (next1?.id && next1.id !== currentId && !targets.includes(next1.id)) {
-          targets.push(next1.id);
-        }
-        if (len >= 3) {
-          const next2 = S.queue[(S.i + 2) % len];
-          if (next2?.id && next2.id !== currentId && !targets.includes(next2.id)) {
-            targets.push(next2.id);
-          }
-        }
+      if (len < 2) return;
+      const targets = [];
+      const next1 = S.queue[(S.i + 1) % len];
+      if (next1?.id && next1.id !== currentId) targets.push(next1.id);
+      if (len >= 3) {
+        const next2 = S.queue[(S.i + 2) % len];
+        if (next2?.id && next2.id !== currentId && !targets.includes(next2.id)) targets.push(next2.id);
       }
       for (const vid of targets) {
         if (!S.playing) break;
@@ -3671,7 +3662,7 @@
           await NM_API.prefetchAudioUrl(vid).catch(() => null);
         }
       }
-    }, 1500);
+    }, 4000);
   }
 
   function clearStallWatchdog() {
