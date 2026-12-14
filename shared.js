@@ -937,7 +937,15 @@
         slot.classList.add('has-img');
       } else {
         img.addEventListener('load', () => slot.classList.add('has-img'), { once: true });
-        img.addEventListener('error', () => slot.classList.remove('has-img'), { once: true });
+        img.addEventListener('error', () => {
+          const curSrc = img.getAttribute('src') || '';
+          if (!img.dataset.nmImgRetried && curSrc.includes('googleusercontent.com') && /=w\d+-h\d+/.test(curSrc)) {
+            img.dataset.nmImgRetried = '1';
+            img.setAttribute('src', curSrc.replace(/=w\d+-h\d+[^&]*/i, '=s320'));
+            return;
+          }
+          slot.classList.remove('has-img');
+        });
       }
     });
   }

@@ -1,5 +1,5 @@
 /* NeyhraMusic Service Worker — App Shell Offline + Cover Cache (Audio-Safe) */
-const SHELL_CACHE = 'neyhra-shell-v4';
+const SHELL_CACHE = 'neyhra-shell-v5';
 const COVER_CACHE = 'neyhra-offline-covers-v1';
 
 const SHELL_URLS = [
@@ -78,12 +78,12 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/_nm_audio_cache/') || url.pathname.startsWith('/_nm_offline_audio/')) return;
   if (url.pathname.startsWith('/api/')) return;
 
-  // Cross-origin: only provide offline cover fallback for images; never touch audio/API
+  // Cross-origin: NEVER intercept when online (prevents mobile no-referrer / opaque cover failures).
+  // Only serve saved covers from COVER_CACHE when actually offline.
   if (url.origin !== self.location.origin) {
-    if (req.destination === 'image') {
+    if (req.destination === 'image' && self.navigator && self.navigator.onLine === false) {
       event.respondWith(
-        fetch(req).catch(async () => {
-          const coverCache = await caches.open(COVER_CACHE);
+        caches.open(COVER_CACHE).then(async (coverCache) => {
           const hit = await coverCache.match(req);
           return hit || new Response('', { status: 404 });
         })

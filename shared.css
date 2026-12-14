@@ -9963,3 +9963,6 @@ body.reduced-fx .lyric-gap.is-active span {
   padding: 8px 10px 10px;
   border-top: 1px solid var(--border, rgba(255, 255, 255, 0.06));
 }
+.page-main.is-offline-mode > :not(#nmOfflineHome) {
+  display: none !important;
+}

@@ -127,7 +127,7 @@
                 </div>
               </div>
               <div>
-                <h2 class="spotlight-name" id="spotlightName">Neon Nara</h2>
+                <h2 class="spotlight-name" id="spotlightName">Artis Pilihan</h2>
                 <p class="spotlight-meta" id="spotlightMeta">Electronic · Synthwave · Indonesia</p>
               </div>
             </div>
@@ -326,15 +326,21 @@
 
       function updateSpotlightFromData(tracksList, cardsList) {
         const artistCard = cardsList.find((c) => c.kind === 'artist' && c.id);
-        const trackWithArtist = tracksList.find((t) => t.artistId);
+        const trackWithArtist = tracksList.find((t) => t.artistId && t.a && t.a !== 'NeyhraMusic')
+          || tracksList.find((t) => t.a && t.a !== 'NeyhraMusic' && t.img)
+          || tracksList.find((t) => t.a && t.a !== 'NeyhraMusic');
+        const anyCard = cardsList.find((c) => c.t && c.img);
         const artistId = artistCard?.id || trackWithArtist?.artistId || '';
-        const artistName = artistCard?.t || (trackWithArtist ? trackWithArtist.a.split(',')[0].trim() : 'Neon Nara');
-        const artistImg = artistCard?.img || trackWithArtist?.img || '';
+        const artistName = artistCard?.t
+          || (trackWithArtist ? trackWithArtist.a.split(',')[0].trim() : '')
+          || anyCard?.t
+          || '';
+        const artistImg = artistCard?.img || trackWithArtist?.img || anyCard?.img || '';
 
-        if (!artistId) return;
+        if (!artistName) return;
         document.getElementById('spotlightName').textContent = artistName;
-        document.getElementById('spotlightMeta').textContent = 'Artis dari katalog aktif';
-        const href = NM.artistHref(artistId);
+        document.getElementById('spotlightMeta').textContent = artistId ? 'Artis dari katalog aktif' : 'Sorotan katalog hari ini';
+        const href = artistId ? NM.artistHref(artistId) : `/cari?q=${encodeURIComponent(artistName)}`;
         document.getElementById('spotlightProfileLink').setAttribute('href', href);
 
         if (artistImg) {
@@ -342,8 +348,11 @@
           av.setAttribute('src', artistImg);
           NM.hydrateMediaSlots(document.getElementById('spotlightAvatarSlot'));
         }
-        const byArtist = tracksList.filter((t) => t.artistId === artistId);
+        const byArtist = artistId
+          ? tracksList.filter((t) => t.artistId === artistId)
+          : tracksList.filter((t) => t.a && t.a.toLowerCase().includes(artistName.toLowerCase()));
         if (byArtist.length) spotlightQueue = byArtist;
+        else if (tracksList.length) spotlightQueue = tracksList.slice(0, 6);
       }
 
       function extractFromSections(sections = []) {
@@ -975,13 +984,8 @@
       function renderOfflineHome() {
         const online = navigator.onLine !== false;
         if (!offlineHomeEl || !mainEl) return;
-        Array.from(mainEl.children).forEach((child) => {
-          if (child === offlineHomeEl) {
-            child.hidden = online;
-          } else {
-            child.hidden = !online;
-          }
-        });
+        mainEl.classList.toggle('is-offline-mode', !online);
+        offlineHomeEl.hidden = online;
         if (online) return;
 
         offlineTracksCache = window.NM_API?.listOfflineTracks ? NM_API.listOfflineTracks() : [];
