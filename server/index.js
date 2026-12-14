@@ -21,7 +21,7 @@ import {
   isCreatorAccount
 } from './lib/public-playlists.js';
 import * as music from './scrapers/music.js';
-import { getSyncedLyrics, translateLyricLines } from './scrapers/lyrics.js';
+import { getSyncedLyrics, normalizeLyricsSource, translateLyricLines } from './scrapers/lyrics.js';
 import { resolveVerifiedAudio, fetchFromCachedCandidate } from './scrapers/stream-resolver.js';
 import { importExternalPlaylist } from './scrapers/playlist-import.js';
 
@@ -100,8 +100,9 @@ const cachedAlbum = cachedFn((id, t) => `malbum|${id}|${t || ''}`, (id, t) => mu
 const cachedPlaylist = cachedFn((id, t) => `mplaylist|${id}|${t || ''}`, (id, t) => music.musicPlaylist(id, 1, t), 15 * 60 * 1000, 3600);
 const cachedSong = cachedFn((id, ly) => `msong|${id}|${ly}`, (id, ly) => music.musicSong(id, ly), 30 * 60 * 1000, 24 * 3600);
 const lyricsInFlight = new Map();
-async function resolveLyricsCached({ id, title, artist, album, duration, refresh = false }) {
-  const key = `mlyrics|${id || `${title.toLowerCase()}|${artist.toLowerCase()}`}|${duration || 0}`;
+async function resolveLyricsCached({ id, title, artist, album, duration, source = 'auto', refresh = false }) {
+  const src = normalizeLyricsSource(source);
+  const key = `mlyrics|v2|${src}|${id || `${title.toLowerCase()}|${artist.toLowerCase()}`}|${duration || 0}`;
   if (refresh) {
     cache.delete(key);
   } else {
@@ -125,7 +126,7 @@ async function resolveLyricsCached({ id, title, artist, album, duration, refresh
         return vpsHit;
       }
     }
-    const result = await getSyncedLyrics({ id, title, artist, album, duration });
+    const result = await getSyncedLyrics({ id, title, artist, album, duration, source: src });
     if (result?.lines?.length > 0) {
       cache.set(key, result, SEVEN_DAYS_MS);
       vpsCacheSet(key, result, SEVEN_DAYS_SEC);
@@ -312,9 +313,10 @@ api.get('/music/lyrics', asyncHandler(async (req, res) => {
   const artist = req.query.artist ? String(req.query.artist).trim() : '';
   const album = req.query.album ? String(req.query.album).trim() : '';
   const duration = Number(req.query.duration) || 0;
+  const source = normalizeLyricsSource(req.query.source ? String(req.query.source) : 'auto');
   const refresh = req.query.refresh === '1';
   if (!id && !title) throw new HttpError("Parameter 'id' atau 'title' wajib diisi", 400);
-  const lyrics = await resolveLyricsCached({ id, title, artist, album, duration, refresh });
+  const lyrics = await resolveLyricsCached({ id, title, artist, album, duration, source, refresh });
   if (refresh) {
     res.setHeader('Cache-Control', 'no-store');
   } else if (lyrics?.lines?.length > 0) {
@@ -323,7 +325,7 @@ api.get('/music/lyrics', asyncHandler(async (req, res) => {
     setEdgeCache(res, 60, 120);
   }
   const cleanLyrics = lyrics && '_emptyFresh' in lyrics
-    ? { synced: lyrics.synced, provider: lyrics.provider, lines: lyrics.lines, upNext: lyrics.upNext, related: lyrics.related }
+    ? { synced: lyrics.synced, wordSynced: Boolean(lyrics.wordSynced), provider: lyrics.provider, songwriters: lyrics.songwriters || '', lines: lyrics.lines, upNext: lyrics.upNext, related: lyrics.related }
     : lyrics;
   res.json({ success: true, lyrics: cleanLyrics });
 }));

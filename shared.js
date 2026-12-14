@@ -83,7 +83,12 @@
     autoplayNext: true,
     transLang: 'id',
     defaultVol: 75,
-    bannerInterval: 8
+    bannerInterval: 8,
+    lyricsSource: 'auto',
+    lyricBlur: true,
+    lyricRomanize: true,
+    lyricOffsetMs: 0,
+    playbackRate: 1
   };
   try {
     Object.assign(P, JSON.parse(localStorage.getItem(PREF_KEY) || '{}'));
@@ -1826,6 +1831,7 @@
   function closeFullPlayer() {
     if (!F.open) return;
     F.open = false;
+    stopWordSyncLoop();
     document.body.classList.remove('full-open');
     fullOverlay.classList.remove('open');
     fullOverlay.setAttribute('aria-hidden', 'true');
@@ -1911,6 +1917,7 @@
       artist: t.a,
       album: t.al || '',
       duration: t.d || 0,
+      source: P.lyricsSource || 'auto',
       refresh: forceRetry
     };
 
@@ -1930,7 +1937,9 @@
       const lyr = {
         trackKey: key,
         synced: false,
+        wordSynced: false,
         provider: '',
+        songwriters: '',
         lines: [],
         upNext: [],
         related: [],
@@ -2179,7 +2188,7 @@
       fullPanelBody.innerHTML = `
         <div class="state-box">
           <div class="state-title">Lirik belum tersedia</div>
-          <p class="state-desc">Lirik tidak ditemukan di LRCLIB maupun YouTube Music untuk lagu ini.</p>
+          <p class="state-desc">Lirik tidak ditemukan di sumber saat ini. Kamu bisa mencoba ganti sumber lirik di Pengaturan.</p>
           <button type="button" class="btn-secondary" data-retry-lyrics style="margin-top:0.75rem">Muat ulang lirik</button>
         </div>`;
       fullPanelBody.querySelector('[data-retry-lyrics]')?.addEventListener('click', () => ensureFullDataLoaded(true));
@@ -2188,42 +2197,205 @@
 
     const tKey = `${F.trackKey}|${F.transLang}`;
     const transEntry = F.transOn ? F.transCache[tKey] : null;
-    const lyrSig = `lyrics|${curKey}|${data.lines.length}|${data.synced ? 1 : 0}|${F.transOn ? F.transLang : 'off'}|${transEntry ? (transEntry.translations?.length || 0) : 0}`;
-    if (lastFullRenderSig === lyrSig && fullPanelBody.childElementCount > 0) return;
+    const useBlur = P.lyricBlur !== false && data.synced;
+    const useRoman = P.lyricRomanize !== false;
+    const lyrSig = `lyrics|${curKey}|${data.provider || ''}|${data.wordSynced ? 1 : 0}|${data.lines.length}|${data.synced ? 1 : 0}|${useBlur ? 1 : 0}|${useRoman ? 1 : 0}|${F.transOn ? F.transLang : 'off'}|${transEntry ? (transEntry.translations?.length || 0) : 0}`;
+    if (lastFullRenderSig === lyrSig && fullPanelBody.childElementCount > 0) {
+      updateWordSyncLoopState();
+      return;
+    }
     lastFullRenderSig = lyrSig;
-    const syncLabel = data.synced ? 'Tersinkron otomatis' : 'Lirik statis';
+    const syncLabel = data.wordSynced ? 'Tersinkron per kata' : data.synced ? 'Tersinkron otomatis' : 'Lirik statis';
     const provLabel = data.provider ? `Sumber: ${data.provider}` : '';
     const transLabel = transEntry ? ` · Terjemahan: ${transEntry.provider}` : '';
-    fullPanelMeta.textContent = `${syncLabel}${provLabel ? ' · ' + provLabel : ''}${transLabel}`;
+    const offsetLabel = Number(P.lyricOffsetMs) ? ` · Offset ${Number(P.lyricOffsetMs) > 0 ? '+' : ''}${P.lyricOffsetMs}ms` : '';
+    fullPanelMeta.textContent = `${syncLabel}${provLabel ? ' · ' + provLabel : ''}${transLabel}${offsetLabel}`;
 
-    fullPanelBody.innerHTML = data.lines
-      .map((line, idx) => {
-        const transText = transEntry?.translations?.[idx];
-        const showTrans = transText && transText.toLowerCase() !== line.text.toLowerCase();
-        return `
-          <button type="button" class="lyric-line" data-lyric-idx="${idx}" data-time-ms="${line.timeMs}">
-            <span>${esc(line.text)}</span>
-            ${showTrans ? `<span class="lyric-trans">${esc(transText)}</span>` : ''}
-          </button>`;
-      })
-      .join('');
+    fullPanelBody.classList.toggle('has-lyric-blur', useBlur);
+    fullPanelBody.classList.remove('is-browsing');
+    fullPanelBody.innerHTML = buildLyricsHtml(data, {
+      transLines: transEntry?.translations || null,
+      mode: 'full',
+      useRoman
+    });
 
-    fullPanelBody.querySelectorAll('.lyric-line').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (!data.synced) return;
-        const sec = Number(btn.dataset.timeMs) / 1000;
-        S.pos = sec;
-        if (loadedTrackId && Number.isFinite(audio.duration)) {
-          audio.currentTime = Math.min(sec, audio.duration);
-        }
-        tick();
-        syncActiveLyricLine(sec * 1000, true);
-      });
+    bindLyricsInteractions(fullPanelBody, data, (sec) => {
+      syncActiveLyricLine(getLyricClockMs(sec), true);
     });
 
     F.activeIdx = -1;
-    if (data.synced) syncActiveLyricLine((S.pos || 0) * 1000, true);
+    if (data.synced) syncActiveLyricLine(getLyricClockMs(), true);
+    updateWordSyncLoopState();
   }
+
+  function getLyricClockMs(overrideSec = null) {
+    const baseSec = overrideSec !== null
+      ? overrideSec
+      : (loadedTrackId && !isDummySilentSrc() && Number.isFinite(audio.currentTime) ? audio.currentTime : (S.pos || 0));
+    return Math.max(0, baseSec * 1000 + (Number(P.lyricOffsetMs) || 0));
+  }
+
+  function renderWordsSpans(words, fallbackText) {
+    if (!Array.isArray(words) || words.length <= 1) return `<span>${esc(fallbackText)}</span>`;
+    return `<span class="lyric-words">${words
+      .map((w) => `<span class="lyric-word" data-s="${Math.round(w.startMs || 0)}" data-e="${Math.round(w.endMs || w.startMs || 0)}">${esc(w.text || '')}</span>`)
+      .join('')}</span>`;
+  }
+
+  function buildLyricsHtml(data, { transLines = null, mode = 'full', useRoman = true } = {}) {
+    const isFull = mode === 'full';
+    const lineCls = isFull ? 'lyric-line' : 'drawer-lyric-line';
+    const transCls = isFull ? 'lyric-trans' : 'drawer-lyric-trans';
+    const idxAttr = isFull ? 'data-lyric-idx' : 'data-didx';
+    const timeAttr = isFull ? 'data-time-ms' : 'data-ms';
+    const parts = [];
+    const lines = data.lines || [];
+
+    if (data.synced && lines.length && lines[0].timeMs >= 5000) {
+      parts.push(`<button type="button" class="lyric-gap" data-gap-start="0" data-gap-end="${lines[0].timeMs}" aria-label="Intro instrumental"><span></span><span></span><span></span></button>`);
+    }
+
+    for (let idx = 0; idx < lines.length; idx++) {
+      const line = lines[idx];
+      if (data.synced && idx > 0) {
+        const prev = lines[idx - 1];
+        const prevEnd = prev.endMs && prev.endMs >= prev.timeMs ? prev.endMs : prev.timeMs + 2500;
+        if (line.timeMs - prevEnd >= 6000) {
+          parts.push(`<button type="button" class="lyric-gap" data-gap-start="${prevEnd}" data-gap-end="${line.timeMs}" aria-label="Jeda instrumental"><span></span><span></span><span></span></button>`);
+        }
+      }
+
+      const transText = transLines?.[idx];
+      const showTrans = transText && transText.toLowerCase() !== line.text.toLowerCase();
+      const showRoman = useRoman && line.romanized && line.romanized.toLowerCase() !== line.text.toLowerCase();
+      const hasWords = Array.isArray(line.words) && line.words.length > 1;
+      const duetCls = line.opposite ? ' is-duet-end' : '';
+      const wsCls = hasWords ? ' is-word-synced' : '';
+
+      const bgHtml = line.bgText
+        ? `<span class="lyric-bg-vocal">${renderWordsSpans(line.bgWords, line.bgText)}</span>`
+        : '';
+
+      parts.push(`
+        <button type="button" class="${lineCls}${duetCls}${wsCls}" ${idxAttr}="${idx}" ${timeAttr}="${line.timeMs}">
+          ${renderWordsSpans(line.words, line.text)}
+          ${bgHtml}
+          ${showRoman ? `<span class="lyric-roman">${esc(line.romanized)}</span>` : ''}
+          ${showTrans ? `<span class="${transCls}">${esc(transText)}</span>` : ''}
+        </button>`);
+    }
+
+    if (data.songwriters || data.provider) {
+      const bits = [];
+      if (data.songwriters) bits.push(`Ditulis oleh ${data.songwriters}`);
+      if (data.provider) bits.push(`Sumber: ${data.provider}`);
+      parts.push(`<div class="lyric-footer-credit">${esc(bits.join(' · '))}</div>`);
+    }
+    return parts.join('');
+  }
+
+  function bindLyricsInteractions(container, data, onSeekSync) {
+    const seekToMs = (ms) => {
+      if (!data.synced) return;
+      const sec = Math.max(0, (Number(ms) - (Number(P.lyricOffsetMs) || 0)) / 1000);
+      S.pos = sec;
+      if (loadedTrackId && Number.isFinite(audio.duration)) {
+        audio.currentTime = Math.min(sec, audio.duration);
+      }
+      tick();
+      onSeekSync(sec);
+    };
+    container.querySelectorAll('.lyric-line, .drawer-lyric-line').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        seekToMs(btn.dataset.timeMs ?? btn.dataset.ms ?? 0);
+      });
+    });
+    container.querySelectorAll('.lyric-gap').forEach((gapBtn) => {
+      gapBtn.addEventListener('click', () => {
+        seekToMs(gapBtn.dataset.gapStart || 0);
+      });
+    });
+  }
+
+  function updateWordAndGapProgress(container, nowMs) {
+    if (!container) return;
+    const activeLine = container.querySelector('.lyric-line.is-active, .drawer-lyric-line.is-active');
+    if (activeLine && activeLine.classList.contains('is-word-synced')) {
+      const wordEls = activeLine.querySelectorAll('.lyric-word');
+      for (let i = 0; i < wordEls.length; i++) {
+        const el = wordEls[i];
+        const ws = Number(el.dataset.s) || 0;
+        const we = Number(el.dataset.e) || ws;
+        if (nowMs < ws) {
+          if (el._wp !== 0) {
+            el._wp = 0;
+            el.style.setProperty('--wp', '0%');
+            el.classList.remove('is-word-active', 'is-word-done');
+          }
+        } else if (nowMs >= we || we <= ws) {
+          if (el._wp !== 100) {
+            el._wp = 100;
+            el.style.setProperty('--wp', '100%');
+            el.classList.remove('is-word-active');
+            el.classList.add('is-word-done');
+          }
+        } else {
+          const pct = Math.min(100, Math.max(0, ((nowMs - ws) / (we - ws)) * 100));
+          const rounded = Math.round(pct * 2) / 2;
+          if (el._wp !== rounded) {
+            el._wp = rounded;
+            el.style.setProperty('--wp', `${rounded}%`);
+          }
+          el.classList.add('is-word-active');
+          el.classList.remove('is-word-done');
+        }
+      }
+    }
+    const gaps = container.querySelectorAll('.lyric-gap');
+    for (let i = 0; i < gaps.length; i++) {
+      const g = gaps[i];
+      const gs = Number(g.dataset.gapStart) || 0;
+      const ge = Number(g.dataset.gapEnd) || 0;
+      const inGap = nowMs >= gs && nowMs < ge - 120;
+      g.classList.toggle('is-active', inGap);
+      if (inGap && ge > gs) {
+        const gp = Math.min(100, Math.max(0, ((nowMs - gs) / (ge - gs)) * 100));
+        g.style.setProperty('--gp', `${gp.toFixed(1)}%`);
+      }
+    }
+  }
+
+  let wordSyncRafId = 0;
+  function stopWordSyncLoop() {
+    if (wordSyncRafId) {
+      cancelAnimationFrame(wordSyncRafId);
+      wordSyncRafId = 0;
+    }
+  }
+  function wordSyncFrame() {
+    wordSyncRafId = 0;
+    const lyricsVisible = ((F.open && F.panel === 'lyrics') || lyrDrawerOpen) && F.lyrics?.synced;
+    if (!S.playing || document.visibilityState !== 'visible' || !lyricsVisible) return;
+    const nowMs = getLyricClockMs();
+    if (F.open && F.panel === 'lyrics') {
+      syncActiveLyricLine(nowMs);
+      updateWordAndGapProgress(fullPanelBody, nowMs);
+    }
+    if (lyrDrawerOpen) {
+      syncDrawerLyricLine(nowMs);
+      updateWordAndGapProgress(lyrDrawerBody, nowMs);
+    }
+    wordSyncRafId = requestAnimationFrame(wordSyncFrame);
+  }
+  function updateWordSyncLoopState() {
+    const lyricsVisible = ((F.open && F.panel === 'lyrics') || lyrDrawerOpen) && F.lyrics?.synced;
+    if (S.playing && document.visibilityState === 'visible' && lyricsVisible) {
+      if (!wordSyncRafId) wordSyncRafId = requestAnimationFrame(wordSyncFrame);
+    } else {
+      stopWordSyncLoop();
+    }
+  }
+  document.addEventListener('visibilitychange', updateWordSyncLoopState);
 
   function syncActiveLyricLine(currentMs, forceScroll = false) {
     if (!F.open || F.panel !== 'lyrics' || !F.lyrics?.synced || !F.lyrics.lines.length || F.lyrics.trackKey !== trackIdentity(cur())) return;
@@ -2233,14 +2405,40 @@
       if (lines[i].timeMs <= currentMs + 180) idx = i;
       else break;
     }
-    if (idx === F.activeIdx && !forceScroll) return;
+    if (idx === F.activeIdx && !forceScroll) {
+      updateWordAndGapProgress(fullPanelBody, currentMs);
+      return;
+    }
     F.activeIdx = idx;
 
     const nodes = fullPanelBody.querySelectorAll('.lyric-line');
     nodes.forEach((el, i) => {
-      el.classList.toggle('is-active', i === idx);
-      el.classList.toggle('is-past', idx >= 0 && i < idx);
+      const isAct = i === idx;
+      const isPast = idx >= 0 && i < idx;
+      el.classList.toggle('is-active', isAct);
+      el.classList.toggle('is-past', isPast);
+      const dist = idx < 0 ? 1 : Math.min(3, Math.abs(i - idx));
+      el.dataset.dist = String(dist);
+      if (isPast && el.classList.contains('is-word-synced')) {
+        el.querySelectorAll('.lyric-word').forEach((w) => {
+          if (w._wp !== 100) {
+            w._wp = 100;
+            w.style.setProperty('--wp', '100%');
+            w.classList.remove('is-word-active');
+            w.classList.add('is-word-done');
+          }
+        });
+      } else if (!isAct && !isPast && el.classList.contains('is-word-synced')) {
+        el.querySelectorAll('.lyric-word').forEach((w) => {
+          if (w._wp !== 0) {
+            w._wp = 0;
+            w.style.setProperty('--wp', '0%');
+            w.classList.remove('is-word-active', 'is-word-done');
+          }
+        });
+      }
     });
+    updateWordAndGapProgress(fullPanelBody, currentMs);
 
     if (idx >= 0 && nodes[idx] && (forceScroll || !fullSyncPaused)) {
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -2248,6 +2446,7 @@
       nodes[idx].scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
       if (forceScroll) {
         fullSyncPaused = false;
+        fullPanelBody.classList.remove('is-browsing');
         setSyncPillVisible(fullSyncBtn, false);
       }
     }
@@ -2259,6 +2458,7 @@
     const activeNode = fullPanelBody.querySelector(`.lyric-line[data-lyric-idx="${F.activeIdx}"]`);
     const away = isLineOutOfView(fullPanelBody, activeNode);
     fullSyncPaused = away;
+    fullPanelBody.classList.toggle('is-browsing', away);
     setSyncPillVisible(fullSyncBtn, away);
   };
   fullPanelBody?.addEventListener('scroll', checkFullSyncScroll, { passive: true });
@@ -2270,8 +2470,9 @@
   }, { passive: true });
   fullSyncBtn?.addEventListener('click', () => {
     fullSyncPaused = false;
+    fullPanelBody.classList.remove('is-browsing');
     setSyncPillVisible(fullSyncBtn, false);
-    syncActiveLyricLine((S.pos || 0) * 1000, true);
+    syncActiveLyricLine(getLyricClockMs(), true);
   });
 
   const openNowPlayingFromBar = (trigger) => {
@@ -2759,6 +2960,7 @@
   function closeLyricsDrawer() {
     if (!lyrDrawerOpen) return;
     lyrDrawerOpen = false;
+    stopWordSyncLoop();
     lyricsDrawer.classList.remove('open');
     lyricsDrawer.setAttribute('aria-hidden', 'true');
     micBtn.setAttribute('aria-pressed', 'false');
@@ -2827,29 +3029,24 @@
     const lang = P.transLang || 'id';
     const tKey = `${F.trackKey}|${lang}`;
     const trans = lyrDrawerTransOn ? F.transCache[tKey]?.translations : null;
-    const dSig = `dlyr|${curKey}|${data.lines.length}|${data.synced ? 1 : 0}|${lyrDrawerTransOn ? lang : 'off'}|${trans ? trans.length : 0}`;
-    if (lastDrawerRenderSig === dSig && lyrDrawerBody.childElementCount > 0) return;
+    const useRoman = P.lyricRomanize !== false;
+    const dSig = `dlyr|${curKey}|${data.provider || ''}|${data.wordSynced ? 1 : 0}|${data.lines.length}|${data.synced ? 1 : 0}|${useRoman ? 1 : 0}|${lyrDrawerTransOn ? lang : 'off'}|${trans ? trans.length : 0}`;
+    if (lastDrawerRenderSig === dSig && lyrDrawerBody.childElementCount > 0) {
+      updateWordSyncLoopState();
+      return;
+    }
     lastDrawerRenderSig = dSig;
-    lyrDrawerBody.innerHTML = data.lines
-      .map((line, i) => {
-        const tr = trans?.[i] && trans[i].toLowerCase() !== line.text.toLowerCase()
-          ? `<span class="drawer-lyric-trans">${esc(trans[i])}</span>`
-          : '';
-        return `<button type="button" class="drawer-lyric-line" data-didx="${i}" data-ms="${line.timeMs}"><span>${esc(line.text)}</span>${tr}</button>`;
-      })
-      .join('');
-    lyrDrawerBody.querySelectorAll('.drawer-lyric-line').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (!data.synced) return;
-        const sec = Number(btn.dataset.ms) / 1000;
-        S.pos = sec;
-        if (loadedTrackId && Number.isFinite(audio.duration)) audio.currentTime = Math.min(sec, audio.duration);
-        tick();
-        syncDrawerLyricLine(sec * 1000, true);
-      });
+    lyrDrawerBody.innerHTML = buildLyricsHtml(data, {
+      transLines: trans || null,
+      mode: 'drawer',
+      useRoman
+    });
+    bindLyricsInteractions(lyrDrawerBody, data, (sec) => {
+      syncDrawerLyricLine(getLyricClockMs(sec), true);
     });
     lyrDrawerActiveIdx = -1;
-    if (data.synced) syncDrawerLyricLine((S.pos || 0) * 1000, true);
+    if (data.synced) syncDrawerLyricLine(getLyricClockMs(), true);
+    updateWordSyncLoopState();
   }
 
   function syncDrawerLyricLine(ms, forceScroll = false) {
@@ -2860,10 +3057,37 @@
       if (lines[i].timeMs <= ms + 180) idx = i;
       else break;
     }
-    if (idx === lyrDrawerActiveIdx && !forceScroll) return;
+    if (idx === lyrDrawerActiveIdx && !forceScroll) {
+      updateWordAndGapProgress(lyrDrawerBody, ms);
+      return;
+    }
     lyrDrawerActiveIdx = idx;
     const nodes = lyrDrawerBody.querySelectorAll('.drawer-lyric-line');
-    nodes.forEach((n, i) => n.classList.toggle('is-active', i === idx));
+    nodes.forEach((n, i) => {
+      const isAct = i === idx;
+      const isPast = idx >= 0 && i < idx;
+      n.classList.toggle('is-active', isAct);
+      n.classList.toggle('is-past', isPast);
+      if (isPast && n.classList.contains('is-word-synced')) {
+        n.querySelectorAll('.lyric-word').forEach((w) => {
+          if (w._wp !== 100) {
+            w._wp = 100;
+            w.style.setProperty('--wp', '100%');
+            w.classList.remove('is-word-active');
+            w.classList.add('is-word-done');
+          }
+        });
+      } else if (!isAct && !isPast && n.classList.contains('is-word-synced')) {
+        n.querySelectorAll('.lyric-word').forEach((w) => {
+          if (w._wp !== 0) {
+            w._wp = 0;
+            w.style.setProperty('--wp', '0%');
+            w.classList.remove('is-word-active', 'is-word-done');
+          }
+        });
+      }
+    });
+    updateWordAndGapProgress(lyrDrawerBody, ms);
     if (idx >= 0 && nodes[idx] && (forceScroll || !drawerSyncPaused)) {
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       drawerProgScrollUntil = Date.now() + 750;
@@ -2893,7 +3117,7 @@
   lyrDrawerSyncBtn?.addEventListener('click', () => {
     drawerSyncPaused = false;
     setSyncPillVisible(lyrDrawerSyncBtn, false);
-    syncDrawerLyricLine((S.pos || 0) * 1000, true);
+    syncDrawerLyricLine(getLyricClockMs(), true);
   });
 
   micBtn?.addEventListener('click', (e) => {
@@ -3693,8 +3917,9 @@
     if (F.open && nmFullSeekEl) syncSliderVisual(nmFullSeekEl, pct);
     if (nmEdgeProgEl) nmEdgeProgEl.style.setProperty('--progress', `${pct.toFixed(2)}%`);
 
-    if (F.open && F.panel === 'lyrics') syncActiveLyricLine((S.pos || 0) * 1000);
-    if (lyrDrawerOpen) syncDrawerLyricLine((S.pos || 0) * 1000);
+    const lyricNowMs = getLyricClockMs();
+    if (F.open && F.panel === 'lyrics') syncActiveLyricLine(lyricNowMs);
+    if (lyrDrawerOpen) syncDrawerLyricLine(lyricNowMs);
   }
 
   function triggerTrackSwapAnim() {
@@ -4127,8 +4352,77 @@
     }
   }
 
+  function applyPlaybackRate() {
+    const rate = Math.min(2, Math.max(0.5, Number(P.playbackRate) || 1));
+    try {
+      audio.playbackRate = rate;
+      audio.preservesPitch = true;
+    } catch {}
+  }
+
+  const sleepTimer = { mode: 'off', endsAt: 0, tickId: 0 };
+  function emitSleepTimer() {
+    const remainingSec = sleepTimer.mode === 'minutes' && sleepTimer.endsAt > 0
+      ? Math.max(0, Math.ceil((sleepTimer.endsAt - Date.now()) / 1000))
+      : 0;
+    document.dispatchEvent(new CustomEvent('nm:sleeptimer', {
+      detail: { mode: sleepTimer.mode, endsAt: sleepTimer.endsAt, remainingSec }
+    }));
+  }
+  function clearSleepTimer(silent = false) {
+    if (sleepTimer.tickId) {
+      clearInterval(sleepTimer.tickId);
+      sleepTimer.tickId = 0;
+    }
+    sleepTimer.mode = 'off';
+    sleepTimer.endsAt = 0;
+    if (!silent) emitSleepTimer();
+  }
+  function setSleepTimer(val) {
+    clearSleepTimer(true);
+    if (val === 'end-of-track') {
+      sleepTimer.mode = 'end-of-track';
+      sleepTimer.endsAt = 0;
+      emitSleepTimer();
+      toast('Timer tidur aktif: jeda saat lagu ini selesai');
+      return;
+    }
+    const mins = Number(val) || 0;
+    if (mins > 0) {
+      sleepTimer.mode = 'minutes';
+      sleepTimer.endsAt = Date.now() + mins * 60000;
+      sleepTimer.tickId = setInterval(() => {
+        if (Date.now() >= sleepTimer.endsAt) {
+          clearSleepTimer(false);
+          if (S.playing) {
+            S.playing = false;
+            try { audio.pause(); } catch {}
+            stopSimTimer();
+            paint();
+            save();
+          }
+          toast('Timer tidur selesai · pemutaran dijeda');
+        } else {
+          emitSleepTimer();
+        }
+      }, 1000);
+      emitSleepTimer();
+      toast(`Timer tidur aktif: ${mins} menit`);
+      return;
+    }
+    emitSleepTimer();
+    toast('Timer tidur dimatikan');
+  }
+  function getSleepTimer() {
+    const remainingSec = sleepTimer.mode === 'minutes' && sleepTimer.endsAt > 0
+      ? Math.max(0, Math.ceil((sleepTimer.endsAt - Date.now()) / 1000))
+      : 0;
+    return { mode: sleepTimer.mode, endsAt: sleepTimer.endsAt, remainingSec };
+  }
+
   audio.addEventListener('loadedmetadata', () => {
     if (!loadedTrackId || isDummySilentSrc()) return;
+    applyPlaybackRate();
     if (pendingSeekPos > 0 && Number.isFinite(audio.duration) && audio.duration > 0) {
       const clamped = Math.min(pendingSeekPos, Math.max(0, audio.duration - 0.5));
       pendingSeekPos = 0;
@@ -4168,6 +4462,14 @@
       recoverAudioStream(loadedTrackId, audio.currentTime);
       return;
     }
+    if (sleepTimer.mode === 'end-of-track') {
+      clearSleepTimer(false);
+      S.playing = false;
+      paint();
+      save();
+      toast('Timer tidur selesai · pemutaran dijeda');
+      return;
+    }
     if (S.repeat) {
       audio.currentTime = 0;
       S.pos = 0;
@@ -4205,15 +4507,18 @@
   audio.addEventListener('pause', () => {
     nmPlayerEl?.classList.remove('is-buffering');
     clearStallWatchdog();
+    updateWordSyncLoopState();
   });
   audio.addEventListener('playing', () => {
     if (!loadedTrackId || isDummySilentSrc()) return;
     hasStartedPlaying = true;
+    applyPlaybackRate();
     nmPlayerEl?.classList.remove('is-buffering');
     clearStallWatchdog();
     retryStage = 0;
     updateMediaSessionPosition();
     scheduleUpcomingPrefetch();
+    updateWordSyncLoopState();
   });
 
   audio.addEventListener('error', async () => {
@@ -4291,6 +4596,8 @@
     },
     get: () => S,
     getPrefs: () => ({ ...P }),
+    setSleepTimer,
+    getSleepTimer,
     setPref(key, val) {
       P[key] = val;
       savePrefs();
@@ -4302,6 +4609,33 @@
         S.muted = S.vol === 0;
         paint();
         save();
+      }
+      if (key === 'playbackRate') {
+        applyPlaybackRate();
+      }
+      if (key === 'lyricsSource') {
+        F.lyrics = null;
+        F.trackKey = '';
+        lastFullRenderSig = '';
+        lastDrawerRenderSig = '';
+        if (cur() && ((F.open && F.panel === 'lyrics') || lyrDrawerOpen)) {
+          fetchCurrentTrackLyrics(false);
+        }
+      }
+      if (key === 'lyricBlur' || key === 'lyricRomanize') {
+        lastFullRenderSig = '';
+        lastDrawerRenderSig = '';
+        if (F.open && F.panel === 'lyrics') renderFullPanel();
+        if (lyrDrawerOpen) renderLyricsDrawer();
+      }
+      if (key === 'lyricOffsetMs') {
+        const nowMs = getLyricClockMs();
+        if (F.open && F.panel === 'lyrics') {
+          lastFullRenderSig = '';
+          renderFullPanel();
+          syncActiveLyricLine(nowMs, true);
+        }
+        if (lyrDrawerOpen) syncDrawerLyricLine(nowMs, true);
       }
     },
     getPlaylists: () => S.playlists,

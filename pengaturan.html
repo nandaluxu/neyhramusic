@@ -96,12 +96,77 @@
               </div>
               <div class="setting-row">
                 <div class="setting-copy">
+                  <label class="setting-name" for="setLyricsSource">Sumber Lirik</label>
+                  <span class="setting-desc">Pilih penyedia lirik (mendukung lirik per kata ala Apple Music, duet, &amp; romanisasi)</span>
+                </div>
+                <select class="setting-select" id="setLyricsSource">
+                  <option value="auto">Otomatis (Apple Music + LRCLIB)</option>
+                  <option value="apple">Apple Music / LyricsPlus (Word-Sync)</option>
+                  <option value="unison">Unison (Komunitas TTML/LRC)</option>
+                  <option value="lrclib">LRCLIB (Tersinkron Baris)</option>
+                  <option value="ytmusic">YouTube Music</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <span class="setting-name" id="lblLyricBlur">Efek Blur Kedalaman Lirik</span>
+                  <span class="setting-desc">Buramkan baris lirik non-aktif di layar penuh ala Apple Music (otomatis jelas saat scroll)</span>
+                </div>
+                <button type="button" class="switch-btn" role="switch" id="setLyricBlur" aria-labelledby="lblLyricBlur" aria-checked="true"></button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <span class="setting-name" id="lblLyricRoman">Tampilkan Romanisasi Lirik</span>
+                  <span class="setting-desc">Tampilkan bacaan alfabet latin untuk lirik Jepang, Korea, atau Mandarin jika tersedia</span>
+                </div>
+                <button type="button" class="switch-btn" role="switch" id="setLyricRoman" aria-labelledby="lblLyricRoman" aria-checked="true"></button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <label class="setting-name" for="setLyricOffset">Offset Sinkronisasi Lirik</label>
+                  <span class="setting-desc" id="setLyricOffsetVal">0 ms (Normal)</span>
+                </div>
+                <div class="setting-range-wrap">
+                  <input type="range" class="range-slider" id="setLyricOffset" min="-2000" max="2000" step="100" value="0" style="max-width:150px">
+                  <button type="button" class="setting-mini-btn" id="resetLyricOffsetBtn">0ms</button>
+                </div>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy">
                   <label class="setting-name" for="setLang">Bahasa Terjemahan Lirik</label>
                   <span class="setting-desc">Bahasa bawaan saat mengaktifkan ikon terjemahan di layar penuh</span>
                 </div>
                 <select class="setting-select" id="setLang">
                   <option value="id">Indonesia (ID)</option>
                   <option value="en">English (EN)</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <label class="setting-name" for="setPlaybackRate">Kecepatan Putar</label>
+                  <span class="setting-desc">Atur tempo audio (pitch tetap terjaga alami)</span>
+                </div>
+                <select class="setting-select" id="setPlaybackRate">
+                  <option value="0.75">0.75x (Santai)</option>
+                  <option value="0.85">0.85x</option>
+                  <option value="1">1x (Normal)</option>
+                  <option value="1.15">1.15x</option>
+                  <option value="1.25">1.25x (Cepat)</option>
+                  <option value="1.5">1.5x</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <label class="setting-name" for="setSleepTimer">Timer Tidur</label>
+                  <span class="setting-desc" id="sleepTimerStat">Mati · jeda otomatis setelah waktu tertentu</span>
+                </div>
+                <select class="setting-select" id="setSleepTimer">
+                  <option value="off">Mati</option>
+                  <option value="15">15 menit</option>
+                  <option value="30">30 menit</option>
+                  <option value="45">45 menit</option>
+                  <option value="60">60 menit</option>
+                  <option value="end-of-track">Akhir lagu ini</option>
                 </select>
               </div>
               <div class="setting-row">
@@ -174,6 +239,15 @@
       const setTilt = document.getElementById('setTilt');
       const setAuto = document.getElementById('setAuto');
       const setBannerInterval = document.getElementById('setBannerInterval');
+      const setLyricsSource = document.getElementById('setLyricsSource');
+      const setLyricBlur = document.getElementById('setLyricBlur');
+      const setLyricRoman = document.getElementById('setLyricRoman');
+      const setLyricOffset = document.getElementById('setLyricOffset');
+      const setLyricOffsetVal = document.getElementById('setLyricOffsetVal');
+      const resetLyricOffsetBtn = document.getElementById('resetLyricOffsetBtn');
+      const setPlaybackRate = document.getElementById('setPlaybackRate');
+      const setSleepTimer = document.getElementById('setSleepTimer');
+      const sleepTimerStat = document.getElementById('sleepTimerStat');
       const setLang = document.getElementById('setLang');
       const setVol = document.getElementById('setVol');
       const setVolVal = document.getElementById('setVolVal');
@@ -214,7 +288,16 @@
         setTilt.setAttribute('aria-checked', String(Boolean(p.tilt3d)));
         setAuto.setAttribute('aria-checked', String(Boolean(p.autoplayNext)));
         setBannerInterval.value = String(p.bannerInterval ?? 8);
+        setLyricsSource.value = p.lyricsSource || 'auto';
+        setLyricBlur.setAttribute('aria-checked', String(p.lyricBlur !== false));
+        setLyricRoman.setAttribute('aria-checked', String(p.lyricRomanize !== false));
+        const offMs = Number(p.lyricOffsetMs) || 0;
+        setLyricOffset.value = offMs;
+        setLyricOffset.style.setProperty('--val', ((offMs + 2000) / 4000 * 100) + '%');
+        setLyricOffsetVal.textContent = offMs === 0 ? '0 ms (Normal)' : `${offMs > 0 ? '+' : ''}${offMs} ms`;
+        setPlaybackRate.value = String(p.playbackRate || 1);
         setLang.value = p.transLang || 'id';
+        renderSleepTimerStatus();
         NM.syncCustomSelects?.();
         const vol = Number(p.defaultVol ?? NM.get().vol ?? 75);
         setVol.value = vol;
@@ -255,6 +338,69 @@
         NM.setPref('bannerInterval', Number.isFinite(sec) ? sec : 8);
         syncAll();
         say(sec > 0 ? `Rotasi banner Beranda diatur setiap ${sec} detik.` : 'Rotasi otomatis banner Beranda dimatikan.');
+      });
+
+      function renderSleepTimerStatus(detail) {
+        const st = detail || NM.getSleepTimer?.() || { mode: 'off', remainingSec: 0 };
+        if (st.mode === 'end-of-track') {
+          sleepTimerStat.textContent = 'Aktif · jeda otomatis setelah lagu ini selesai';
+          setSleepTimer.value = 'end-of-track';
+        } else if (st.mode === 'minutes' && st.remainingSec > 0) {
+          const m = Math.floor(st.remainingSec / 60);
+          const s = String(st.remainingSec % 60).padStart(2, '0');
+          sleepTimerStat.textContent = `Aktif · tersisa ${m}:${s}`;
+        } else {
+          sleepTimerStat.textContent = 'Mati · jeda otomatis setelah waktu tertentu';
+          setSleepTimer.value = 'off';
+        }
+      }
+      document.addEventListener('nm:sleeptimer', (e) => renderSleepTimerStatus(e.detail));
+
+      setLyricsSource.addEventListener('change', () => {
+        NM.setPref('lyricsSource', setLyricsSource.value);
+        syncAll();
+        const label = setLyricsSource.options[setLyricsSource.selectedIndex]?.text || setLyricsSource.value;
+        say(`Sumber lirik diubah ke ${label}.`);
+      });
+
+      setLyricBlur.addEventListener('click', () => {
+        const next = !(NM.getPrefs().lyricBlur !== false);
+        NM.setPref('lyricBlur', next);
+        syncAll();
+        say(next ? 'Efek blur kedalaman lirik diaktifkan.' : 'Efek blur kedalaman lirik dimatikan.');
+      });
+
+      setLyricRoman.addEventListener('click', () => {
+        const next = !(NM.getPrefs().lyricRomanize !== false);
+        NM.setPref('lyricRomanize', next);
+        syncAll();
+        say(next ? 'Romanisasi lirik diaktifkan.' : 'Romanisasi lirik dimatikan.');
+      });
+
+      setLyricOffset.addEventListener('input', () => {
+        const val = Number(setLyricOffset.value) || 0;
+        NM.setPref('lyricOffsetMs', val);
+        setLyricOffset.style.setProperty('--val', ((val + 2000) / 4000 * 100) + '%');
+        setLyricOffsetVal.textContent = val === 0 ? '0 ms (Normal)' : `${val > 0 ? '+' : ''}${val} ms`;
+      });
+
+      resetLyricOffsetBtn.addEventListener('click', () => {
+        NM.setPref('lyricOffsetMs', 0);
+        syncAll();
+        say('Offset sinkronisasi lirik dikembalikan ke 0 ms.');
+      });
+
+      setPlaybackRate.addEventListener('change', () => {
+        const rate = Number(setPlaybackRate.value) || 1;
+        NM.setPref('playbackRate', rate);
+        syncAll();
+        say(`Kecepatan putar diatur ke ${rate}x.`);
+      });
+
+      setSleepTimer.addEventListener('change', () => {
+        NM.setSleepTimer?.(setSleepTimer.value);
+        renderSleepTimerStatus();
+        NM.syncCustomSelects?.();
       });
 
       setLang.addEventListener('change', () => {

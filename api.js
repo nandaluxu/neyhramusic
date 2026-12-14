@@ -475,8 +475,9 @@
       withClientCache(localStorage, `nm-c7:song:${id}:${lyrics ? 1 : 0}`, DAY_MS, () =>
         request('/api/music/song', { id, lyrics })
       ),
-    lyrics: ({ id, title, artist, album, duration, refresh = false }) => {
-      const ck = `nm-c7:lyrics:${id || hashStr(`${title || ''}|${artist || ''}|${duration || 0}`)}`;
+    lyrics: ({ id, title, artist, album, duration, source = 'auto', refresh = false }) => {
+      const src = String(source || 'auto').trim().toLowerCase() || 'auto';
+      const ck = `nm-c7:lyrics:v2:${src}:${id || hashStr(`${title || ''}|${artist || ''}|${duration || 0}`)}`;
       if (refresh) {
         try { localStorage.removeItem(ck); } catch (e) {}
       } else {
@@ -491,7 +492,7 @@
         }
         if (inFlight.has(ck)) return inFlight.get(ck);
       }
-      const params = { id, title, artist, album, duration };
+      const params = { id, title, artist, album, duration, source: src };
       if (refresh) params.refresh = '1';
       const p = request('/api/music/lyrics', params, { timeoutMs: 18000 })
         .then((data) => {
