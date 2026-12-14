@@ -572,16 +572,40 @@
   const cur = () => S.queue[S.i] || null;
   let catalog = [];
 
-  /* Real HTML5 audio element + hidden warm-up preloader for gapless-feel next track */
+  /* Real HTML5 audio element tuned for mobile (iOS Safari / Android Chrome / background playback) */
   const audio = new Audio();
   audio.preload = 'auto';
-  const preloadAudio = new Audio();
-  preloadAudio.preload = 'auto';
-  preloadAudio.muted = true;
+  audio.playsInline = true;
+  audio.setAttribute('playsinline', '');
+  const SILENT_WAV = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+  let audioUnlocked = false;
   let loadedTrackId = null;
-  let preloadedTrackId = null;
+  let pendingSeekPos = 0;
   let prefetchTimer = null;
+  let stallTimer = null;
   let loadSeq = 0;
+
+  function unlockAudioSession() {
+    if (audioUnlocked) return;
+    audioUnlocked = true;
+    if (audio.src) return;
+    try {
+      audio.src = SILENT_WAV;
+      const p = audio.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          if (!loadedTrackId && audio.src === SILENT_WAV) {
+            audio.pause();
+            audio.removeAttribute('src');
+          }
+        }).catch(() => {
+          audioUnlocked = false;
+        });
+      }
+    } catch {
+      audioUnlocked = false;
+    }
+  }
 
   let toastTimer = null;
   function toast(msg) {
@@ -3624,14 +3648,91 @@
     }, 5000);
   }
 
+  function clearStallWatchdog() {
+    clearTimeout(stallTimer);
+    stallTimer = null;
+  }
+
+  function updateMediaSessionPosition() {
+    if (!('mediaSession' in navigator) || typeof navigator.mediaSession.setPositionState !== 'function') return;
+    const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : (cur()?.d || 0);
+    if (!dur) return;
+    try {
+      navigator.mediaSession.setPositionState({
+        duration: dur,
+        playbackRate: audio.playbackRate || 1,
+        position: Math.min(dur, Math.max(0, audio.currentTime || S.pos || 0))
+      });
+    } catch {}
+  }
+
+  async function recoverAudioStream(trackId, resumePos = 0) {
+    if (!trackId || cur()?.id !== trackId || !S.playing) return;
+    if (typeof window.NM_API?.invalidateAudioUrl === 'function') {
+      window.NM_API.invalidateAudioUrl(trackId);
+    }
+    const seq = ++loadSeq;
+    pendingSeekPos = resumePos > 0 ? resumePos : (S.pos || 0);
+    setPlayerStatus('Menyambung ulang audio...');
+    let nextUrl = `/api/music/play?id=${encodeURIComponent(trackId)}&local=1&refresh=1&t=${Date.now()}`;
+    if (retryStage === 0 && typeof window.NM_API?.getAudioUrl === 'function') {
+      retryStage = 1;
+      try {
+        const fresh = await window.NM_API.getAudioUrl(trackId, { refresh: true, timeoutMs: 18000 });
+        if (seq !== loadSeq || cur()?.id !== trackId) return;
+        if (fresh?.url) nextUrl = fresh.url;
+      } catch {}
+    } else {
+      retryStage = 2;
+    }
+    if (seq !== loadSeq || cur()?.id !== trackId) return;
+    loadedTrackId = trackId;
+    audio.src = nextUrl;
+    applyAudioVolume();
+    if (S.playing) await safeAudioPlay(seq);
+    if (seq === loadSeq) {
+      setPlayerStatus('');
+      paint();
+    }
+  }
+
+  function armStallWatchdog() {
+    clearStallWatchdog();
+    if (!S.playing || !loadedTrackId) return;
+    const stalledId = loadedTrackId;
+    stallTimer = setTimeout(() => {
+      if (!S.playing || loadedTrackId !== stalledId || audio.paused) return;
+      const resumeAt = audio.currentTime || S.pos || 0;
+      if (retryStage === 0) {
+        retryStage = 1;
+        setPlayerStatus('Menyambung ulang...');
+        try {
+          pendingSeekPos = resumeAt;
+          audio.load();
+          audio.play().catch(() => {});
+          armStallWatchdog();
+          return;
+        } catch {}
+      }
+      recoverAudioStream(stalledId, resumeAt);
+    }, 9000);
+  }
+
   async function startPlayback(seekStart = false) {
     const t = cur();
     if (!t) return;
     stopSimTimer();
+    clearStallWatchdog();
 
     if (t.id && window.NM_API) {
-      if (loadedTrackId === t.id && audio.src) {
-        if (seekStart) audio.currentTime = S.pos || 0;
+      if (S.playing) unlockAudioSession();
+
+      if (loadedTrackId === t.id && audio.src && audio.src !== SILENT_WAV) {
+        if (seekStart) {
+          const targetPos = S.pos || 0;
+          if (audio.readyState >= 1) audio.currentTime = targetPos;
+          else pendingSeekPos = targetPos;
+        }
         if (S.playing) {
           safeAudioPlay(loadSeq).catch(() => {
             setPlayerStatus('');
@@ -3645,10 +3746,9 @@
       const seq = ++loadSeq;
       retriedTrackId = null;
       retryStage = 0;
+      pendingSeekPos = S.pos > 0 ? S.pos : 0;
       clearTimeout(prefetchTimer);
-      try {
-        audio.pause();
-      } catch (e) {}
+      // Do NOT call audio.pause() here when switching tracks — pausing releases mobile OS background audio focus
 
       const cachedStream = typeof NM_API.peekAudioUrl === 'function' ? NM_API.peekAudioUrl(t.id) : null;
       if (!cachedStream) setPlayerStatus('Memuat audio...');
@@ -3660,7 +3760,6 @@
         loadedTrackId = t.id;
         audio.src = stream.url;
         applyAudioVolume();
-        if (S.pos > 0) audio.currentTime = S.pos;
         setPlayerStatus('');
         if (S.playing) {
           await safeAudioPlay(seq);
@@ -3674,7 +3773,7 @@
         if (typeof NM_API.invalidateAudioUrl === 'function') NM_API.invalidateAudioUrl(t.id);
         // Automatic fallback: retry fresh audio URL / proxy stream once before pausing
         try {
-          let freshUrl = `/api/music/play?id=${encodeURIComponent(t.id)}&refresh=1&t=${Date.now()}`;
+          let freshUrl = `/api/music/play?id=${encodeURIComponent(t.id)}&local=1&refresh=1&t=${Date.now()}`;
           try {
             const refreshed = await NM_API.getAudioUrl(t.id, { refresh: true, timeoutMs: 18000 });
             if (seq !== loadSeq) return;
@@ -3709,6 +3808,11 @@
   }
 
   audio.addEventListener('loadedmetadata', () => {
+    if (pendingSeekPos > 0 && Number.isFinite(audio.duration) && audio.duration > 0) {
+      const clamped = Math.min(pendingSeekPos, Math.max(0, audio.duration - 0.5));
+      pendingSeekPos = 0;
+      try { audio.currentTime = clamped; } catch {}
+    }
     const t = cur();
     if (t && Number.isFinite(audio.duration) && audio.duration > 0) {
       t.d = Math.floor(audio.duration);
@@ -3720,6 +3824,7 @@
       });
       tick();
     }
+    updateMediaSessionPosition();
   });
 
   audio.addEventListener('timeupdate', () => {
@@ -3729,6 +3834,18 @@
   });
 
   audio.addEventListener('ended', () => {
+    clearStallWatchdog();
+    // Guard against premature stream drop on unstable mobile connections
+    if (
+      loadedTrackId &&
+      Number.isFinite(audio.duration) &&
+      audio.duration > 15 &&
+      audio.currentTime < audio.duration - 4 &&
+      retryStage < 2
+    ) {
+      recoverAudioStream(loadedTrackId, audio.currentTime);
+      return;
+    }
     if (S.repeat) {
       audio.currentTime = 0;
       S.pos = 0;
@@ -3745,18 +3862,30 @@
   let retryStage = 0;
   audio.addEventListener('waiting', () => {
     nmPlayerEl?.classList.add('is-buffering');
+    armStallWatchdog();
+  });
+  audio.addEventListener('stalled', () => {
+    if (S.playing) {
+      nmPlayerEl?.classList.add('is-buffering');
+      armStallWatchdog();
+    }
   });
   audio.addEventListener('loadstart', () => {
     if (S.playing) nmPlayerEl?.classList.add('is-buffering');
   });
   audio.addEventListener('canplay', () => {
     nmPlayerEl?.classList.remove('is-buffering');
+    clearStallWatchdog();
   });
   audio.addEventListener('pause', () => {
     nmPlayerEl?.classList.remove('is-buffering');
+    clearStallWatchdog();
   });
   audio.addEventListener('playing', () => {
     nmPlayerEl?.classList.remove('is-buffering');
+    clearStallWatchdog();
+    retryStage = 0;
+    updateMediaSessionPosition();
     scheduleUpcomingPrefetch();
   });
 
@@ -4724,6 +4853,13 @@
       navigator.mediaSession.setActionHandler('pause', () => NM.toggle());
       navigator.mediaSession.setActionHandler('previoustrack', () => go(-1));
       navigator.mediaSession.setActionHandler('nexttrack', () => go(1));
+      navigator.mediaSession.setActionHandler('seekto', (details) => {
+        if (details?.seekTime === undefined || !loadedTrackId) return;
+        try { audio.currentTime = details.seekTime; } catch {}
+        S.pos = details.seekTime;
+        tick();
+        updateMediaSessionPosition();
+      });
     } catch (e) {}
   }
   hydrateMediaSlots(document);
