@@ -468,20 +468,37 @@ api.get('/music/playlist', asyncHandler(async (req, res) => {
 const MUSIC_API_BASE = (process.env.MUSIC_API_BASE || 'https://api.neyhraplayground.my.id').replace(/\/+$/, '');
 const MUSIC_API_KEY = String(process.env.MUSIC_API_KEY || '').trim();
 
-const AUDIO_EXT_L1_MS = 10 * 60 * 1000;
-const AUDIO_EXT_L2_SEC = 8 * 60;
+const AUDIO_EXT_L1_MS = 5 * 60 * 1000;
 const AUDIO_RES_L1_MS = 30 * 60 * 1000;
 const AUDIO_RES_L2_SEC = 25 * 60;
 const audioInFlight = new Map();
 
+async function fetchExternalAudioOnce(id, refresh = false) {
+  const url = `${MUSIC_API_BASE}/api/music/audio?id=${encodeURIComponent(id)}${refresh ? '&refresh=1' : ''}`;
+  const res = await fetch(url, {
+    headers: { 'X-Music-Key': MUSIC_API_KEY },
+    signal: AbortSignal.timeout(24000)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success || !data.track?.streamUrl) {
+    throw new HttpError(data.error || `Gagal mengambil stream dari music API (HTTP ${res.status})`, 502);
+  }
+  return {
+    id,
+    engine: data.track.engine || 'external',
+    mimeType: data.track.mimeType || 'audio/mp4',
+    durationSeconds: Number(data.track.durationSeconds) || 0,
+    streamUrl: data.track.streamUrl,
+    proxyUrl: data.track.streamUrl
+  };
+}
+
 async function resolveExternalAudio(id, refresh = false) {
   const cacheKey = `mext|${id}`;
-  const redisKey = `nm:audio:ext:${id}`;
   const flightKey = `ext|${id}`;
 
   if (refresh) {
     cache.delete(cacheKey);
-    redisDel(redisKey);
   } else {
     const hit = cache.get(cacheKey);
     if (hit) return hit;
@@ -489,33 +506,15 @@ async function resolveExternalAudio(id, refresh = false) {
   }
 
   const job = (async () => {
-    if (!refresh) {
-      const rHit = await redisGetJson(redisKey);
-      if (rHit && rHit.streamUrl) {
-        cache.set(cacheKey, rHit, AUDIO_EXT_L1_MS);
-        return rHit;
-      }
+    let track;
+    try {
+      track = await fetchExternalAudioOnce(id, refresh);
+    } catch (firstErr) {
+      // One automatic retry with refresh=1 after brief backoff for transient VPS hiccups
+      await new Promise((r) => setTimeout(r, 450));
+      track = await fetchExternalAudioOnce(id, true);
     }
-
-    const url = `${MUSIC_API_BASE}/api/music/audio?id=${encodeURIComponent(id)}${refresh ? '&refresh=1' : ''}`;
-    const res = await fetch(url, {
-      headers: { 'X-Music-Key': MUSIC_API_KEY },
-      signal: AbortSignal.timeout(22000)
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.success || !data.track?.streamUrl) {
-      throw new HttpError(data.error || `Gagal mengambil stream dari music API (HTTP ${res.status})`, 502);
-    }
-    const track = {
-      id,
-      engine: data.track.engine || 'external',
-      mimeType: data.track.mimeType || 'audio/mp4',
-      durationSeconds: Number(data.track.durationSeconds) || 0,
-      streamUrl: data.track.streamUrl,
-      proxyUrl: data.track.streamUrl
-    };
     cache.set(cacheKey, track, AUDIO_EXT_L1_MS);
-    redisSetJson(redisKey, track, AUDIO_EXT_L2_SEC);
     return track;
   })().finally(() => {
     if (audioInFlight.get(flightKey) === job) audioInFlight.delete(flightKey);
@@ -614,32 +613,11 @@ api.get('/music/audio', asyncHandler(async (req, res) => {
   const id = extractVideoId(requireQuery(req.query.id || req.query.v, 'id'));
   if (!id) throw new HttpError('ID lagu tidak valid', 400);
   const refresh = req.query.refresh === '1';
-  const forceLocal = req.query.local === '1';
 
-  if (MUSIC_API_KEY && !forceLocal) {
-    try {
-      const track = await resolveExternalAudio(id, refresh);
-      res.setHeader('Cache-Control', refresh ? 'no-store' : 'private, max-age=180');
-      return res.json({ success: true, track });
-    } catch (extErr) {
-      // Fallback gracefully to built-in 5-tier resolver if external music API fails or rate-limits
-      try {
-        const candidate = await resolveLocalCandidate(id, refresh);
-        res.setHeader('Cache-Control', 'no-store');
-        return res.json({
-          success: true,
-          track: {
-            id,
-            engine: candidate.engine,
-            mimeType: candidate.mimeType,
-            durationSeconds: candidate.durationSeconds,
-            proxyUrl: `/api/music/play?id=${encodeURIComponent(id)}&local=1${refresh ? '&refresh=1' : ''}`
-          }
-        });
-      } catch {
-        throw extErr;
-      }
-    }
+  if (MUSIC_API_KEY) {
+    const track = await resolveExternalAudio(id, refresh);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ success: true, track });
   }
 
   const candidate = await resolveLocalCandidate(id, refresh);
@@ -651,7 +629,7 @@ api.get('/music/audio', asyncHandler(async (req, res) => {
       engine: candidate.engine,
       mimeType: candidate.mimeType,
       durationSeconds: candidate.durationSeconds,
-      proxyUrl: `/api/music/play?id=${encodeURIComponent(id)}${forceLocal ? '&local=1' : ''}${refresh ? '&refresh=1' : ''}`
+      proxyUrl: `/api/music/play?id=${encodeURIComponent(id)}${refresh ? '&refresh=1' : ''}`
     }
   });
 }));
@@ -661,16 +639,11 @@ api.get('/music/play', asyncHandler(async (req, res) => {
   const id = extractVideoId(requireQuery(req.query.id || req.query.v, 'id'));
   if (!id) throw new HttpError('ID lagu tidak valid', 400);
   const refresh = req.query.refresh === '1';
-  const forceLocal = req.query.local === '1';
 
-  if (MUSIC_API_KEY && !forceLocal) {
-    try {
-      const track = await resolveExternalAudio(id, refresh);
-      res.setHeader('Cache-Control', 'no-store');
-      return res.redirect(302, track.streamUrl);
-    } catch {
-      // Fall through to local verified audio proxy if external API fails
-    }
+  if (MUSIC_API_KEY) {
+    const track = await resolveExternalAudio(id, refresh);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.redirect(302, track.streamUrl);
   }
 
   const range = req.headers.range || '';

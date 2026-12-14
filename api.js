@@ -89,42 +89,28 @@
     }
   }
 
-  /* ---------- 2-Tier Client Audio Stream Cache (L1 Memory + L2 sessionStorage + In-Flight Deduplication) ---------- */
-  const AUDIO_CACHE_TTL_MS = 8 * 60 * 1000;
-  const AUDIO_MEM_MAX = 120;
-  const AUDIO_SS_PREFIX = 'nm-audio:';
+  /* ---------- In-Memory Client Audio Stream Cache (5 min TTL + In-Flight Deduplication) ---------- */
+  const AUDIO_CACHE_TTL_MS = 5 * 60 * 1000;
+  const AUDIO_MEM_MAX = 80;
   const audioMemCache = new Map();
   const audioInFlight = new Map();
 
   function readAudioCache(videoId) {
     if (!videoId) return null;
-    const now = Date.now();
     const mem = audioMemCache.get(videoId);
-    if (mem) {
-      if (mem.exp > now && mem.data?.url) {
-        audioMemCache.delete(videoId);
-        audioMemCache.set(videoId, mem);
-        return mem.data;
-      }
+    if (!mem) return null;
+    if (mem.exp > Date.now() && mem.data?.url) {
       audioMemCache.delete(videoId);
+      audioMemCache.set(videoId, mem);
+      return mem.data;
     }
-    try {
-      const raw = sessionStorage.getItem(AUDIO_SS_PREFIX + videoId);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && parsed.exp > now && parsed.data?.url) {
-          audioMemCache.set(videoId, parsed);
-          return parsed.data;
-        }
-        sessionStorage.removeItem(AUDIO_SS_PREFIX + videoId);
-      }
-    } catch (e) {}
+    audioMemCache.delete(videoId);
     return null;
   }
 
   function writeAudioCache(videoId, data, ttlMs = AUDIO_CACHE_TTL_MS) {
     if (!videoId || !data?.url) return data;
-    const entry = { exp: Date.now() + ttlMs, at: Date.now(), data };
+    const entry = { exp: Date.now() + ttlMs, data };
     if (audioMemCache.has(videoId)) {
       audioMemCache.delete(videoId);
     } else if (audioMemCache.size >= AUDIO_MEM_MAX) {
@@ -132,36 +118,12 @@
       audioMemCache.delete(oldest);
     }
     audioMemCache.set(videoId, entry);
-    try {
-      sessionStorage.setItem(AUDIO_SS_PREFIX + videoId, JSON.stringify(entry));
-    } catch (e) {
-      // Evict oldest nm-audio:* entries if sessionStorage is full
-      try {
-        const items = [];
-        for (let i = 0; i < sessionStorage.length; i++) {
-          const k = sessionStorage.key(i);
-          if (k && k.startsWith(AUDIO_SS_PREFIX)) {
-            let at = 0;
-            try { at = JSON.parse(sessionStorage.getItem(k))?.at || 0; } catch {}
-            items.push([k, at]);
-          }
-        }
-        items.sort((a, b) => a[1] - b[1]);
-        for (const [k] of items.slice(0, Math.max(5, Math.ceil(items.length / 3)))) {
-          sessionStorage.removeItem(k);
-        }
-        sessionStorage.setItem(AUDIO_SS_PREFIX + videoId, JSON.stringify(entry));
-      } catch {}
-    }
     return data;
   }
 
   function invalidateAudioUrl(videoId) {
     if (!videoId) return;
     audioMemCache.delete(videoId);
-    try {
-      sessionStorage.removeItem(AUDIO_SS_PREFIX + videoId);
-    } catch (e) {}
   }
 
   function peekAudioUrl(videoId) {

@@ -580,23 +580,28 @@
   const SILENT_WAV = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
   let audioUnlocked = false;
   let loadedTrackId = null;
+  let isStartingPlayback = false;
+  let hasStartedPlaying = false;
   let pendingSeekPos = 0;
   let prefetchTimer = null;
   let stallTimer = null;
   let loadSeq = 0;
 
+  function isDummySilentSrc() {
+    return !audio.src || audio.src === SILENT_WAV || audio.src.startsWith('data:audio/wav');
+  }
+
   function unlockAudioSession() {
     if (audioUnlocked) return;
     audioUnlocked = true;
-    if (audio.src) return;
+    if (audio.src && !isDummySilentSrc()) return;
     try {
       audio.src = SILENT_WAV;
       const p = audio.play();
       if (p && typeof p.then === 'function') {
         p.then(() => {
-          if (!loadedTrackId && audio.src === SILENT_WAV) {
+          if (!loadedTrackId && isDummySilentSrc()) {
             audio.pause();
-            audio.removeAttribute('src');
           }
         }).catch(() => {
           audioUnlocked = false;
@@ -3667,55 +3672,56 @@
   }
 
   async function recoverAudioStream(trackId, resumePos = 0) {
-    if (!trackId || cur()?.id !== trackId || !S.playing) return;
+    if (!trackId || cur()?.id !== trackId || !S.playing || isStartingPlayback) return;
+    if (retryStage >= 2) return;
+    retryStage++;
     if (typeof window.NM_API?.invalidateAudioUrl === 'function') {
       window.NM_API.invalidateAudioUrl(trackId);
     }
     const seq = ++loadSeq;
+    isStartingPlayback = true;
     pendingSeekPos = resumePos > 0 ? resumePos : (S.pos || 0);
     setPlayerStatus('Menyambung ulang audio...');
-    let nextUrl = `/api/music/play?id=${encodeURIComponent(trackId)}&local=1&refresh=1&t=${Date.now()}`;
-    if (retryStage === 0 && typeof window.NM_API?.getAudioUrl === 'function') {
-      retryStage = 1;
-      try {
-        const fresh = await window.NM_API.getAudioUrl(trackId, { refresh: true, timeoutMs: 18000 });
-        if (seq !== loadSeq || cur()?.id !== trackId) return;
-        if (fresh?.url) nextUrl = fresh.url;
-      } catch {}
-    } else {
-      retryStage = 2;
-    }
-    if (seq !== loadSeq || cur()?.id !== trackId) return;
-    loadedTrackId = trackId;
-    audio.src = nextUrl;
-    applyAudioVolume();
-    if (S.playing) await safeAudioPlay(seq);
-    if (seq === loadSeq) {
-      setPlayerStatus('');
+    try {
+      let nextUrl = `/api/music/play?id=${encodeURIComponent(trackId)}&refresh=1&t=${Date.now()}`;
+      if (typeof window.NM_API?.getAudioUrl === 'function') {
+        try {
+          const fresh = await window.NM_API.getAudioUrl(trackId, { refresh: true, timeoutMs: 22000 });
+          if (seq !== loadSeq || cur()?.id !== trackId) return;
+          if (fresh?.url) nextUrl = fresh.url;
+        } catch {}
+      }
+      if (seq !== loadSeq || cur()?.id !== trackId) return;
+      loadedTrackId = trackId;
+      audio.src = nextUrl;
+      applyAudioVolume();
+      if (S.playing) await safeAudioPlay(seq);
+      if (seq === loadSeq) {
+        setPlayerStatus('');
+        paint();
+      }
+    } catch (err) {
+      if (seq !== loadSeq || isPlayInterruptError(err)) return;
+      setPlayerStatus('Audio sedang tidak tersedia. Coba lagu lain.');
+      S.playing = false;
       paint();
+    } finally {
+      if (seq === loadSeq) isStartingPlayback = false;
     }
   }
 
   function armStallWatchdog() {
     clearStallWatchdog();
-    if (!S.playing || !loadedTrackId) return;
+    // Only monitor stalls AFTER the track has actually started playing — never interrupt initial buffering
+    if (!S.playing || !loadedTrackId || !hasStartedPlaying || isDummySilentSrc()) return;
     const stalledId = loadedTrackId;
+    const startPos = audio.currentTime || 0;
     stallTimer = setTimeout(() => {
-      if (!S.playing || loadedTrackId !== stalledId || audio.paused) return;
-      const resumeAt = audio.currentTime || S.pos || 0;
-      if (retryStage === 0) {
-        retryStage = 1;
-        setPlayerStatus('Menyambung ulang...');
-        try {
-          pendingSeekPos = resumeAt;
-          audio.load();
-          audio.play().catch(() => {});
-          armStallWatchdog();
-          return;
-        } catch {}
-      }
-      recoverAudioStream(stalledId, resumeAt);
-    }, 9000);
+      if (!S.playing || loadedTrackId !== stalledId || audio.paused || isStartingPlayback) return;
+      // If playback progressed at all during the wait, it recovered on its own
+      if (Math.abs((audio.currentTime || 0) - startPos) > 0.25) return;
+      recoverAudioStream(stalledId, audio.currentTime || S.pos || 0);
+    }, 15000);
   }
 
   async function startPlayback(seekStart = false) {
@@ -3727,7 +3733,7 @@
     if (t.id && window.NM_API) {
       if (S.playing) unlockAudioSession();
 
-      if (loadedTrackId === t.id && audio.src && audio.src !== SILENT_WAV) {
+      if (loadedTrackId === t.id && !isDummySilentSrc()) {
         if (seekStart) {
           const targetPos = S.pos || 0;
           if (audio.readyState >= 1) audio.currentTime = targetPos;
@@ -3744,11 +3750,12 @@
       }
 
       const seq = ++loadSeq;
+      isStartingPlayback = true;
+      hasStartedPlaying = false;
       retriedTrackId = null;
       retryStage = 0;
       pendingSeekPos = S.pos > 0 ? S.pos : 0;
       clearTimeout(prefetchTimer);
-      // Do NOT call audio.pause() here when switching tracks — pausing releases mobile OS background audio focus
 
       const cachedStream = typeof NM_API.peekAudioUrl === 'function' ? NM_API.peekAudioUrl(t.id) : null;
       if (!cachedStream) setPlayerStatus('Memuat audio...');
@@ -3771,14 +3778,14 @@
       } catch (err) {
         if (seq !== loadSeq || isPlayInterruptError(err)) return;
         if (typeof NM_API.invalidateAudioUrl === 'function') NM_API.invalidateAudioUrl(t.id);
-        // Automatic fallback: retry fresh audio URL / proxy stream once before pausing
+        // Single clean retry via fresh external API URL (or 302 redirect endpoint)
         try {
-          let freshUrl = `/api/music/play?id=${encodeURIComponent(t.id)}&local=1&refresh=1&t=${Date.now()}`;
+          let freshUrl = `/api/music/play?id=${encodeURIComponent(t.id)}&refresh=1&t=${Date.now()}`;
           try {
-            const refreshed = await NM_API.getAudioUrl(t.id, { refresh: true, timeoutMs: 18000 });
+            const refreshed = await NM_API.getAudioUrl(t.id, { refresh: true, timeoutMs: 22000 });
             if (seq !== loadSeq) return;
             if (refreshed?.url) freshUrl = refreshed.url;
-          } catch (e) {}
+          } catch {}
           loadedTrackId = t.id;
           audio.src = freshUrl;
           applyAudioVolume();
@@ -3797,17 +3804,21 @@
         setPlayerStatus('Audio sedang tidak tersedia. Coba lagu lain.');
         S.playing = false;
         paint();
+      } finally {
+        if (seq === loadSeq) isStartingPlayback = false;
       }
     } else {
       audio.pause();
       audio.removeAttribute('src');
       loadedTrackId = null;
+      hasStartedPlaying = false;
       setPlayerStatus('');
       if (S.playing) startSimTimer();
     }
   }
 
   audio.addEventListener('loadedmetadata', () => {
+    if (!loadedTrackId || isDummySilentSrc()) return;
     if (pendingSeekPos > 0 && Number.isFinite(audio.duration) && audio.duration > 0) {
       const clamped = Math.min(pendingSeekPos, Math.max(0, audio.duration - 0.5));
       pendingSeekPos = 0;
@@ -3828,16 +3839,17 @@
   });
 
   audio.addEventListener('timeupdate', () => {
-    if (!loadedTrackId) return;
+    if (!loadedTrackId || isDummySilentSrc()) return;
     S.pos = audio.currentTime;
     tick();
   });
 
   audio.addEventListener('ended', () => {
+    if (!loadedTrackId || isDummySilentSrc()) return;
     clearStallWatchdog();
     // Guard against premature stream drop on unstable mobile connections
     if (
-      loadedTrackId &&
+      hasStartedPlaying &&
       Number.isFinite(audio.duration) &&
       audio.duration > 15 &&
       audio.currentTime < audio.duration - 4 &&
@@ -3861,19 +3873,22 @@
   let retriedTrackId = null;
   let retryStage = 0;
   audio.addEventListener('waiting', () => {
+    if (!loadedTrackId || isDummySilentSrc()) return;
     nmPlayerEl?.classList.add('is-buffering');
     armStallWatchdog();
   });
   audio.addEventListener('stalled', () => {
+    if (!loadedTrackId || isDummySilentSrc()) return;
     if (S.playing) {
       nmPlayerEl?.classList.add('is-buffering');
       armStallWatchdog();
     }
   });
   audio.addEventListener('loadstart', () => {
-    if (S.playing) nmPlayerEl?.classList.add('is-buffering');
+    if (S.playing && !isDummySilentSrc()) nmPlayerEl?.classList.add('is-buffering');
   });
   audio.addEventListener('canplay', () => {
+    if (isDummySilentSrc()) return;
     nmPlayerEl?.classList.remove('is-buffering');
     clearStallWatchdog();
   });
@@ -3882,6 +3897,8 @@
     clearStallWatchdog();
   });
   audio.addEventListener('playing', () => {
+    if (!loadedTrackId || isDummySilentSrc()) return;
+    hasStartedPlaying = true;
     nmPlayerEl?.classList.remove('is-buffering');
     clearStallWatchdog();
     retryStage = 0;
@@ -3890,36 +3907,18 @@
   });
 
   audio.addEventListener('error', async () => {
+    // Ignore errors from dummy silent wav or while startPlayback() is actively managing retries
+    if (!loadedTrackId || isDummySilentSrc() || isStartingPlayback) return;
     const failedId = loadedTrackId;
-    if (!failedId) return;
     if (typeof window.NM_API?.invalidateAudioUrl === 'function') {
       window.NM_API.invalidateAudioUrl(failedId);
     }
     if (retriedTrackId !== failedId) {
       retriedTrackId = failedId;
-      retryStage = 1;
-      setPlayerStatus('Menyegarkan sumber audio...');
-      let fallbackUrl = `/api/music/play?id=${encodeURIComponent(failedId)}&refresh=1&t=${Date.now()}`;
-      if (typeof window.NM_API?.getAudioUrl === 'function') {
-        try {
-          const fresh = await window.NM_API.getAudioUrl(failedId, { refresh: true, timeoutMs: 18000 });
-          if (loadedTrackId !== failedId) return;
-          if (fresh?.url) fallbackUrl = fresh.url;
-        } catch (e) {}
-      }
-      if (loadedTrackId !== failedId) return;
-      audio.src = fallbackUrl;
-      if (S.playing) audio.play().catch(() => {});
+      recoverAudioStream(failedId, audio.currentTime || S.pos || 0);
       return;
     }
-    if (retryStage === 1) {
-      retryStage = 2;
-      setPlayerStatus('Mencoba jalur audio cadangan...');
-      audio.src = `/api/music/play?id=${encodeURIComponent(failedId)}&local=1&refresh=1&t=${Date.now()}`;
-      if (S.playing) audio.play().catch(() => {});
-      return;
-    }
-    setPlayerStatus('Audio tidak dapat diputar oleh browser.');
+    setPlayerStatus('Audio sedang tidak tersedia. Coba lagu lain.');
     S.playing = false;
     paint();
   });
