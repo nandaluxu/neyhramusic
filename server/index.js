@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
 import { TtlCache } from './lib/cache.js';
 import { HttpError, extractVideoId } from './lib/http.js';
-import { mountAuthRoutes } from './lib/auth.js';
+import { mountAuthRoutes, getSessionUser } from './lib/auth.js';
 import { recordPresenceHeartbeat } from './lib/redis.js';
 import {
   listPublicPlaylists,
@@ -16,7 +16,8 @@ import {
   unpublishPublicPlaylist,
   recordPlaylistViewer,
   getPublicProfile,
-  upsertPublicProfile
+  upsertPublicProfile,
+  isCreatorAccount
 } from './lib/public-playlists.js';
 import * as music from './scrapers/music.js';
 import { getSyncedLyrics, translateLyricLines } from './scrapers/lyrics.js';
@@ -120,6 +121,22 @@ api.post('/playlists/public', asyncHandler(async (req, res) => {
 }));
 
 api.delete('/playlists/public/:id', asyncHandler(async (req, res) => {
+  const isAdminReq = String(req.query.admin || '') === '1';
+  if (isAdminReq) {
+    const sess = getSessionUser(req);
+    const hdrAccountId = String(req.headers['x-nm-account-id'] || '').trim();
+    const hdrHandle = String(req.headers['x-nm-handle'] || '').trim();
+    const allowedBySession = sess
+      ? isCreatorAccount({ uid: sess.uid, accountId: sess.accountId, handle: sess.name })
+      : false;
+    const allowedByHeader = isCreatorAccount({ accountId: hdrAccountId, handle: hdrHandle });
+    if (!allowedBySession && !allowedByHeader) {
+      throw new HttpError('Hanya akun kreator terverifikasi yang dapat menghapus playlist orang lain.', 403);
+    }
+    const deletedBy = sess?.name || hdrHandle || hdrAccountId || 'verified-creator';
+    await unpublishPublicPlaylist(req.params.id, { moderated: true, deletedBy });
+    return res.json({ success: true, moderated: true });
+  }
   await unpublishPublicPlaylist(req.params.id);
   res.json({ success: true });
 }));

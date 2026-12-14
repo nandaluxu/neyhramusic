@@ -68,19 +68,21 @@ export async function listPublicPlaylists(q = '') {
   let items = [];
 
   if (col) {
+    const baseFilter = { moderated: { $ne: true } };
     const filter = query
       ? {
+          ...baseFilter,
           $or: [
             { name: { $regex: query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' } },
             { ownerName: { $regex: query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' } },
             { desc: { $regex: query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' } }
           ]
         }
-      : {};
+      : baseFilter;
     items = await col.find(filter).sort({ updatedAt: -1 }).limit(40).toArray();
   } else {
     const store = loadLocalStore();
-    items = Object.values(store).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    items = Object.values(store).filter((p) => p && !p.moderated).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
     if (query) {
       items = items.filter(
         (p) =>
@@ -118,7 +120,7 @@ export async function getPublicPlaylist(id) {
   if (!cleanId) return null;
   const col = await getMongoCollection().catch(() => null);
   const doc = col ? await col.findOne({ _id: cleanId }) : loadLocalStore()[cleanId] || null;
-  if (!doc) return null;
+  if (!doc || doc.moderated) return null;
   const vStats = await getPlaylistViewsRedis(cleanId).catch(() => ({ views: 0, viewers: [] }));
   return { ...doc, views: vStats.views, viewers: vStats.viewers };
 }
@@ -129,7 +131,7 @@ export async function publishPublicPlaylist(payload) {
   if (!id || !name) return null;
 
   const tracks = Array.isArray(payload.tracks)
-    ? payload.tracks.slice(0, 80).map((t) => ({
+    ? payload.tracks.slice(0, 300).map((t) => ({
         id: String(t?.id || ''),
         t: String(t?.t || ''),
         a: String(t?.a || 'NeyhraMusic'),
@@ -143,6 +145,8 @@ export async function publishPublicPlaylist(payload) {
   const col = await getMongoCollection().catch(() => null);
 
   if (col) {
+    const existingDoc = await col.findOne({ _id: id }, { projection: { moderated: 1 } }).catch(() => null);
+    if (existingDoc?.moderated) return null;
     await col.updateOne(
       { _id: id },
       {
@@ -169,6 +173,7 @@ export async function publishPublicPlaylist(payload) {
   }
 
   const store = loadLocalStore();
+  if (store[id]?.moderated) return null;
   const existing = store[id] || { views: 0, viewers: [], createdAt: now };
   store[id] = {
     ...existing,
@@ -185,10 +190,26 @@ export async function publishPublicPlaylist(payload) {
   return store[id];
 }
 
-export async function unpublishPublicPlaylist(id) {
+export async function unpublishPublicPlaylist(id, { moderated = false, deletedBy = '' } = {}) {
   const cleanId = String(id || '').trim();
   if (!cleanId) return;
   const col = await getMongoCollection().catch(() => null);
+  if (moderated) {
+    const tombstone = {
+      _id: cleanId,
+      id: cleanId,
+      moderated: true,
+      deletedAt: Date.now(),
+      deletedBy: String(deletedBy || 'creator').slice(0, 60)
+    };
+    if (col) {
+      await col.replaceOne({ _id: cleanId }, tombstone, { upsert: true });
+    }
+    const store = loadLocalStore();
+    store[cleanId] = tombstone;
+    saveLocalStore(store);
+    return;
+  }
   if (col) {
     await col.deleteOne({ _id: cleanId });
     return;

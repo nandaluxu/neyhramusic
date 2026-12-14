@@ -431,8 +431,21 @@
         const mins = totalMinutes(tracks);
         plMetaEl.textContent = `${tracks.length} lagu${mins ? ` · ${mins} mnt` : ''}${pl.desc ? ` · ${pl.desc}` : ''}`;
         plAddToggleBtn.hidden = !canEdit;
+        const prof = NM.getProfile ? NM.getProfile() : {};
+        const VERIFIED_NAMES = new Set(['neyhra', 'nanda', 'nandaluxu1']);
+        const isVerifiedMod =
+          Boolean(prof.verified) ||
+          VERIFIED_NAMES.has(String(prof.handle || '').trim().toLowerCase()) ||
+          VERIFIED_NAMES.has(String(prof.name || '').trim().toLowerCase());
+        const canModDelete = !canEdit && !isLikedPage && isVerifiedMod;
+
         const moreWrap = document.getElementById('plMoreWrap');
-        if (moreWrap) moreWrap.hidden = !canEdit;
+        if (moreWrap) moreWrap.hidden = !canEdit && !canModDelete;
+        plMoreMenu?.querySelectorAll('[data-pl-act="edit"], [data-pl-act="private"], [data-pl-act="duplicate"]').forEach((el) => {
+          el.hidden = !canEdit;
+        });
+        const delBtnSpan = plMoreMenu?.querySelector('[data-pl-act="delete"] span');
+        if (delBtnSpan) delBtnSpan.textContent = canModDelete ? 'Hapus playlist (Moderasi)' : 'Hapus playlist';
         const privLabel = document.getElementById('plMenuPrivateLabel');
         if (privLabel) privLabel.textContent = pl.isPrivate ? 'Jadikan publik' : 'Jadikan privat';
 
@@ -728,11 +741,13 @@
         const all = NM.getPlaylists();
         const idx = all.findIndex((p) => p.id === plId);
         const target = idx >= 0 ? all[idx] : null;
-        if (!target) return;
+        const activePl = target || getActivePlaylist();
 
         if (act === 'edit') {
+          if (!target) return;
           openEditDialog();
         } else if (act === 'private') {
+          if (!target) return;
           target.isPrivate = !target.isPrivate;
           NM.savePlaylists(all);
           renderPage();
@@ -744,13 +759,14 @@
           }
           const st = NM.get();
           if (!st.queue.length) {
-            NM.play(tracks, 0, target.name);
+            NM.play(tracks, 0, activePl.name);
           } else {
             st.queue.push(...tracks);
             NM.toast(`${tracks.length} lagu ditambahkan ke antrean.`);
             document.dispatchEvent(new CustomEvent('nm:change'));
           }
         } else if (act === 'duplicate') {
+          if (!target) return;
           const newId = 'pl-' + Date.now();
           const copy = {
             id: newId,
@@ -775,13 +791,33 @@
             NM.toast('Gagal menyalin link.');
           }
         } else if (act === 'delete') {
-          all.splice(idx, 1);
-          NM.savePlaylists(all);
-          NM.clearPlaylistMedia(plId);
-          NM_API?.unpublishPlaylist(plId).catch(() => {});
-          NM.toast(`Playlist "${target.name}" dihapus.`);
-          if (NM.navigate) NM.navigate('/');
-          else window.location.href = '/';
+          if (target) {
+            all.splice(idx, 1);
+            NM.savePlaylists(all);
+            NM.clearPlaylistMedia(plId);
+            NM_API?.unpublishPlaylist(plId).catch(() => {});
+            NM.toast(`Playlist "${target.name}" dihapus.`);
+            if (NM.navigate) NM.navigate('/');
+            else window.location.href = '/';
+            return;
+          }
+          const prof = NM.getProfile ? NM.getProfile() : {};
+          const ownerLabel = activePl.ownerName ? ` oleh ${activePl.ownerName}` : '';
+          if (!window.confirm(`Hapus playlist publik "${activePl.name}"${ownerLabel} secara permanen?`)) {
+            return;
+          }
+          try {
+            await NM_API.unpublishPlaylist(plId, {
+              admin: true,
+              accountId: prof.accountId || '',
+              handle: prof.handle || prof.name || ''
+            });
+            NM.toast(`Playlist publik "${activePl.name}" dihapus.`);
+            if (NM.navigate) NM.navigate('/');
+            else window.location.href = '/';
+          } catch (err) {
+            NM.toast(err.message || 'Gagal menghapus playlist publik.');
+          }
         }
       });
 
@@ -791,6 +827,7 @@
         else syncPlayBtn();
       });
       document.addEventListener('nm:playlist-updated', renderPage);
+      window.addEventListener('nm:profile-updated', renderPage);
       document.addEventListener('nm:search', (e) => {
         searchQuery = e.detail.query || '';
         renderTracks();

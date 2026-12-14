@@ -147,8 +147,22 @@
     publicPlaylists: (q = '') => request('/api/playlists/public', q ? { q } : {}, { timeoutMs: 10000 }),
     publicPlaylist: (id) => request(`/api/playlists/public/${encodeURIComponent(id)}`, {}, { timeoutMs: 10000 }),
     publishPlaylist: (payload) => postJson('/api/playlists/public', payload, { timeoutMs: 10000 }),
-    unpublishPlaylist: (id) =>
-      fetch(`/api/playlists/public/${encodeURIComponent(id)}`, { method: 'DELETE' }).then((r) => r.json()),
+    unpublishPlaylist: async (id, opts = {}) => {
+      const qs = opts.admin ? '?admin=1' : '';
+      const headers = {};
+      if (opts.accountId) headers['X-NM-Account-Id'] = String(opts.accountId);
+      if (opts.handle) headers['X-NM-Handle'] = String(opts.handle);
+      const res = await fetch(`/api/playlists/public/${encodeURIComponent(id)}${qs}`, {
+        method: 'DELETE',
+        headers,
+        credentials: 'same-origin'
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        throw new Error(data.error || data.message || `HTTP ${res.status}`);
+      }
+      return data;
+    },
     recordPlaylistView: (id, viewer) =>
       postJson(`/api/playlists/public/${encodeURIComponent(id)}/view`, viewer, { timeoutMs: 8000 }),
     publicProfile: (handle) => request(`/api/users/${encodeURIComponent(handle)}`, {}, { timeoutMs: 10000 }),
