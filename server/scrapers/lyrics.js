@@ -1,6 +1,6 @@
 /* Multi-source synced lyrics (am-lyrics providers: lrc.red, LyricsPlus/KPoe, Unison, LRCLIB, YouTube Music)
    & batch translation (DeepL mobile + Google fallback) */
-import { httpJson } from '../lib/http.js';
+import { httpJson, httpText } from '../lib/http.js';
 import { musicSong } from './music.js';
 
 const MAX_LYRIC_LINES = 2000;
@@ -281,7 +281,7 @@ export function parseTtml(xml = '', durationMs = 0) {
       if (plainBg) bgText = bgText ? `${bgText} ${plainBg}` : plainBg;
     }
 
-    if (gotMainSpans && words.length > 1) hasWordSync = true;
+    if (gotMainSpans && words.length >= 1) hasWordSync = true;
     const plainMain = words.length
       ? words.map((w) => w.text).join('').replace(/\s+/g, ' ').trim()
       : decodeXmlEntities(mainInner.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
@@ -292,9 +292,9 @@ export function parseTtml(xml = '', durationMs = 0) {
       timeMs,
       endMs: Math.max(timeMs, endMs),
       text: plainMain || bgText,
-      words: words.length > 1 ? words : undefined,
+      words: words.length >= 1 ? words : undefined,
       bgText: bgText || undefined,
-      bgWords: bgWords.length > 1 ? bgWords : undefined,
+      bgWords: bgWords.length >= 1 ? bgWords : undefined,
       _agent: agent
     });
   }
@@ -367,34 +367,42 @@ function parseLrcRedJson(song, durationMs = 0) {
       timeMs,
       endMs: Math.max(timeMs, endMs),
       text: line.text.trim(),
-      words: words && words.length > 1 ? words : undefined,
+      words: words && words.length >= 1 ? words : undefined,
       opposite: line.voice === 'b'
     });
   }
 
   if (!lines.length) return null;
-  const wordSynced = lines.some((l) => Array.isArray(l.words) && l.words.length > 1);
+  const wordSynced = isWord && lines.some((l) => Array.isArray(l.words) && l.words.length >= 1);
   const songwriters = Array.isArray(song?.songwriters) ? song.songwriters.join(', ') : '';
   return { lines, wordSynced, songwriters };
 }
 
-async function fetchLrcRed({ title, artist, album, duration, durationMs }) {
+async function fetchLrcRed({ title, artist, duration, durationMs }) {
   if (!title || !artist) return null;
   const params = new URLSearchParams({ track: title, artist });
-  if (album) params.set('album', album);
   if (duration > 0) params.set('duration', String(Math.round(duration)));
 
-  const match = await httpJson(`https://lrc.red/match.json?${params.toString()}`, {
+  let match = await httpJson(`https://lrc.red/match.json?${params.toString()}`, {
     headers: { 'User-Agent': 'NeyhraMusic/1.0' },
-    timeout: 4500,
+    timeout: 6500,
     tag: 'lrcred-match'
-  });
+  }).catch(() => null);
+
+  if (!match?.hits?.length && duration > 0) {
+    match = await httpJson(`https://lrc.red/match.json?${new URLSearchParams({ track: title, artist }).toString()}`, {
+      headers: { 'User-Agent': 'NeyhraMusic/1.0' },
+      timeout: 5000,
+      tag: 'lrcred-match-loose'
+    }).catch(() => null);
+  }
+
   const isrc = match?.hits?.[0]?.isrc;
   if (!isrc || typeof isrc !== 'string') return null;
 
   const song = await httpJson(`https://lrc.red/s/${encodeURIComponent(isrc.trim())}.song.json`, {
     headers: { 'User-Agent': 'NeyhraMusic/1.0' },
-    timeout: 4500,
+    timeout: 6500,
     tag: 'lrcred-song'
   });
   if (!song) return null;
@@ -493,7 +501,7 @@ function parseKpoePayload(payload, durationMs = 0) {
       : '';
 
     if (!lineText && !bgText) continue;
-    if (words.length > 1) hasWordSync = true;
+    if (!isLineType && words.length >= 1) hasWordSync = true;
 
     const singer = entry.element?.singer;
     let opposite = Boolean(entry.element?.oppositeTurn);
@@ -518,9 +526,9 @@ function parseKpoePayload(payload, durationMs = 0) {
       timeMs,
       endMs: Math.max(timeMs, endMs),
       text: lineText || bgText,
-      words: words.length > 1 ? words : undefined,
+      words: !isLineType && words.length >= 1 ? words : undefined,
       bgText: bgText || undefined,
-      bgWords: bgWords.length > 1 ? bgWords : undefined,
+      bgWords: !isLineType && bgWords.length >= 1 ? bgWords : undefined,
       opposite: opposite || undefined,
       romanized
     });
@@ -547,26 +555,57 @@ function parseKpoePayload(payload, durationMs = 0) {
   };
 }
 
-async function fetchLyricsPlus({ title, artist, album, duration, durationMs }) {
+async function fetchLyricsPlus({ title, artist, duration, durationMs }) {
   if (!title || !artist) return null;
   const params = new URLSearchParams({ title, artist });
-  if (album) params.set('album', album);
   if (duration > 0) params.set('duration', String(Math.round(duration)));
 
-  for (const base of KPOE_SERVERS) {
-    try {
-      const data = await httpJson(`${base}/v2/lyrics/get?${params.toString()}`, {
-        headers: { 'User-Agent': 'NeyhraMusic/1.0' },
-        timeout: 4500,
-        tag: 'lyricsplus'
-      });
-      const parsed = parseKpoePayload(data, durationMs);
-      if (parsed?.lines?.length) return parsed;
-    } catch {
-      /* try next mirror */
-    }
+  try {
+    return await Promise.any(
+      KPOE_SERVERS.map(async (base) => {
+        const data = await httpJson(`${base}/v2/lyrics/get?${params.toString()}`, {
+          headers: { 'User-Agent': 'NeyhraMusic/1.0' },
+          timeout: 6500,
+          tag: 'lyricsplus'
+        });
+        const parsed = parseKpoePayload(data, durationMs);
+        if (parsed?.lines?.length) return parsed;
+        throw new Error('empty');
+      })
+    );
+  } catch {
+    return null;
   }
-  return null;
+}
+
+async function fetchBiniLyrics({ title, artist, duration, durationMs }) {
+  if (!title || !artist) return null;
+  const params = new URLSearchParams({ track: title, artist });
+  if (duration > 0) params.set('duration', String(Math.round(duration)));
+
+  const data = await httpJson(`https://lyrics-api.binimum.org/?${params.toString()}`, {
+    headers: { 'User-Agent': 'NeyhraMusic/1.0' },
+    timeout: 6000,
+    tag: 'binilyrics-search'
+  });
+  const results = Array.isArray(data?.results) ? data.results : [];
+  const best = results.find((r) => r?.timing_type === 'word' && r?.lyricsUrl) || results.find((r) => r?.lyricsUrl);
+  if (!best?.lyricsUrl) return null;
+
+  const ttmlText = await httpText(best.lyricsUrl, {
+    headers: { 'User-Agent': 'NeyhraMusic/1.0' },
+    timeout: 6000,
+    tag: 'binilyrics-ttml'
+  });
+  const parsed = parseTtml(ttmlText, durationMs);
+  if (!parsed?.lines?.length) return null;
+  return {
+    synced: true,
+    wordSynced: parsed.wordSynced,
+    provider: 'Apple Music (BiniLyrics)',
+    songwriters: parsed.songwriters || '',
+    lines: parsed.lines
+  };
 }
 
 /* ---------- Provider 3: Unison (Community TTML / LRC) ---------- */
@@ -747,16 +786,17 @@ export async function getSyncedLyrics({ id = '', title = '', artist = '', album 
     return attachMeta(null);
   }
 
-  /* 'auto' or 'apple': race Apple Music (lrc.red + LyricsPlus) alongside LRCLIB & YT Music */
-  const [lrcRedRes, kpoeRes, lrcRes] = await Promise.all([
+  /* 'auto' or 'apple': race Apple Music (lrc.red + BiniLyrics + LyricsPlus) alongside LRCLIB & YT Music */
+  const [lrcRedRes, biniRes, kpoeRes, lrcRes] = await Promise.all([
     fetchLrcRed(query).catch(() => null),
+    fetchBiniLyrics(query).catch(() => null),
     fetchLyricsPlus(query).catch(() => null),
     fetchLrclib(query).catch(() => null),
     ytPromise
   ]);
 
-  /* Pick best quality: Word-synced first (lrc.red > LyricsPlus), then line-synced (LyricsPlus > lrc.red > LRCLIB), then Unison fallback if none synced */
-  const candidates = [lrcRedRes, kpoeRes, lrcRes].filter(Boolean);
+  /* Pick best quality: Word-synced first (lrc.red > BiniLyrics > LyricsPlus), then line-synced (LyricsPlus > lrc.red > BiniLyrics > LRCLIB), then Unison fallback */
+  const candidates = [lrcRedRes, biniRes, kpoeRes, lrcRes].filter(Boolean);
   const wordWinner = candidates.find((c) => c.wordSynced && c.lines.length > 0);
   if (wordWinner) return attachMeta(wordWinner);
 

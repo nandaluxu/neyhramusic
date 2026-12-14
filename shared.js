@@ -85,6 +85,7 @@
     defaultVol: 75,
     bannerInterval: 8,
     lyricsSource: 'auto',
+    lyricAnim: 'wipe',
     lyricBlur: true,
     lyricRomanize: true,
     lyricOffsetMs: 0,
@@ -2199,7 +2200,9 @@
     const transEntry = F.transOn ? F.transCache[tKey] : null;
     const useBlur = P.lyricBlur !== false && data.synced;
     const useRoman = P.lyricRomanize !== false;
-    const lyrSig = `lyrics|${curKey}|${data.provider || ''}|${data.wordSynced ? 1 : 0}|${data.lines.length}|${data.synced ? 1 : 0}|${useBlur ? 1 : 0}|${useRoman ? 1 : 0}|${F.transOn ? F.transLang : 'off'}|${transEntry ? (transEntry.translations?.length || 0) : 0}`;
+    const animMode = P.lyricAnim || 'wipe';
+    const lyrSig = `lyrics|${curKey}|${data.provider || ''}|${data.wordSynced ? 1 : 0}|${data.lines.length}|${data.synced ? 1 : 0}|${useBlur ? 1 : 0}|${useRoman ? 1 : 0}|${animMode}|${F.transOn ? F.transLang : 'off'}|${transEntry ? (transEntry.translations?.length || 0) : 0}`;
+    fullPanelBody.dataset.lyricAnim = animMode;
     if (lastFullRenderSig === lyrSig && fullPanelBody.childElementCount > 0) {
       updateWordSyncLoopState();
       return;
@@ -2236,7 +2239,7 @@
   }
 
   function renderWordsSpans(words, fallbackText) {
-    if (!Array.isArray(words) || words.length <= 1) return `<span>${esc(fallbackText)}</span>`;
+    if (!Array.isArray(words) || words.length < 1) return `<span>${esc(fallbackText)}</span>`;
     return `<span class="lyric-words">${words
       .map((w) => `<span class="lyric-word" data-s="${Math.round(w.startMs || 0)}" data-e="${Math.round(w.endMs || w.startMs || 0)}">${esc(w.text || '')}</span>`)
       .join('')}</span>`;
@@ -2268,7 +2271,7 @@
       const transText = transLines?.[idx];
       const showTrans = transText && transText.toLowerCase() !== line.text.toLowerCase();
       const showRoman = useRoman && line.romanized && line.romanized.toLowerCase() !== line.text.toLowerCase();
-      const hasWords = Array.isArray(line.words) && line.words.length > 1;
+      const hasWords = Boolean(data.wordSynced && Array.isArray(line.words) && line.words.length >= 1);
       const duetCls = line.opposite ? ' is-duet-end' : '';
       const wsCls = hasWords ? ' is-word-synced' : '';
 
@@ -2330,12 +2333,14 @@
           if (el._wp !== 0) {
             el._wp = 0;
             el.style.setProperty('--wp', '0%');
+            el.style.setProperty('--wo', '0.26');
             el.classList.remove('is-word-active', 'is-word-done');
           }
         } else if (nowMs >= we || we <= ws) {
           if (el._wp !== 100) {
             el._wp = 100;
             el.style.setProperty('--wp', '100%');
+            el.style.setProperty('--wo', '1');
             el.classList.remove('is-word-active');
             el.classList.add('is-word-done');
           }
@@ -2345,6 +2350,7 @@
           if (el._wp !== rounded) {
             el._wp = rounded;
             el.style.setProperty('--wp', `${rounded}%`);
+            el.style.setProperty('--wo', (0.26 + 0.74 * (rounded / 100)).toFixed(3));
           }
           el.classList.add('is-word-active');
           el.classList.remove('is-word-done');
@@ -2424,6 +2430,7 @@
           if (w._wp !== 100) {
             w._wp = 100;
             w.style.setProperty('--wp', '100%');
+            w.style.setProperty('--wo', '1');
             w.classList.remove('is-word-active');
             w.classList.add('is-word-done');
           }
@@ -2433,6 +2440,7 @@
           if (w._wp !== 0) {
             w._wp = 0;
             w.style.setProperty('--wp', '0%');
+            w.style.setProperty('--wo', '0.26');
             w.classList.remove('is-word-active', 'is-word-done');
           }
         });
@@ -3030,7 +3038,9 @@
     const tKey = `${F.trackKey}|${lang}`;
     const trans = lyrDrawerTransOn ? F.transCache[tKey]?.translations : null;
     const useRoman = P.lyricRomanize !== false;
-    const dSig = `dlyr|${curKey}|${data.provider || ''}|${data.wordSynced ? 1 : 0}|${data.lines.length}|${data.synced ? 1 : 0}|${useRoman ? 1 : 0}|${lyrDrawerTransOn ? lang : 'off'}|${trans ? trans.length : 0}`;
+    const animMode = P.lyricAnim || 'wipe';
+    const dSig = `dlyr|${curKey}|${data.provider || ''}|${data.wordSynced ? 1 : 0}|${data.lines.length}|${data.synced ? 1 : 0}|${useRoman ? 1 : 0}|${animMode}|${lyrDrawerTransOn ? lang : 'off'}|${trans ? trans.length : 0}`;
+    lyrDrawerBody.dataset.lyricAnim = animMode;
     if (lastDrawerRenderSig === dSig && lyrDrawerBody.childElementCount > 0) {
       updateWordSyncLoopState();
       return;
@@ -3073,6 +3083,7 @@
           if (w._wp !== 100) {
             w._wp = 100;
             w.style.setProperty('--wp', '100%');
+            w.style.setProperty('--wo', '1');
             w.classList.remove('is-word-active');
             w.classList.add('is-word-done');
           }
@@ -3082,6 +3093,7 @@
           if (w._wp !== 0) {
             w._wp = 0;
             w.style.setProperty('--wp', '0%');
+            w.style.setProperty('--wo', '0.26');
             w.classList.remove('is-word-active', 'is-word-done');
           }
         });
@@ -3920,6 +3932,9 @@
     const lyricNowMs = getLyricClockMs();
     if (F.open && F.panel === 'lyrics') syncActiveLyricLine(lyricNowMs);
     if (lyrDrawerOpen) syncDrawerLyricLine(lyricNowMs);
+    if (S.playing && !wordSyncRafId && ((F.open && F.panel === 'lyrics') || lyrDrawerOpen) && F.lyrics?.synced) {
+      updateWordSyncLoopState();
+    }
   }
 
   function triggerTrackSwapAnim() {
@@ -4622,7 +4637,7 @@
           fetchCurrentTrackLyrics(false);
         }
       }
-      if (key === 'lyricBlur' || key === 'lyricRomanize') {
+      if (key === 'lyricBlur' || key === 'lyricRomanize' || key === 'lyricAnim') {
         lastFullRenderSig = '';
         lastDrawerRenderSig = '';
         if (F.open && F.panel === 'lyrics') renderFullPanel();

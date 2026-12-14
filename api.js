@@ -477,7 +477,7 @@
       ),
     lyrics: ({ id, title, artist, album, duration, source = 'auto', refresh = false }) => {
       const src = String(source || 'auto').trim().toLowerCase() || 'auto';
-      const ck = `nm-c7:lyrics:v2:${src}:${id || hashStr(`${title || ''}|${artist || ''}|${duration || 0}`)}`;
+      const ck = `nm-c7:lyrics:v3:${src}:${id || hashStr(`${title || ''}|${artist || ''}|${duration || 0}`)}`;
       if (refresh) {
         try { localStorage.removeItem(ck); } catch (e) {}
       } else {

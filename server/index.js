@@ -102,7 +102,7 @@ const cachedSong = cachedFn((id, ly) => `msong|${id}|${ly}`, (id, ly) => music.m
 const lyricsInFlight = new Map();
 async function resolveLyricsCached({ id, title, artist, album, duration, source = 'auto', refresh = false }) {
   const src = normalizeLyricsSource(source);
-  const key = `mlyrics|v2|${src}|${id || `${title.toLowerCase()}|${artist.toLowerCase()}`}|${duration || 0}`;
+  const key = `mlyrics|v3|${src}|${id || `${title.toLowerCase()}|${artist.toLowerCase()}`}|${duration || 0}`;
   if (refresh) {
     cache.delete(key);
   } else {

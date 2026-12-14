@@ -109,6 +109,18 @@
               </div>
               <div class="setting-row">
                 <div class="setting-copy">
+                  <label class="setting-name" for="setLyricAnim">Gaya Animasi Lirik</label>
+                  <span class="setting-desc">Pilih efek perpindahan lirik per kata &amp; per baris sesuai selera</span>
+                </div>
+                <select class="setting-select" id="setLyricAnim">
+                  <option value="wipe">Sapuan Halus (Apple Music Wipe)</option>
+                  <option value="fade">Pudar Halus (Soft Fade)</option>
+                  <option value="slide">Geser &amp; Naik (Swipe / Float)</option>
+                  <option value="classic">Klasik (Minimalis)</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy">
                   <span class="setting-name" id="lblLyricBlur">Efek Blur Kedalaman Lirik</span>
                   <span class="setting-desc">Buramkan baris lirik non-aktif di layar penuh ala Apple Music (otomatis jelas saat scroll)</span>
                 </div>
@@ -240,6 +252,7 @@
       const setAuto = document.getElementById('setAuto');
       const setBannerInterval = document.getElementById('setBannerInterval');
       const setLyricsSource = document.getElementById('setLyricsSource');
+      const setLyricAnim = document.getElementById('setLyricAnim');
       const setLyricBlur = document.getElementById('setLyricBlur');
       const setLyricRoman = document.getElementById('setLyricRoman');
       const setLyricOffset = document.getElementById('setLyricOffset');
@@ -289,6 +302,7 @@
         setAuto.setAttribute('aria-checked', String(Boolean(p.autoplayNext)));
         setBannerInterval.value = String(p.bannerInterval ?? 8);
         setLyricsSource.value = p.lyricsSource || 'auto';
+        setLyricAnim.value = p.lyricAnim || 'wipe';
         setLyricBlur.setAttribute('aria-checked', String(p.lyricBlur !== false));
         setLyricRoman.setAttribute('aria-checked', String(p.lyricRomanize !== false));
         const offMs = Number(p.lyricOffsetMs) || 0;
@@ -355,6 +369,13 @@
         }
       }
       document.addEventListener('nm:sleeptimer', (e) => renderSleepTimerStatus(e.detail));
+
+      setLyricAnim.addEventListener('change', () => {
+        NM.setPref('lyricAnim', setLyricAnim.value);
+        syncAll();
+        const label = setLyricAnim.options[setLyricAnim.selectedIndex]?.text || setLyricAnim.value;
+        say(`Gaya animasi lirik diubah ke ${label}.`);
+      });
 
       setLyricsSource.addEventListener('change', () => {
         NM.setPref('lyricsSource', setLyricsSource.value);
