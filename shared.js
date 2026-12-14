@@ -2465,8 +2465,12 @@
   function renderWordsSpans(words, fallbackText, lineChords = null) {
     const chordMap = new Map();
     if (Array.isArray(lineChords) && lineChords.length) {
+      const totalWordSlots = Array.isArray(words) && words.length
+        ? words.filter((w) => /\S/.test(String(w.text || ''))).length
+        : String(fallbackText || '').trim().split(/\s+/).filter(Boolean).length;
+      const maxWi = Math.max(0, totalWordSlots - 1);
       for (const item of lineChords) {
-        const wi = Math.max(0, Number(item.wordIdx) || 0);
+        const wi = Math.max(0, Math.min(maxWi, Number(item.wordIdx) || 0));
         if (!chordMap.has(wi)) chordMap.set(wi, []);
         chordMap.get(wi).push(item.chord);
       }

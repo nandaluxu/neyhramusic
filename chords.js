@@ -368,11 +368,16 @@
     return spans.length - 1;
   }
 
+  function isAsciiTabStringLine(line) {
+    const t = String(line || '').trim();
+    if (!t) return false;
+    return /^[eBGDAEabgd]#?\|[-0-9hbp\/\\~^xX()| ]{4,}$/.test(t) || /^\|[-0-9hbp\/\\~^xX()| ]{6,}\|$/.test(t);
+  }
+
   function parseChordSheetEntries(rawContent, transposeSteps = 0) {
     const rawLines = String(rawContent || '').replace(/\r\n?/g, '\n').split('\n');
     const entries = [];
     const uniqueSet = new Set();
-    let inTab = false;
     let pendingChords = null;
 
     const addUnique = (c) => {
@@ -380,12 +385,19 @@
     };
 
     for (let i = 0; i < rawLines.length; i++) {
-      const raw = rawLines[i];
+      // Ultimate Guitar wraps chord+lyric blocks in [tab]...[/tab] to preserve alignment — strip tags, never skip!
+      const raw = rawLines[i].replace(/\[\/?tab\]/gi, '');
       const trimmed = raw.trim();
-      if (/^\[tab\]/i.test(trimmed)) { inTab = true; pendingChords = null; continue; }
-      if (/^\[\/tab\]/i.test(trimmed)) { inTab = false; pendingChords = null; continue; }
-      if (inTab || !trimmed) { pendingChords = null; continue; }
+      if (!trimmed) {
+        pendingChords = null;
+        continue;
+      }
+      if (isAsciiTabStringLine(trimmed)) {
+        pendingChords = null;
+        continue;
+      }
 
+      // Section headers like [Verse 1], [Chorus], [Bridge], [Outro]
       if (/^\[[^\]]+\]$/.test(trimmed) && !/^\[ch\]/i.test(trimmed)) {
         pendingChords = null;
         continue;
@@ -393,8 +405,12 @@
 
       const hasChTag = /\[ch\]/i.test(raw);
       if (hasChTag) {
-        const stripped = raw.replace(/\[ch\](.*?)\[\/ch\]/gi, '').trim();
-        if (!stripped) {
+        const strippedText = raw
+          .replace(/\[ch\](.*?)\[\/ch\]/gi, '')
+          .replace(/[\s|\/\-–—().,*]+/g, '')
+          .replace(/x\d+/gi, '')
+          .trim();
+        if (!strippedText) {
           const list = [];
           let visualCol = 0;
           let cursor = 0;
@@ -482,6 +498,7 @@
     const ew = entry.normWords;
     if (!lyrWords.length || !ew.length) return null;
 
+    // 1. Synced lyric line is a contiguous slice inside a longer chord-sheet line
     if (ew.length >= lyrWords.length) {
       let bestOffset = -1;
       let bestHits = 0;
@@ -496,7 +513,7 @@
         }
       }
       const ratio = bestHits / lyrWords.length;
-      if (ratio >= 0.65 && bestOffset >= 0) {
+      if (ratio >= 0.6 && bestOffset >= 0) {
         const sliced = entry.chords
           .filter((c) => c.wordIdx >= bestOffset && c.wordIdx < bestOffset + lyrWords.length)
           .map((c) => ({ wordIdx: c.wordIdx - bestOffset, chord: c.chord }));
@@ -506,6 +523,31 @@
       }
     }
 
+    // 2. Chord-sheet line is a contiguous slice inside a longer synced lyric line
+    if (lyrWords.length > ew.length && ew.length >= 2) {
+      let bestOffset = -1;
+      let bestHits = 0;
+      for (let off = 0; off <= lyrWords.length - ew.length; off++) {
+        let hits = 0;
+        for (let k = 0; k < ew.length; k++) {
+          if (lyrWords[off + k] === ew[k]) hits++;
+        }
+        if (hits > bestHits) {
+          bestHits = hits;
+          bestOffset = off;
+        }
+      }
+      const ratio = bestHits / ew.length;
+      if (ratio >= 0.65 && bestOffset >= 0) {
+        const shifted = entry.chords.map((c) => ({
+          wordIdx: Math.min(lyrWords.length - 1, bestOffset + c.wordIdx),
+          chord: c.chord
+        }));
+        return { score: ratio + 0.15, chords: shifted };
+      }
+    }
+
+    // 3. Bag-of-words overlap (Jaccard / F1)
     const setE = new Set(ew);
     let overlap = 0;
     for (const w of lyrWords) {
