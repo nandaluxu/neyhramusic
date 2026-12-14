@@ -219,7 +219,8 @@
       let spotlightQueue = [...fallbackSpotlight];
       let visibleSongs = songs;
       let visibleRecs = recommendations;
-      let moodsCache = [];
+      const feedCache = (window.__nmHomeFeedCache = window.__nmHomeFeedCache || {});
+      let moodsCache = Array.isArray(feedCache.__moodsList) ? feedCache.__moodsList : [];
 
       function setLoading(on, text = 'Memuat katalog musik...') {
         loadingTextEl.textContent = text;
@@ -440,7 +441,7 @@
         NM.hydrateMediaSlots(recGridEl);
       }
 
-      async function loadFeed(feed) {
+      async function loadFeed(feed, { force = false } = {}) {
         activeFeed = feed;
         moodChipsEl.hidden = feed !== 'moods';
         tabs.forEach((tab) => {
@@ -458,6 +459,26 @@
         songsHeadingEl.textContent = headingMap[feed][0];
         recHeadingEl.textContent = headingMap[feed][1];
 
+        const cached = !force ? feedCache[feed] : null;
+        if (cached) {
+          hideOfflineBanner();
+          songs = cached.songs;
+          recommendations = cached.recommendations;
+          if (cached.spotlightQueue?.length) spotlightQueue = cached.spotlightQueue;
+          if (cached.songsHeading) songsHeadingEl.textContent = cached.songsHeading;
+          if (cached.recHeading) recHeadingEl.textContent = cached.recHeading;
+          if (feed === 'moods' && moodsCache.length) {
+            renderMoodChips(cached.activeMoodParams || '');
+          }
+          NM.registerCatalog(songs);
+          updateSpotlightFromData(songs, recommendations);
+          renderSongs();
+          renderRecs();
+          renderExtraShelves(cached.extraShelves || []);
+          setLoading(false);
+          return;
+        }
+
         setLoading(true, `Memuat ${headingMap[feed][0].toLowerCase()}...`);
         if (!songs.length) {
           songListEl.innerHTML = NM.skeletonTracks(8);
@@ -468,6 +489,7 @@
             if (!moodsCache.length) {
               const res = await NM_API.moods();
               moodsCache = (res.moods || []).filter((m) => m.browseId && m.params).slice(0, 14);
+              feedCache.__moodsList = moodsCache;
             }
             hideOfflineBanner();
             renderMoodChips();
@@ -598,6 +620,14 @@
             renderSongs();
             renderRecs();
             renderExtraShelves(extraShelves);
+            feedCache.home = {
+              songs,
+              recommendations,
+              spotlightQueue,
+              songsHeading: songsHeadingEl.textContent,
+              recHeading: recHeadingEl.textContent,
+              extraShelves
+            };
           } else {
             const data = feed === 'explore' ? await NM_API.explore() : await NM_API.charts();
             hideOfflineBanner();
@@ -609,6 +639,14 @@
             renderSongs();
             renderRecs();
             renderExtraShelves([]);
+            feedCache[feed] = {
+              songs,
+              recommendations,
+              spotlightQueue,
+              songsHeading: songsHeadingEl.textContent,
+              recHeading: recHeadingEl.textContent,
+              extraShelves: []
+            };
           }
         } catch (err) {
           showOfflineBanner(err.message);
@@ -749,7 +787,7 @@
         NM.play(spotlightQueue, 0, document.getElementById('spotlightName')?.textContent || 'Artis Pilihan');
       });
 
-      document.getElementById('apiRetryBtn').addEventListener('click', () => loadFeed(activeFeed));
+      document.getElementById('apiRetryBtn').addEventListener('click', () => loadFeed(activeFeed, { force: true }));
 
       /* 2-Column / 4-Column Toggle for "Untuk Kamu" track grid */
       (function initTrackColsToggle() {
