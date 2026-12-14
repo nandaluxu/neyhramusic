@@ -786,20 +786,38 @@ export async function getSyncedLyrics({ id = '', title = '', artist = '', album 
     return attachMeta(null);
   }
 
-  /* 'auto' or 'apple': race Apple Music (lrc.red + BiniLyrics + LyricsPlus) alongside LRCLIB & YT Music */
-  const [lrcRedRes, biniRes, kpoeRes, lrcRes] = await Promise.all([
-    fetchLrcRed(query).catch(() => null),
-    fetchBiniLyrics(query).catch(() => null),
-    fetchLyricsPlus(query).catch(() => null),
-    fetchLrclib(query).catch(() => null),
-    ytPromise
-  ]);
+  /* 'auto' or 'apple': fire all providers in parallel, but return IMMEDIATELY as soon as the first word-synced provider wins! */
+  const pLrcRed = fetchLrcRed(query).catch(() => null);
+  const pBini = fetchBiniLyrics(query).catch(() => null);
+  const pKpoe = fetchLyricsPlus(query).catch(() => null);
+  const pLrc = fetchLrclib(query).catch(() => null);
 
-  /* Pick best quality: Word-synced first (lrc.red > BiniLyrics > LyricsPlus), then line-synced (LyricsPlus > lrc.red > BiniLyrics > LRCLIB), then Unison fallback */
+  const fastWordWinner = await new Promise((resolve) => {
+    const racers = [pLrcRed, pBini, pKpoe];
+    let pending = racers.length;
+    let settled = false;
+    racers.forEach((pr) => {
+      pr.then((res) => {
+        if (!settled && res?.wordSynced && res.lines?.length > 0) {
+          settled = true;
+          resolve(res);
+          return;
+        }
+        pending -= 1;
+        if (!settled && pending === 0) resolve(null);
+      });
+    });
+  });
+
+  if (fastWordWinner) {
+    /* Give ytPromise a brief 350ms window to attach upNext/related if already near-ready, without blocking lyrics */
+    await Promise.race([ytPromise, new Promise((r) => setTimeout(r, 350))]);
+    return attachMeta(fastWordWinner);
+  }
+
+  /* No word-synced winner — collect remaining results */
+  const [lrcRedRes, biniRes, kpoeRes, lrcRes] = await Promise.all([pLrcRed, pBini, pKpoe, pLrc, ytPromise]);
   const candidates = [lrcRedRes, biniRes, kpoeRes, lrcRes].filter(Boolean);
-  const wordWinner = candidates.find((c) => c.wordSynced && c.lines.length > 0);
-  if (wordWinner) return attachMeta(wordWinner);
-
   const syncWinner = candidates.find((c) => c.synced && c.lines.length > 0);
   if (syncWinner) return attachMeta(syncWinner);
 

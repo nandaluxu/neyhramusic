@@ -369,6 +369,7 @@
   }
 
   const inFlight = new Map();
+  const lyricsMemCache = new Map();
   const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
   const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -475,15 +476,33 @@
       withClientCache(localStorage, `nm-c7:song:${id}:${lyrics ? 1 : 0}`, DAY_MS, () =>
         request('/api/music/song', { id, lyrics })
       ),
+    peekCachedLyrics: ({ id, title, artist, duration, source = 'auto' }) => {
+      const src = String(source || 'auto').trim().toLowerCase() || 'auto';
+      const ck = `nm-c7:lyrics:v3:${src}:${id || hashStr(`${title || ''}|${artist || ''}|${duration || 0}`)}`;
+      if (lyricsMemCache.has(ck)) return lyricsMemCache.get(ck);
+      const hit = storageGet(localStorage, ck);
+      if (hit && hit.lyrics && Array.isArray(hit.lyrics.lines) && hit.lyrics.lines.length > 0) {
+        lyricsMemCache.set(ck, hit);
+        return hit;
+      }
+      return null;
+    },
     lyrics: ({ id, title, artist, album, duration, source = 'auto', refresh = false }) => {
       const src = String(source || 'auto').trim().toLowerCase() || 'auto';
       const ck = `nm-c7:lyrics:v3:${src}:${id || hashStr(`${title || ''}|${artist || ''}|${duration || 0}`)}`;
       if (refresh) {
+        lyricsMemCache.delete(ck);
         try { localStorage.removeItem(ck); } catch (e) {}
       } else {
+        if (lyricsMemCache.has(ck)) {
+          const memHit = lyricsMemCache.get(ck);
+          storageSet(localStorage, ck, memHit, WEEK_MS);
+          return Promise.resolve(memHit);
+        }
         const hit = storageGet(localStorage, ck);
         if (hit && hit.lyrics && Array.isArray(hit.lyrics.lines) && hit.lyrics.lines.length > 0) {
           // Sliding 7-day TTL: perpanjang masa cache lokal setiap kali lirik dibuka
+          lyricsMemCache.set(ck, hit);
           storageSet(localStorage, ck, hit, WEEK_MS);
           return Promise.resolve(hit);
         }
@@ -497,6 +516,11 @@
       const p = request('/api/music/lyrics', params, { timeoutMs: 18000 })
         .then((data) => {
           if (data?.lyrics?.lines?.length > 0) {
+            if (lyricsMemCache.size >= 40) {
+              const firstKey = lyricsMemCache.keys().next().value;
+              if (firstKey) lyricsMemCache.delete(firstKey);
+            }
+            lyricsMemCache.set(ck, data);
             storageSet(localStorage, ck, data, WEEK_MS);
           }
           return data;

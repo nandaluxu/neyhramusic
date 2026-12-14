@@ -2209,10 +2209,9 @@
     }
     lastFullRenderSig = lyrSig;
     const syncLabel = data.wordSynced ? 'Tersinkron per kata' : data.synced ? 'Tersinkron otomatis' : 'Lirik statis';
-    const provLabel = data.provider ? `Sumber: ${data.provider}` : '';
-    const transLabel = transEntry ? ` · Terjemahan: ${transEntry.provider}` : '';
+    const transLabel = transEntry ? ' · Terjemahan aktif' : '';
     const offsetLabel = Number(P.lyricOffsetMs) ? ` · Offset ${Number(P.lyricOffsetMs) > 0 ? '+' : ''}${P.lyricOffsetMs}ms` : '';
-    fullPanelMeta.textContent = `${syncLabel}${provLabel ? ' · ' + provLabel : ''}${transLabel}${offsetLabel}`;
+    fullPanelMeta.textContent = `${syncLabel}${transLabel}${offsetLabel}`;
 
     fullPanelBody.classList.toggle('has-lyric-blur', useBlur);
     fullPanelBody.classList.remove('is-browsing');
@@ -2288,11 +2287,8 @@
         </button>`);
     }
 
-    if (data.songwriters || data.provider) {
-      const bits = [];
-      if (data.songwriters) bits.push(`Ditulis oleh ${data.songwriters}`);
-      if (data.provider) bits.push(`Sumber: ${data.provider}`);
-      parts.push(`<div class="lyric-footer-credit">${esc(bits.join(' · '))}</div>`);
+    if (data.songwriters) {
+      parts.push(`<div class="lyric-footer-credit">${esc(`Ditulis oleh ${data.songwriters}`)}</div>`);
     }
     return parts.join('');
   }
@@ -3132,6 +3128,14 @@
     syncDrawerLyricLine(getLyricClockMs(), true);
   });
 
+  const warmActiveLyricsOnIntent = () => {
+    const t = cur();
+    if (t) preloadLyricsForTrack(t, { hydrateActive: true });
+  };
+  micBtn?.addEventListener('pointerenter', warmActiveLyricsOnIntent, { passive: true });
+  micBtn?.addEventListener('touchstart', warmActiveLyricsOnIntent, { passive: true });
+  $('#nmFullTabLyrics')?.addEventListener('pointerenter', warmActiveLyricsOnIntent, { passive: true });
+  $('#nmFullTabLyrics')?.addEventListener('touchstart', warmActiveLyricsOnIntent, { passive: true });
   micBtn?.addEventListener('click', (e) => {
     if (lyrDrawerOpen) closeLyricsDrawer();
     else openLyricsDrawer(e.currentTarget);
@@ -4130,6 +4134,59 @@
     return Boolean(conn.saveData || conn.effectiveType === 'slow-2g' || conn.effectiveType === '2g');
   }
 
+  let activeLyricsPreloadTimer = 0;
+  function preloadLyricsForTrack(track, { warmTranslation = false, hydrateActive = false } = {}) {
+    if (!track || typeof window.NM_API?.lyrics !== 'function') return;
+    if (isSlowOrSaveData()) return;
+    const payload = {
+      id: track.id || '',
+      title: track.t || '',
+      artist: track.a || '',
+      album: track.al || '',
+      duration: track.d || 0,
+      source: P.lyricsSource || 'auto'
+    };
+    if (!payload.id && !payload.title) return;
+    if (hydrateActive && trackIdentity(cur()) === trackIdentity(track)) {
+      const key = trackIdentity(track);
+      const alreadyLoaded = F.trackKey === key && F.lyrics && F.lyrics.trackKey === key && !F.lyrics.error;
+      if (!alreadyLoaded && !F.loading) {
+        fetchCurrentTrackLyrics(false);
+      }
+      return;
+    }
+    NM_API.lyrics(payload)
+      .then((res) => {
+        if (warmTranslation && res?.lyrics?.lines?.length && typeof NM_API.translate === 'function') {
+          const rawLines = res.lyrics.lines.map((l) => l.text);
+          const lang = F.transLang || P.transLang || 'id';
+          NM_API.translate(rawLines, lang).catch(() => {});
+        }
+      })
+      .catch(() => {});
+  }
+
+  function scheduleActiveLyricsPreload() {
+    clearTimeout(activeLyricsPreloadTimer);
+    const t = cur();
+    if (!t || isSlowOrSaveData()) return;
+    // Jika sudah ada di cache lokal/RAM, langsung hidrasi 0ms; jika belum, preload 350ms setelah audio mulai
+    const cached = NM_API.peekCachedLyrics?.({
+      id: t.id || '',
+      title: t.t || '',
+      artist: t.a || '',
+      duration: t.d || 0,
+      source: P.lyricsSource || 'auto'
+    });
+    if (cached) {
+      preloadLyricsForTrack(t, { hydrateActive: true });
+      return;
+    }
+    activeLyricsPreloadTimer = setTimeout(() => {
+      if (cur() === t) preloadLyricsForTrack(t, { hydrateActive: true });
+    }, 350);
+  }
+
   function scheduleUpcomingPrefetch() {
     clearTimeout(prefetchTimer);
     if (!window.NM_API || !S.queue.length) return;
@@ -4146,20 +4203,15 @@
         const next1 = S.queue[(S.i + 1) % len];
         if (next1?.id && next1.id !== currentId) {
           upcoming.push(next1.id);
-          // Prefetch lirik lagu berikutnya jika drawer/fullscreen lirik sedang terbuka
-          if ((lyrDrawerOpen || (F.open && F.panel === 'lyrics')) && typeof NM_API.lyrics === 'function') {
-            NM_API.lyrics({
-              id: next1.id,
-              title: next1.t || '',
-              artist: next1.a || '',
-              album: next1.al || '',
-              duration: next1.d || 0
-            }).catch(() => {});
-          }
+          // Selalu preload lirik next1 (+ terjemahan jika aktif) agar langsung instan saat lagu berganti
+          preloadLyricsForTrack(next1, { warmTranslation: Boolean(F.transOn || lyrDrawerTransOn) });
         }
         if (len >= 3) {
           const next2 = S.queue[(S.i + 2) % len];
-          if (next2?.id && next2.id !== currentId && !upcoming.includes(next2.id)) upcoming.push(next2.id);
+          if (next2?.id && next2.id !== currentId && !upcoming.includes(next2.id)) {
+            upcoming.push(next2.id);
+            preloadLyricsForTrack(next2, { warmTranslation: false });
+          }
         }
       }
 
@@ -4532,6 +4584,7 @@
     clearStallWatchdog();
     retryStage = 0;
     updateMediaSessionPosition();
+    scheduleActiveLyricsPreload();
     scheduleUpcomingPrefetch();
     updateWordSyncLoopState();
   });
