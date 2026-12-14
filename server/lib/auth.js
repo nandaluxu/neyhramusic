@@ -147,15 +147,23 @@ export function mountAuthRoutes(api) {
     try {
       cloud = await getUserById(sess.uid);
     } catch (e) {}
+    const resolvedAccountId = cloud?.accountId || sess.accountId || '';
+    const resolvedName = cloud?.name || sess.name;
+    const verified = isCreatorAccount({
+      uid: sess.uid,
+      accountId: resolvedAccountId,
+      handle: resolvedName
+    });
     res.json({
       success: true,
       user: {
         uid: sess.uid,
-        accountId: cloud?.accountId || sess.accountId || '',
+        accountId: resolvedAccountId,
         provider: sess.provider,
-        name: cloud?.name || sess.name,
+        name: resolvedName,
         email: cloud?.email || sess.email || '',
         avatar: cloud?.avatar || sess.avatar || '',
+        verified,
         playlists: cloud?.playlists || null,
         liked: cloud?.liked || null,
         following: cloud?.following || null,
@@ -248,7 +256,7 @@ export function mountAuthRoutes(api) {
         });
         setCookie(res, STATE_COOKIE, '', 0, req);
         setCookie(res, COOKIE_NAME, sessionToken, 30 * 24 * 60 * 60, req);
-        res.redirect('/profil.html');
+        res.redirect('/profil');
       } catch (err) {
         res.redirect(`/?auth_error=${encodeURIComponent(err.message || 'Login gagal')}`);
       }

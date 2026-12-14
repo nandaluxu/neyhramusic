@@ -11,7 +11,7 @@ const LOCAL_FILE = path.join(DATA_DIR, 'public-playlists.json');
 
 let memoryStore = null;
 
-async function getMongoCollection() {
+async function getMongoDb() {
   if (!isMongoConfigured()) return null;
   if (!globalThis.__nmMongoPromise) {
     const client = new MongoClient(process.env.MONGODB_URI.trim(), {
@@ -25,7 +25,17 @@ async function getMongoCollection() {
   }
   const client = await globalThis.__nmMongoPromise;
   const dbName = (process.env.MONGODB_DB || 'neyhramusic').trim();
-  return client.db(dbName).collection('public_playlists');
+  return client.db(dbName);
+}
+
+async function getMongoCollection() {
+  const db = await getMongoDb();
+  return db ? db.collection('public_playlists') : null;
+}
+
+async function getProfilesCollection() {
+  const db = await getMongoDb();
+  return db ? db.collection('public_profiles') : null;
 }
 
 function loadLocalStore() {
@@ -287,17 +297,37 @@ export async function upsertPublicProfile(payload = {}) {
     updatedAt: Date.now()
   };
 
+  const creatorAlias = isCreator
+    ? {
+        ...defaultNeyhraProfile(),
+        handle: 'neyhra',
+        uid: profile.uid,
+        accountId: profile.accountId,
+        name: profile.name || 'Neyhra',
+        avatar: profile.avatar || '/assets/logo.png',
+        bio: profile.bio || 'Kreator & kurator NeyhraMusic',
+        following: profile.following,
+        verified: true,
+        updatedAt: Date.now()
+      }
+    : null;
+
+  const col = await getProfilesCollection().catch(() => null);
+  if (col) {
+    await col.updateOne({ _id: handle }, { $set: { ...profile, _id: handle } }, { upsert: true }).catch(() => {});
+    if (creatorAlias) {
+      await col.updateOne({ _id: 'neyhra' }, { $set: { ...creatorAlias, _id: 'neyhra' } }, { upsert: true }).catch(() => {});
+    }
+  }
+
   const map = loadProfilesLocal();
   map[handle] = profile;
-  if (isCreator) {
+  if (creatorAlias) {
     map.neyhra = {
       ...defaultNeyhraProfile(),
       ...map.neyhra,
-      name: profile.name || map.neyhra?.name || 'Neyhra',
-      avatar: profile.avatar || map.neyhra?.avatar || '/assets/logo.png',
-      following: profile.following.length ? profile.following : map.neyhra?.following || [],
-      verified: true,
-      updatedAt: Date.now()
+      ...creatorAlias,
+      following: profile.following.length ? profile.following : map.neyhra?.following || []
     };
   }
   saveProfilesLocal(map);
@@ -306,14 +336,26 @@ export async function upsertPublicProfile(payload = {}) {
 
 export async function getPublicProfile(rawHandle) {
   const handle = normalizeHandle(rawHandle);
+  const rawAccountId = String(rawHandle || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
   if (!handle) return null;
-  const map = loadProfilesLocal();
-  let prof = map[handle];
+
+  let prof = null;
+  const col = await getProfilesCollection().catch(() => null);
+  if (col) {
+    prof = await col.findOne({ _id: handle }).catch(() => null);
+    if (!prof && rawAccountId.length === 6) {
+      prof = await col.findOne({ accountId: rawAccountId }).catch(() => null);
+    }
+  }
+
+  if (!prof) {
+    const map = loadProfilesLocal();
+    prof = map[handle] || (rawAccountId.length === 6 ? Object.values(map).find((p) => p?.accountId === rawAccountId) : null);
+  }
   if (!prof && handle === 'neyhra') {
     prof = defaultNeyhraProfile();
   }
   if (!prof) {
-    // Check if any public playlist belongs to this owner
     const allPl = await listPublicPlaylists('');
     const matched = allPl.find((p) => normalizeHandle(p.ownerName) === handle);
     if (!matched) return null;
@@ -329,14 +371,23 @@ export async function getPublicProfile(rawHandle) {
   }
 
   const allPlaylists = await listPublicPlaylists('');
+  const targetHandle = normalizeHandle(prof.handle || handle);
+  const targetNameHandle = normalizeHandle(prof.name || '');
   const playlists = allPlaylists.filter((p) => {
     const ownerH = normalizeHandle(p.ownerName);
-    if (handle === 'neyhra') return isCreatorAccount({ handle: ownerH }) || ownerH === 'penggunaneyhra';
-    return ownerH === handle;
+    if (handle === 'neyhra') {
+      return isCreatorAccount({ handle: ownerH }) || ownerH === targetHandle || (targetNameHandle && ownerH === targetNameHandle) || ownerH === 'penggunaneyhra';
+    }
+    return ownerH === targetHandle || (targetNameHandle && ownerH === targetNameHandle);
   });
 
+  const isVer = Boolean(
+    prof.verified ||
+      isCreatorAccount({ handle: prof.handle || handle, uid: prof.uid, accountId: prof.accountId })
+  );
+
   return {
-    profile: { ...prof, verified: Boolean(prof.verified || isCreatorAccount({ handle, uid: prof.uid })) },
+    profile: { ...prof, verified: isVer },
     playlists
   };
 }

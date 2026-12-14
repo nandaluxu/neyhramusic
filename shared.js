@@ -1363,8 +1363,10 @@
           name: u.name || S.user,
           handle: (u.name || S.user).toLowerCase().replace(/\s+/g, ''),
           accountId: u.accountId || curP.accountId || generateAccountId(),
-          avatar: u.avatar || curP.avatar
+          avatar: u.avatar || curP.avatar,
+          verified: Boolean(u.verified || curP.verified)
         });
+        window.dispatchEvent(new CustomEvent('nm:profile-updated'));
         if (Array.isArray(u.playlists) && u.playlists.length) {
           S.playlists = u.playlists;
           saveStoredPlaylists(u.playlists);
