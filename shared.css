@@ -7396,3 +7396,63 @@ main.nm-page-enter .media-card:nth-child(n+7), main.nm-page-enter .track-row:nth
     transform: none !important;
   }
 }
+
+/* ---------- Back-to-Sync Lyrics Floating Pill ---------- */
+.full-panel {
+  position: relative;
+}
+.lyr-sync-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translate(-50%, 10px);
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.16));
+  background: var(--surface-2, #18181b);
+  color: var(--text, #fafafa);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background 0.15s ease;
+}
+.lyr-sync-pill.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+}
+.lyr-sync-pill:hover {
+  background: var(--surface-3, #27272a);
+}
+.lyr-sync-pill:active {
+  transform: translate(-50%, 1px) scale(0.97);
+}
+.lyr-sync-pill svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+.lyr-sync-pill--full {
+  bottom: 18px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lyr-sync-pill {
+    transition: opacity 0.12s linear;
+    transform: translateX(-50%);
+  }
+  .lyr-sync-pill.is-visible,
+  .lyr-sync-pill:active {
+    transform: translateX(-50%);
+  }
+}

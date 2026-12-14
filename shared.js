@@ -925,6 +925,7 @@
       <div class="lyr-body-frame">
         <button type="button" class="lyr-frame-expand-btn" id="nmLyrCardToggle" aria-pressed="false" aria-label="Lirik penuh" title="Lirik penuh">${I.expand}</button>
         <div class="lyrics-drawer-scroll" id="nmLyrDrawerBody"></div>
+        <button type="button" class="lyr-sync-pill" id="nmLyrDrawerSyncBtn" aria-label="Kembali ke lirik aktif" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v4"></path><path d="M12 18v4"></path><path d="M2 12h4"></path><path d="M18 12h4"></path></svg><span>Sinkronkan</span></button>
         <button type="button" class="lyr-trans-fab" id="nmLyrDrawerTrans" aria-pressed="false" aria-label="Terjemahkan lirik" title="Terjemahkan lirik">${I.translate}</button>
       </div>
     </aside>
@@ -1132,6 +1133,7 @@
             </div>
           </div>
           <div class="synced-lyrics" id="nmFullPanelBody"></div>
+          <button type="button" class="lyr-sync-pill lyr-sync-pill--full" id="nmFullSyncBtn" aria-label="Kembali ke lirik aktif" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v4"></path><path d="M12 18v4"></path><path d="M2 12h4"></path><path d="M18 12h4"></path></svg><span>Sinkronkan</span></button>
         </div>
       </div>
       <div class="full-m-dock" id="nmFullMobileDock">
@@ -1703,6 +1705,33 @@
   const fullTransBtn = $('#nmFullTransBtn');
   const fullPanelMeta = $('#nmFullPanelMeta');
   const fullPanelBody = $('#nmFullPanelBody');
+  const fullSyncBtn = $('#nmFullSyncBtn');
+  const lyrDrawerSyncBtn = $('#nmLyrDrawerSyncBtn');
+  let lastFullRenderSig = '';
+  let lastDrawerRenderSig = '';
+  let fullSyncPaused = false;
+  let drawerSyncPaused = false;
+  let fullProgScrollUntil = 0;
+  let drawerProgScrollUntil = 0;
+
+  function setSyncPillVisible(btn, visible) {
+    if (!btn) return;
+    if (visible) {
+      btn.hidden = false;
+      requestAnimationFrame(() => btn.classList.add('is-visible'));
+    } else {
+      btn.classList.remove('is-visible');
+      btn.hidden = true;
+    }
+  }
+
+  function isLineOutOfView(container, el) {
+    if (!container || !el) return false;
+    const cRect = container.getBoundingClientRect();
+    const eRect = el.getBoundingClientRect();
+    const pad = 48;
+    return eRect.bottom < cRect.top + pad || eRect.top > cRect.bottom - pad;
+  }
 
   const F = {
     open: false,
@@ -1816,11 +1845,21 @@
       F.activeIdx = -1;
       F.loading = false;
       lyrDrawerActiveIdx = -1;
+      lastFullRenderSig = '';
+      lastDrawerRenderSig = '';
+      fullSyncPaused = false;
+      drawerSyncPaused = false;
+      setSyncPillVisible(fullSyncBtn, false);
+      setSyncPillVisible(lyrDrawerSyncBtn, false);
     }
   }
 
   function showLyricsLoadingUI() {
-    if (F.open && F.panel !== 'none') {
+    const loadSig = `LOAD|${F.trackKey}|${F.panel}`;
+    if (F.open && F.panel !== 'none' && lastFullRenderSig !== loadSig) {
+      lastFullRenderSig = loadSig;
+      fullSyncPaused = false;
+      setSyncPillVisible(fullSyncBtn, false);
       fullPanelMeta.textContent = 'Mengambil lirik...';
       fullPanelBody.innerHTML = `
         <div class="loading-banner visible" role="status">
@@ -1828,7 +1867,11 @@
           <span>Mencari lirik tersinkron dan lagu berikutnya...</span>
         </div>`;
     }
-    if (lyrDrawerOpen && lyrDrawerBody) {
+    const dLoadSig = `DLOAD|${F.trackKey}`;
+    if (lyrDrawerOpen && lyrDrawerBody && lastDrawerRenderSig !== dLoadSig) {
+      lastDrawerRenderSig = dLoadSig;
+      drawerSyncPaused = false;
+      setSyncPillVisible(lyrDrawerSyncBtn, false);
       lyrDrawerBody.innerHTML = `<div class="loading-banner visible" role="status"><span class="spinner" aria-hidden="true"></span><span>Memuat lirik...</span></div>`;
     }
   }
@@ -2038,6 +2081,11 @@
     if (!data || data.trackKey !== curKey) return;
 
     if (F.panel === 'upnext') {
+      fullSyncPaused = false;
+      setSyncPillVisible(fullSyncBtn, false);
+      const upSig = `upnext|${curKey}|${(data.similarMixes || []).length}|${(data.similarSongs || []).length}`;
+      if (lastFullRenderSig === upSig && fullPanelBody.childElementCount > 0) return;
+      lastFullRenderSig = upSig;
       const mixes = data.similarMixes || [];
       const list = data.similarSongs || [];
       fullPanelMeta.textContent = '';
@@ -2103,6 +2151,11 @@
 
     /* Panel === 'lyrics' */
     if (data.error) {
+      fullSyncPaused = false;
+      setSyncPillVisible(fullSyncBtn, false);
+      const errSig = `err|${curKey}|${data.error}`;
+      if (lastFullRenderSig === errSig && fullPanelBody.childElementCount > 0) return;
+      lastFullRenderSig = errSig;
       fullPanelMeta.textContent = '';
       fullPanelBody.innerHTML = `
         <div class="state-box state-box--error" role="alert">
@@ -2115,6 +2168,11 @@
     }
 
     if (!data.lines?.length) {
+      fullSyncPaused = false;
+      setSyncPillVisible(fullSyncBtn, false);
+      const emptySig = `empty|${curKey}`;
+      if (lastFullRenderSig === emptySig && fullPanelBody.childElementCount > 0) return;
+      lastFullRenderSig = emptySig;
       fullPanelMeta.textContent = '';
       fullPanelBody.innerHTML = `
         <div class="state-box">
@@ -2128,6 +2186,9 @@
 
     const tKey = `${F.trackKey}|${F.transLang}`;
     const transEntry = F.transOn ? F.transCache[tKey] : null;
+    const lyrSig = `lyrics|${curKey}|${data.lines.length}|${data.synced ? 1 : 0}|${F.transOn ? F.transLang : 'off'}|${transEntry ? (transEntry.translations?.length || 0) : 0}`;
+    if (lastFullRenderSig === lyrSig && fullPanelBody.childElementCount > 0) return;
+    lastFullRenderSig = lyrSig;
     const syncLabel = data.synced ? 'Tersinkron otomatis' : 'Lirik statis';
     const provLabel = data.provider ? `Sumber: ${data.provider}` : '';
     const transLabel = transEntry ? ` · Terjemahan: ${transEntry.provider}` : '';
@@ -2179,18 +2240,37 @@
       el.classList.toggle('is-past', idx >= 0 && i < idx);
     });
 
-    if (idx >= 0 && nodes[idx] && (forceScroll || Date.now() > F.userScrollingUntil)) {
+    if (idx >= 0 && nodes[idx] && (forceScroll || !fullSyncPaused)) {
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      fullProgScrollUntil = Date.now() + 750;
       nodes[idx].scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
+      if (forceScroll) {
+        fullSyncPaused = false;
+        setSyncPillVisible(fullSyncBtn, false);
+      }
     }
   }
 
+  const checkFullSyncScroll = () => {
+    if (!F.open || F.panel !== 'lyrics' || !F.lyrics?.synced || F.activeIdx < 0) return;
+    if (Date.now() < fullProgScrollUntil) return;
+    const activeNode = fullPanelBody.querySelector(`.lyric-line[data-lyric-idx="${F.activeIdx}"]`);
+    const away = isLineOutOfView(fullPanelBody, activeNode);
+    fullSyncPaused = away;
+    setSyncPillVisible(fullSyncBtn, away);
+  };
+  fullPanelBody?.addEventListener('scroll', checkFullSyncScroll, { passive: true });
   fullPanelBody?.addEventListener('wheel', () => {
-    F.userScrollingUntil = Date.now() + 4500;
+    fullProgScrollUntil = 0;
   }, { passive: true });
-  fullPanelBody?.addEventListener('touchstart', () => {
-    F.userScrollingUntil = Date.now() + 4500;
+  fullPanelBody?.addEventListener('touchmove', () => {
+    fullProgScrollUntil = 0;
   }, { passive: true });
+  fullSyncBtn?.addEventListener('click', () => {
+    fullSyncPaused = false;
+    setSyncPillVisible(fullSyncBtn, false);
+    syncActiveLyricLine((S.pos || 0) * 1000, true);
+  });
 
   $('#nmPlayerCoverWrap')?.addEventListener('click', (e) => {
     if (F.open) closeFullPlayer();
@@ -2700,6 +2780,11 @@
       return;
     }
     if (data.error) {
+      drawerSyncPaused = false;
+      setSyncPillVisible(lyrDrawerSyncBtn, false);
+      const dErrSig = `derr|${curKey}|${data.error}`;
+      if (lastDrawerRenderSig === dErrSig && lyrDrawerBody.childElementCount > 0) return;
+      lastDrawerRenderSig = dErrSig;
       lyrDrawerBody.innerHTML = `
         <div class="state-box state-box--error" role="alert">
           <div class="state-title">Gagal memuat lirik</div>
@@ -2710,6 +2795,11 @@
       return;
     }
     if (!data.lines?.length) {
+      drawerSyncPaused = false;
+      setSyncPillVisible(lyrDrawerSyncBtn, false);
+      const dEmptySig = `dempty|${curKey}`;
+      if (lastDrawerRenderSig === dEmptySig && lyrDrawerBody.childElementCount > 0) return;
+      lastDrawerRenderSig = dEmptySig;
       lyrDrawerBody.innerHTML = `
         <div class="state-box">
           <div class="state-title">Lirik belum tersedia</div>
@@ -2722,6 +2812,9 @@
     const lang = P.transLang || 'id';
     const tKey = `${F.trackKey}|${lang}`;
     const trans = lyrDrawerTransOn ? F.transCache[tKey]?.translations : null;
+    const dSig = `dlyr|${curKey}|${data.lines.length}|${data.synced ? 1 : 0}|${lyrDrawerTransOn ? lang : 'off'}|${trans ? trans.length : 0}`;
+    if (lastDrawerRenderSig === dSig && lyrDrawerBody.childElementCount > 0) return;
+    lastDrawerRenderSig = dSig;
     lyrDrawerBody.innerHTML = data.lines
       .map((line, i) => {
         const tr = trans?.[i] && trans[i].toLowerCase() !== line.text.toLowerCase()
@@ -2756,11 +2849,37 @@
     lyrDrawerActiveIdx = idx;
     const nodes = lyrDrawerBody.querySelectorAll('.drawer-lyric-line');
     nodes.forEach((n, i) => n.classList.toggle('is-active', i === idx));
-    if (idx >= 0 && nodes[idx]) {
+    if (idx >= 0 && nodes[idx] && (forceScroll || !drawerSyncPaused)) {
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      drawerProgScrollUntil = Date.now() + 750;
       nodes[idx].scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
+      if (forceScroll) {
+        drawerSyncPaused = false;
+        setSyncPillVisible(lyrDrawerSyncBtn, false);
+      }
     }
   }
+
+  const checkDrawerSyncScroll = () => {
+    if (!lyrDrawerOpen || !F.lyrics?.synced || lyrDrawerActiveIdx < 0) return;
+    if (Date.now() < drawerProgScrollUntil) return;
+    const activeNode = lyrDrawerBody.querySelector(`.drawer-lyric-line[data-didx="${lyrDrawerActiveIdx}"]`);
+    const away = isLineOutOfView(lyrDrawerBody, activeNode);
+    drawerSyncPaused = away;
+    setSyncPillVisible(lyrDrawerSyncBtn, away);
+  };
+  lyrDrawerBody?.addEventListener('scroll', checkDrawerSyncScroll, { passive: true });
+  lyrDrawerBody?.addEventListener('wheel', () => {
+    drawerProgScrollUntil = 0;
+  }, { passive: true });
+  lyrDrawerBody?.addEventListener('touchmove', () => {
+    drawerProgScrollUntil = 0;
+  }, { passive: true });
+  lyrDrawerSyncBtn?.addEventListener('click', () => {
+    drawerSyncPaused = false;
+    setSyncPillVisible(lyrDrawerSyncBtn, false);
+    syncDrawerLyricLine((S.pos || 0) * 1000, true);
+  });
 
   micBtn?.addEventListener('click', (e) => {
     if (lyrDrawerOpen) closeLyricsDrawer();
@@ -4891,16 +5010,29 @@
     tick();
     save();
   });
+  function syncVolumeUI() {
+    applyAudioVolume();
+    const effective = S.muted ? 0 : S.vol;
+    if (volEl) {
+      volEl.value = String(effective);
+      volEl.style.setProperty('--val', `${effective}%`);
+    }
+    const muteBtn = $('#nmMute');
+    if (muteBtn) {
+      muteBtn.innerHTML = S.muted || S.vol === 0 ? I.mute : I.vol;
+      muteBtn.setAttribute('aria-pressed', String(S.muted || S.vol === 0));
+    }
+  }
   volEl?.addEventListener('input', () => {
     S.vol = Number(volEl.value);
     S.muted = S.vol === 0;
-    paint();
+    syncVolumeUI();
     save();
   });
   $('#nmMute')?.addEventListener('click', () => {
     S.muted = !S.muted;
     if (!S.muted && S.vol === 0) S.vol = 50;
-    paint();
+    syncVolumeUI();
     save();
   });
 
