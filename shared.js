@@ -971,10 +971,6 @@
         </div>
         ${wide ? `<div class="track-album">${esc(track.al || '')}</div>` : ''}
         <div class="track-duration">${track.d ? fmt(track.d) : esc(track.plays || '')}</div>
-        ${track.id ? (() => {
-          const isOff = typeof NM_API !== 'undefined' && typeof NM_API.isTrackOffline === 'function' && NM_API.isTrackOffline(track.id);
-          return `<button type="button" class="offline-row-btn${isOff ? ' is-saved' : ''}" data-action="offline-track" data-offline-id="${esc(track.id)}" aria-pressed="${isOff}" title="${isOff ? 'Tersimpan offline di web (klik untuk hapus)' : 'Simpan offline di web'}" aria-label="${isOff ? 'Hapus dari penyimpanan offline' : 'Simpan offline'} ${esc(track.t)}">${isOff ? I.check : I.download}</button>`;
-        })() : ''}
         <button type="button" class="like-btn" data-action="like-track" data-like="${esc(track.t)}" aria-pressed="${liked}" aria-label="${liked ? 'Hapus suka' : 'Sukai'} ${esc(track.t)}">${I.heart}</button>
       </div>`;
   }
@@ -1072,14 +1068,12 @@
 
       <div class="rail-group">
         <div class="rail-heading">Playlist</div>
-        <div class="rail-pl-actions">
-          <button type="button" class="btn-new-playlist" id="nmCreatePlBtn">
-            ${I.plus}<span class="nav-label">Buat playlist</span>
-          </button>
-          <button type="button" class="btn-import-link" id="nmSidebarImportBtn" title="Impor link Spotify, YouTube Music, atau Kolaborasi">
-            ${I.import}<span class="nav-label">Impor</span>
-          </button>
-        </div>
+        <button type="button" class="btn-new-playlist" id="nmCreatePlBtn">
+          ${I.plus}<span class="nav-label">Buat playlist</span>
+        </button>
+        <button type="button" class="btn-new-playlist btn-import-playlist" id="nmSidebarImportBtn" title="Impor link Spotify, YouTube Music, atau Kolaborasi">
+          ${I.import}<span class="nav-label">Import playlist</span>
+        </button>
         <ul class="playlist-list" id="nmPlaylistList"></ul>
       </div>
 

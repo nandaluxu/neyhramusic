@@ -1028,6 +1028,75 @@ api.get('/music/audio', asyncHandler(async (req, res) => {
   });
 }));
 
+/* Same-origin 2MB chunked audio proxy for Offline Web Download (bypasses CORS & Vercel 4.5MB body cap) */
+api.get('/music/offline-chunk', asyncHandler(async (req, res) => {
+  const id = extractVideoId(requireQuery(req.query.id || req.query.v, 'id'));
+  if (!id) throw new HttpError('ID lagu tidak valid', 400);
+  const start = Math.max(0, Number(req.query.start) || 0);
+  const MAX_CHUNK = 2 * 1024 * 1024; // 2 MB per chunk (well below Vercel 4.5MB limit)
+  const reqEnd = Number(req.query.end);
+  const end = Number.isFinite(reqEnd) && reqEnd >= start
+    ? Math.min(start + MAX_CHUNK - 1, reqEnd)
+    : start + MAX_CHUNK - 1;
+
+  let targetUrl = '';
+  let fallbackMime = 'audio/mp4';
+  if (MUSIC_API_KEY) {
+    const track = await resolveExternalAudio(id, req.query.refresh === '1');
+    targetUrl = track.streamUrl;
+    fallbackMime = track.mimeType || 'audio/mp4';
+  } else {
+    const candidate = await resolveLocalCandidate(id, req.query.refresh === '1');
+    targetUrl = candidate.url;
+    fallbackMime = candidate.mimeType || 'audio/mp4';
+  }
+  if (!targetUrl) throw new HttpError('Stream audio tidak ditemukan', 404);
+
+  const upstream = await fetch(targetUrl, {
+    headers: {
+      Range: `bytes=${start}-${end}`,
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+    }
+  });
+  if (!upstream.ok && upstream.status !== 206) {
+    throw new HttpError(`Upstream audio gagal (HTTP ${upstream.status})`, 502);
+  }
+
+  const ct = (upstream.headers.get('content-type') || fallbackMime || 'audio/mp4').split(';')[0].trim();
+  const contentRange = upstream.headers.get('content-range') || '';
+  const contentLen = Number(upstream.headers.get('content-length') || 0);
+
+  let totalBytes = 0;
+  let chunkEnd = start + Math.max(0, contentLen - 1);
+  const m = contentRange.match(/bytes\s+(\d+)-(\d+)\/(\d+|\*)/i);
+  if (m) {
+    chunkEnd = Number(m[2]);
+    totalBytes = m[3] === '*' ? 0 : Number(m[3]);
+  } else if (upstream.status === 200 && contentLen > 0) {
+    totalBytes = contentLen;
+  }
+
+  const arrBuf = await upstream.arrayBuffer();
+  const buf = Buffer.from(arrBuf);
+  if (buf.length > 4 * 1024 * 1024) {
+    // Safety slice if upstream ignored Range header on a large file
+    const sliced = buf.subarray(start, Math.min(buf.length, end + 1));
+    res.setHeader('Content-Type', ct);
+    res.setHeader('X-Total-Bytes', String(buf.length));
+    res.setHeader('X-Chunk-Start', String(start));
+    res.setHeader('X-Chunk-End', String(start + sliced.length - 1));
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).send(sliced);
+  }
+
+  res.setHeader('Content-Type', ct);
+  res.setHeader('X-Total-Bytes', String(totalBytes || (start + buf.length)));
+  res.setHeader('X-Chunk-Start', String(start));
+  res.setHeader('X-Chunk-End', String(m ? chunkEnd : (start + buf.length - 1)));
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).send(buf);
+}));
+
 /* Multi-engine verified Range-aware audio proxy (or 302 redirect to VPS music API to bypass Vercel 4.5MB limit) */
 api.get('/music/play', asyncHandler(async (req, res) => {
   const id = extractVideoId(requireQuery(req.query.id || req.query.v, 'id'));

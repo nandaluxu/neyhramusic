@@ -1,5 +1,5 @@
 /* NeyhraMusic Service Worker — App Shell Offline + Cover Cache */
-const SHELL_CACHE = 'neyhra-shell-v1';
+const SHELL_CACHE = 'neyhra-shell-v2';
 const COVER_CACHE = 'neyhra-offline-covers-v1';
 
 const SHELL_URLS = [

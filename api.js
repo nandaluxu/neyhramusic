@@ -523,16 +523,57 @@
       } catch {}
     }
 
-    // 3. Otherwise fetch audio stream and store in pinned offline cache
+    // 3. Otherwise fetch audio stream: try direct CORS first, fallback to same-origin 2MB chunk proxy
     if (!blob || blob.size < 4096) {
-      const info = await getAudioUrl(videoId);
-      if (!info?.url) throw new Error('Stream audio tidak tersedia');
-      const res = await fetch(info.url, { mode: 'cors' });
-      if (!res.ok) throw new Error(`Gagal mengunduh audio (HTTP ${res.status})`);
-      blob = await res.blob();
-      if (!blob || blob.size < 4096) throw new Error('Data audio kosong');
-      if (blob.size > 40 * 1024 * 1024) throw new Error('Ukuran audio melebihi batas 40 MB');
-      mimeType = blob.type || res.headers.get('content-type') || 'audio/mp4';
+      try {
+        const info = await getAudioUrl(videoId);
+        if (info?.url) {
+          const res = await fetch(info.url, { mode: 'cors' });
+          const ct = (res.headers.get('content-type') || info.mimeType || '').toLowerCase();
+          if (res.ok && !ct.startsWith('text/') && !ct.startsWith('application/json') && !ct.includes('m3u8')) {
+            const b = await res.blob();
+            if (b && b.size >= 4096 && b.size <= 40 * 1024 * 1024) {
+              blob = b;
+              mimeType = (b.type || ct || 'audio/mp4').split(';')[0].trim();
+            }
+          }
+        }
+      } catch {}
+    }
+
+    // 4. Same-origin chunked proxy fallback (never fails CORS & respects Vercel 4.5MB limit)
+    if (!blob || blob.size < 4096) {
+      const CHUNK_SIZE = 2 * 1024 * 1024;
+      const chunks = [];
+      let offset = 0;
+      let totalBytes = 0;
+      let detectedMime = 'audio/mp4';
+
+      for (let guard = 0; guard < 20; guard++) {
+        const end = totalBytes > 0 ? Math.min(offset + CHUNK_SIZE - 1, totalBytes - 1) : offset + CHUNK_SIZE - 1;
+        const url = `/api/music/offline-chunk?id=${encodeURIComponent(videoId)}&start=${offset}&end=${end}`;
+        const r = await fetch(url, { credentials: 'same-origin' });
+        if (!r.ok) throw new Error(`Gagal mengunduh audio offline (HTTP ${r.status})`);
+        const ct = (r.headers.get('content-type') || '').toLowerCase();
+        if (ct.startsWith('text/') || ct.startsWith('application/json')) {
+          throw new Error('Server tidak mengembalikan stream audio');
+        }
+        if (ct) detectedMime = ct.split(';')[0].trim();
+        const hdrTotal = Number(r.headers.get('x-total-bytes') || 0);
+        if (hdrTotal > 0) totalBytes = hdrTotal;
+        const part = await r.arrayBuffer();
+        if (!part || !part.byteLength) break;
+        chunks.push(part);
+        offset += part.byteLength;
+        if (totalBytes > 0 && offset >= totalBytes) break;
+        if (part.byteLength < CHUNK_SIZE) break;
+        if (offset > 40 * 1024 * 1024) throw new Error('Ukuran audio melebihi batas 40 MB');
+      }
+
+      if (!chunks.length) throw new Error('Data audio kosong');
+      blob = new Blob(chunks, { type: detectedMime });
+      mimeType = detectedMime;
+      if (blob.size < 4096) throw new Error('Data audio terlalu kecil / rusak');
     }
 
     await offCache.put(key, new Response(blob, {
