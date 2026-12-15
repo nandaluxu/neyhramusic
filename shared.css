@@ -10088,3 +10088,12 @@ body.reduced-fx .lyric-gap.is-active span {
   color: var(--muted, #a1a1aa);
   letter-spacing: 0.01em;
 }
+
+.nm-card-canvas.is-square {
+  aspect-ratio: 1 / 1;
+}
+.nm-card-styles {
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border, rgba(255, 255, 255, 0.1));
+}

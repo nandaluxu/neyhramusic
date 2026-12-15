@@ -208,6 +208,123 @@
     { id: 'paper', name: 'Kertas Hangat', bg1: '#f4efe6', bg2: '#e7dfd2', text: '#161513', muted: 'rgba(22,21,19,0.6)', card: 'rgba(255,255,255,0.58)', border: 'rgba(22,21,19,0.12)', accent: '#161513' }
   ];
 
+  const CARD_STYLES = [
+    { id: 'glass', name: 'Swiss Glass' },
+    { id: 'editorial', name: 'Editorial Serif' },
+    { id: 'vinyl', name: 'Vinyl Retro' },
+    { id: 'mono', name: 'Terminal Mono' }
+  ];
+
+  let cardFontsLoaded = false;
+  function ensureCardFonts() {
+    if (cardFontsLoaded) return Promise.resolve();
+    cardFontsLoaded = true;
+    try {
+      if (!document.getElementById('nmCardExtraFonts')) {
+        const link = document.createElement('link');
+        link.id = 'nmCardExtraFonts';
+        link.rel = 'stylesheet';
+        link.href = 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Playfair+Display:ital,wght@0,700;1,700&family=Space+Grotesk:wght@600;700&display=swap';
+        document.head.appendChild(link);
+      }
+      if (document.fonts && document.fonts.ready) {
+        return Promise.race([
+          document.fonts.ready.catch(() => {}),
+          new Promise((r) => setTimeout(r, 900))
+        ]);
+      }
+    } catch {}
+    return Promise.resolve();
+  }
+
+  function getStyleSpec(styleId) {
+    switch (styleId) {
+      case 'editorial':
+        return {
+          id: 'editorial',
+          lyricFont: (sz) => `italic 700 ${sz}px "Playfair Display", Georgia, "Times New Roman", serif`,
+          titleFont: (sz) => `700 ${sz}px "Playfair Display", Georgia, serif`,
+          metaFont: (sz) => `500 ${sz}px "Plus Jakarta Sans", system-ui, sans-serif`,
+          cardRadius: 16,
+          covRadius: 12,
+          align: 'center',
+          showQuote: true,
+          fontScale: 1.02
+        };
+      case 'vinyl':
+        return {
+          id: 'vinyl',
+          lyricFont: (sz) => `700 ${sz}px "Space Grotesk", "Plus Jakarta Sans", system-ui, sans-serif`,
+          titleFont: (sz) => `700 ${sz}px "Space Grotesk", "Plus Jakarta Sans", system-ui, sans-serif`,
+          metaFont: (sz) => `500 ${sz}px "Space Grotesk", system-ui, sans-serif`,
+          cardRadius: 24,
+          covRadius: 12,
+          align: 'left',
+          showQuote: true,
+          fontScale: 0.98
+        };
+      case 'mono':
+        return {
+          id: 'mono',
+          lyricFont: (sz) => `700 ${sz}px "JetBrains Mono", ui-monospace, Consolas, monospace`,
+          titleFont: (sz) => `700 ${sz}px "JetBrains Mono", ui-monospace, monospace`,
+          metaFont: (sz) => `500 ${sz}px "JetBrains Mono", ui-monospace, monospace`,
+          cardRadius: 8,
+          covRadius: 6,
+          align: 'left',
+          showQuote: false,
+          fontScale: 0.86
+        };
+      default:
+        return {
+          id: 'glass',
+          lyricFont: (sz) => `700 ${sz}px "Plus Jakarta Sans", system-ui, sans-serif`,
+          titleFont: (sz) => `800 ${sz}px "Plus Jakarta Sans", system-ui, sans-serif`,
+          metaFont: (sz) => `500 ${sz}px "Plus Jakarta Sans", system-ui, sans-serif`,
+          cardRadius: 34,
+          covRadius: 16,
+          align: 'left',
+          showQuote: true,
+          fontScale: 1.0
+        };
+    }
+  }
+
+  function drawMiniVinylDisc(ctx, cx, cy, r, angleRad, accentColor, isLight) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angleRad);
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fillStyle = isLight ? '#1e1d1b' : '#0b0b0e';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    ctx.lineWidth = 1;
+    for (const frac of [0.82, 0.66, 0.50]) {
+      ctx.beginPath();
+      ctx.arc(0, 0, r * frac, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, r * 0.94, -0.55, 0.12);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255,255,255,0.09)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.30, 0, Math.PI * 2);
+    ctx.fillStyle = accentColor;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.09, 0, Math.PI * 2);
+    ctx.fillStyle = '#09090b';
+    ctx.fill();
+    ctx.restore();
+  }
+
   let cachedBrandIcon = undefined;
   function loadBrandIcon() {
     if (cachedBrandIcon !== undefined) return Promise.resolve(cachedBrandIcon);
@@ -268,28 +385,29 @@
     return lines;
   }
 
-  async function renderLyricCardCanvas(canvas, { track, lines, themeId = 'obsidian' }) {
+  async function renderLyricCardCanvas(canvas, { track, lines, themeId = 'obsidian', styleId = 'glass', aspectRatio = '4:5' }) {
+    await ensureCardFonts();
+    const isSq = aspectRatio === '1:1';
     const W = 1080;
-    const H = 1350;
+    const H = isSq ? 1080 : 1350;
     canvas.width = W;
     canvas.height = H;
-    const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true }) || canvas.getContext('2d');
+    const ctx = canvas.getContext('2d');
     const th = CARD_THEMES.find((x) => x.id === themeId) || CARD_THEMES[0];
+    const st = getStyleSpec(styleId);
+    const isLight = th.id === 'paper';
 
-    // Background gradient
     const grad = ctx.createLinearGradient(0, 0, W, H);
     grad.addColorStop(0, th.bg1);
     grad.addColorStop(1, th.bg2);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
 
-    const isLight = th.id === 'paper';
     const [coverImg, brandIcon] = await Promise.all([
       loadCoverImage(track?.img || ''),
       loadBrandIcon()
     ]);
 
-    // Optional album-blur background or dual ambient glow orbs
     if (th.useBlur && coverImg) {
       ctx.save();
       ctx.filter = 'blur(68px) saturate(1.4) brightness(0.52)';
@@ -318,52 +436,70 @@
       ctx.fillRect(0, 0, W, H);
     }
 
-    // Inner Swiss Zen glass card with depth shadow & specular top rim
-    const pad = 74;
-    const cardX = pad;
-    const cardY = 112;
-    const cardW = W - pad * 2;
-    const cardH = H - 224;
+    const padX = isSq ? 66 : 74;
+    const padY = isSq ? 66 : 112;
+    const cardX = padX;
+    const cardY = padY;
+    const cardW = W - padX * 2;
+    const cardH = H - padY * 2;
+    const cardRad = Math.round(st.cardRadius * 1.25);
 
     ctx.save();
     ctx.shadowColor = isLight ? 'rgba(22,21,19,0.12)' : 'rgba(0,0,0,0.48)';
     ctx.shadowBlur = 54;
     ctx.shadowOffsetY = 24;
-    roundRectPath(ctx, cardX, cardY, cardW, cardH, 44);
+    roundRectPath(ctx, cardX, cardY, cardW, cardH, cardRad);
     ctx.fillStyle = th.card;
     ctx.fill();
     ctx.restore();
 
     ctx.save();
-    roundRectPath(ctx, cardX, cardY, cardW, cardH, 44);
-    ctx.lineWidth = 2;
+    roundRectPath(ctx, cardX, cardY, cardW, cardH, cardRad);
+    ctx.lineWidth = st.id === 'mono' ? 2.5 : 2;
     ctx.strokeStyle = th.border;
     ctx.stroke();
-    // Subtle top specular highlight
-    const rimGrad = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY);
-    rimGrad.addColorStop(0, 'rgba(255,255,255,0)');
-    rimGrad.addColorStop(0.5, isLight ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.28)');
-    rimGrad.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = rimGrad;
-    ctx.fillRect(cardX + 44, cardY + 1, cardW - 88, 2);
+
+    if (st.id === 'editorial') {
+      roundRectPath(ctx, cardX + 16, cardY + 16, cardW - 32, cardH - 32, Math.max(8, cardRad - 8));
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = hexToRgba(th.text, isLight ? 0.14 : 0.16);
+      ctx.stroke();
+    } else if (st.id === 'glass') {
+      const rimGrad = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY);
+      rimGrad.addColorStop(0, 'rgba(255,255,255,0)');
+      rimGrad.addColorStop(0.5, isLight ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.28)');
+      rimGrad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = rimGrad;
+      ctx.fillRect(cardX + 44, cardY + 1, cardW - 88, 2);
+    } else if (st.id === 'mono') {
+      ctx.fillStyle = th.accent;
+      ctx.fillRect(cardX + 22, cardY + 22, 16, 2);
+      ctx.fillRect(cardX + 22, cardY + 22, 2, 16);
+      ctx.fillRect(cardX + cardW - 38, cardY + 22, 16, 2);
+      ctx.fillRect(cardX + cardW - 24, cardY + 22, 2, 16);
+    }
     ctx.restore();
 
-    // Header: Album Art + Track Title & Artist
-    const headX = cardX + 68;
-    const headY = cardY + 68;
-    const artSz = 128;
+    const innerPad = isSq ? 58 : 68;
+    const headX = cardX + innerPad;
+    const headY = cardY + (isSq ? 54 : 68);
+    const artSz = isSq ? 108 : 124;
+
+    if (st.id === 'vinyl') {
+      drawMiniVinylDisc(ctx, headX + artSz + 10, headY + artSz / 2, artSz * 0.45, 0.35, th.accent, isLight);
+    }
 
     ctx.save();
     ctx.shadowColor = isLight ? 'rgba(22,21,19,0.18)' : 'rgba(0,0,0,0.45)';
     ctx.shadowBlur = 24;
     ctx.shadowOffsetY = 10;
-    roundRectPath(ctx, headX, headY, artSz, artSz, 24);
+    roundRectPath(ctx, headX, headY, artSz, artSz, Math.round(st.covRadius * 1.4));
     ctx.fillStyle = th.border;
     ctx.fill();
     ctx.restore();
 
     ctx.save();
-    roundRectPath(ctx, headX, headY, artSz, artSz, 24);
+    roundRectPath(ctx, headX, headY, artSz, artSz, Math.round(st.covRadius * 1.4));
     ctx.clip();
     if (coverImg) {
       const s = Math.max(artSz / coverImg.width, artSz / coverImg.height);
@@ -374,7 +510,7 @@
       ctx.fillStyle = th.border;
       ctx.fillRect(headX, headY, artSz, artSz);
       ctx.fillStyle = th.muted;
-      ctx.font = '700 44px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.font = '700 42px "Plus Jakarta Sans", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('♪', headX + artSz / 2, headY + artSz / 2);
@@ -382,83 +518,95 @@
     ctx.restore();
 
     ctx.save();
-    roundRectPath(ctx, headX, headY, artSz, artSz, 24);
+    roundRectPath(ctx, headX, headY, artSz, artSz, Math.round(st.covRadius * 1.4));
     ctx.lineWidth = 1.5;
-    ctx.strokeStyle = isLight ? 'rgba(22,21,19,0.12)' : 'rgba(255,255,255,0.22)';
+    ctx.strokeStyle = isLight ? 'rgba(22,21,19,0.14)' : 'rgba(255,255,255,0.22)';
     ctx.stroke();
     ctx.restore();
 
-    const metaX = headX + artSz + 34;
-    const metaMaxW = cardX + cardW - 68 - metaX;
+    const metaX = headX + artSz + (st.id === 'vinyl' ? 66 : 32);
+    const metaMaxW = cardX + cardW - innerPad - metaX;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
+    if (st.id === 'mono') {
+      ctx.fillStyle = th.accent;
+      ctx.font = '700 18px "JetBrains Mono", ui-monospace, monospace';
+      ctx.fillText('TRACK // LYRIC SHEET', metaX, headY + 4);
+    }
     ctx.fillStyle = th.text;
-    ctx.font = '800 38px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.font = st.titleFont(isSq ? 34 : 38);
     const titleStr = String(track?.t || 'Tanpa Judul');
     const titleLines = wrapCanvasText(ctx, titleStr, metaMaxW).slice(0, 2);
+    const titleStartY = headY + (st.id === 'mono' ? 30 : 12);
     titleLines.forEach((ln, idx) => {
-      ctx.fillText(ln, metaX, headY + 14 + idx * 46);
+      ctx.fillText(ln, metaX, titleStartY + idx * (isSq ? 40 : 45));
     });
 
     ctx.fillStyle = th.muted;
-    ctx.font = '500 29px "Plus Jakarta Sans", system-ui, sans-serif';
-    const artistY = headY + 14 + titleLines.length * 46 + 6;
+    ctx.font = st.metaFont(isSq ? 25 : 28);
+    const artistY = titleStartY + titleLines.length * (isSq ? 40 : 45) + 6;
     ctx.fillText(String(track?.a || 'NeyhraMusic').slice(0, 42), metaX, artistY);
 
-    // Subtle gradient divider
-    const divY = headY + artSz + 50;
-    const divGrad = ctx.createLinearGradient(headX, divY, headX + cardW - 136, divY);
+    const divY = headY + artSz + (isSq ? 36 : 48);
+    const divGrad = ctx.createLinearGradient(headX, divY, cardX + cardW - innerPad, divY);
     divGrad.addColorStop(0, th.border);
-    divGrad.addColorStop(0.7, th.border);
+    divGrad.addColorStop(0.75, th.border);
     divGrad.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = divGrad;
-    ctx.fillRect(headX, divY, cardW - 136, 1.5);
+    ctx.fillRect(headX, divY, cardW - innerPad * 2, 1.5);
 
-    // Subtle decorative editorial quote glyph
-    ctx.save();
-    ctx.fillStyle = hexToRgba(th.text, isLight ? 0.06 : 0.07);
-    ctx.font = '800 180px Georgia, serif';
-    ctx.fillText('“', headX - 10, divY + 12);
-    ctx.restore();
+    // Fixed quotation mark: cleanly tucked into TOP-RIGHT of lyric stage (never collides with lyrics!)
+    if (st.showQuote) {
+      ctx.save();
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = hexToRgba(th.text, isLight ? 0.08 : 0.09);
+      ctx.font = '700 132px "Playfair Display", Georgia, serif';
+      ctx.fillText('“', cardX + cardW - innerPad + 6, divY + 10);
+      ctx.restore();
+    }
 
-    // Lyric lines body (dynamically sized for 1-5 lines)
     const chosen = (Array.isArray(lines) ? lines : []).map((l) => String(l || '').trim()).filter(Boolean).slice(0, 5);
-    const bodyMaxW = cardW - 136;
-    const fontSize = chosen.length <= 2 ? 60 : chosen.length <= 3 ? 52 : 44;
-    const lineH = Math.round(fontSize * 1.32);
-    ctx.font = `800 ${fontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+    const bodyMaxW = cardW - innerPad * 2;
+    const baseSz = chosen.length <= 2 ? (isSq ? 52 : 58) : chosen.length <= 3 ? (isSq ? 45 : 50) : (isSq ? 38 : 43);
+    const fontSize = Math.round(baseSz * st.fontScale);
+    const lineH = Math.round(fontSize * 1.34);
+    ctx.font = st.lyricFont(fontSize);
     ctx.fillStyle = th.text;
+    ctx.textAlign = st.align === 'center' ? 'center' : 'left';
+    ctx.textBaseline = 'top';
 
     const wrappedBlocks = chosen.map((l) => wrapCanvasText(ctx, l, bodyMaxW));
     const totalLines = wrappedBlocks.reduce((acc, b) => acc + b.length, 0);
     const blockGap = Math.round(fontSize * 0.42);
     const totalH = totalLines * lineH + Math.max(0, wrappedBlocks.length - 1) * blockGap;
 
-    const bodyTop = divY + 52;
-    const bodyBottom = cardY + cardH - 130;
+    const bodyTop = divY + (isSq ? 38 : 48);
+    const bodyBottom = cardY + cardH - (isSq ? 104 : 124);
     let curY = Math.max(bodyTop, bodyTop + ((bodyBottom - bodyTop) - totalH) / 2);
+    const drawX = st.align === 'center' ? (cardX + cardW / 2) : headX;
 
     for (const block of wrappedBlocks) {
       for (const ln of block) {
-        if (curY + lineH > bodyBottom + 24) break;
-        ctx.fillText(ln, headX, curY);
+        if (curY + lineH > bodyBottom + 20) break;
+        ctx.fillText(ln, drawX, curY);
         curY += lineH;
       }
       curY += blockGap;
     }
 
-    // Footer brand mark with web icon
-    const footY = cardY + cardH - 80;
-    const icoSz = 38;
+    ctx.textAlign = 'left';
+    const footCenterY = cardY + cardH - (isSq ? 52 : 62);
+    const icoSz = 36;
     let brandTextX = headX;
     if (brandIcon) {
       ctx.save();
-      roundRectPath(ctx, headX, footY - 4, icoSz, icoSz, 10);
+      roundRectPath(ctx, headX, footCenterY - icoSz / 2, icoSz, icoSz, 9);
       ctx.clip();
-      ctx.drawImage(brandIcon, headX, footY - 4, icoSz, icoSz);
+      ctx.drawImage(brandIcon, headX, footCenterY - icoSz / 2, icoSz, icoSz);
       ctx.restore();
       ctx.save();
-      roundRectPath(ctx, headX, footY - 4, icoSz, icoSz, 10);
+      roundRectPath(ctx, headX, footCenterY - icoSz / 2, icoSz, icoSz, 9);
       ctx.lineWidth = 1.5;
       ctx.strokeStyle = th.border;
       ctx.stroke();
@@ -467,17 +615,16 @@
     }
     ctx.textBaseline = 'middle';
     ctx.fillStyle = th.text;
-    ctx.font = '800 25px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('NeyhraMusic', brandTextX, footY + icoSz / 2 - 4);
+    ctx.font = st.titleFont(24);
+    ctx.fillText('NeyhraMusic', brandTextX, footCenterY);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = th.muted;
-    ctx.font = '500 21px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('music.neyhraplayground.my.id', cardX + cardW - 68, footY + icoSz / 2 - 4);
+    ctx.font = st.metaFont(20);
+    ctx.fillText('music.neyhraplayground.my.id', cardX + cardW - innerPad, footCenterY);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
   }
-
 
   /* ==================== 2.5 WEBGPU/WEBGL (OPENGL ES) GPU BLUR ENGINE ==================== */
   function createGpuBlurCanvas(sourceCanvasOrImg, outW, outH, radiusPx, { saturate = 1.0, brightness = 1.0 } = {}) {
@@ -944,6 +1091,8 @@
     track,
     items = [],
     themeId = 'obsidian',
+    styleId = 'glass',
+    aspectRatio = '4:5',
     lyricAnim = 'wipe',
     lyricBlur = true,
     videoLayout = 'card',
@@ -955,9 +1104,12 @@
     signal = null,
     onProgress = null
   }) {
+    await ensureCardFonts();
     const targetFps = Number(fps) >= 50 ? 60 : 30;
     const layoutMode = videoLayout === 'scroll' ? 'scroll' : 'card';
     const perView = Math.max(1, Math.min(5, Math.round(Number(linesPerView) || 3)));
+    const isSq = aspectRatio === '1:1';
+    const st = getStyleSpec(styleId);
     const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
       || Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     const codec = pickBestVideoMime();
@@ -1044,33 +1196,35 @@
 
     let liveAnalyser = null;
 
-    // Offscreen 720x900 HD canvas (4:5 portrait, crisp & fast on mobile)
+    // Offscreen HD canvas (4:5 = 720x900, 1:1 = 720x720)
     const W = 720;
-    const H = 900;
+    const H = isSq ? 720 : 900;
     const canvas = document.createElement('canvas');
     canvas.width = W;
     canvas.height = H;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true }) || canvas.getContext('2d');
     const th = CARD_THEMES.find((x) => x.id === themeId) || CARD_THEMES[0];
     const isLight = th.id === 'paper';
 
-    // Pre-wrap lines once for butter-smooth 30fps rendering
-    const cardX = 48;
-    const cardY = 58;
-    const cardW = W - 96;
-    const cardH = H - 116;
-    const textMaxW = cardW - 92;
+    const cardX = isSq ? 40 : 48;
+    const cardY = isSq ? 38 : 58;
+    const cardW = W - cardX * 2;
+    const cardH = H - cardY * 2;
+    const innerPad = isSq ? 38 : 44;
+    const textMaxW = cardW - innerPad * 2 - 6;
     const visibleSlots = Math.min(perView, Math.max(1, items.length));
-    const fontSize = visibleSlots <= 1 ? 38 : visibleSlots === 2 ? 34 : visibleSlots === 3 ? 30 : visibleSlots === 4 ? 26 : 23;
+    const baseVidSz = visibleSlots <= 1 ? (isSq ? 34 : 38) : visibleSlots === 2 ? (isSq ? 30 : 34) : visibleSlots === 3 ? (isSq ? 27 : 30) : visibleSlots === 4 ? (isSq ? 23 : 26) : (isSq ? 20 : 23);
+    const fontSize = Math.round(baseVidSz * st.fontScale);
     const lineH = Math.round(fontSize * 1.38);
-    const blockGap = Math.round(fontSize * 0.62);
+    const blockGap = Math.round(fontSize * (isSq ? 0.50 : 0.60));
+    const lyricFontStr = st.lyricFont(fontSize);
 
     const animMode = ['wipe', 'fade', 'slide', 'classic'].includes(lyricAnim) ? lyricAnim : 'wipe';
     const textDimColor = hexToRgba(th.text, animMode === 'classic' ? 0.38 : 0.28);
     const textFullColor = hexToRgba(th.text, 1);
     const wipeGlowColor = isLight ? 'rgba(22,21,19,0.20)' : hexToRgba(th.text, 0.36);
 
-    ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+    ctx.font = lyricFontStr;
     const wrappedItems = items.map((it, idx) => {
       const timedWords = buildTimedWords(it, idx, items.length, clipStart, clipDur, hasTiming);
       const wordRows = wrapTimedWords(ctx, timedWords, textMaxW);
@@ -1087,13 +1241,15 @@
         sharpC.width = spriteW;
         sharpC.height = spriteH;
         const sctx = sharpC.getContext('2d');
-        sctx.font = `700 ${fontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+        sctx.font = lyricFontStr;
         sctx.fillStyle = th.text;
         let sy = padBlur + fontSize;
         for (let r = 0; r < wordRows.length; r++) {
           const rowToks = wordRows[r];
+          const rowW = rowToks.length ? (rowToks[rowToks.length - 1].x + rowToks[rowToks.length - 1].drawW) : 0;
+          const rowOffX = st.align === 'center' ? Math.max(0, (textMaxW - rowW) * 0.5) : 0;
           for (let k = 0; k < rowToks.length; k++) {
-            sctx.fillText(rowToks[k].drawText, padBlur + rowToks[k].x, sy);
+            sctx.fillText(rowToks[k].drawText, padBlur + rowOffX + rowToks[k].x, sy);
           }
           sy += lineH;
         }
@@ -1129,91 +1285,111 @@
     // Pre-bake GPU blurred album cover backdrop once via WebGL (OpenGL ES) so 60fps mobile stays silky
     let prebakedBlurBg = null;
     if (th.useBlur && coverImg) {
-      prebakedBlurBg = createGpuBlurCanvas(coverImg, 240, 300, 14, { saturate: 1.42, brightness: 0.54 });
+      prebakedBlurBg = createGpuBlurCanvas(coverImg, 240, isSq ? 240 : 300, 14, { saturate: 1.42, brightness: 0.54 });
     }
 
-    // Pre-bake static frosted card chrome (shadow + glass fill + specular rim + header divider + quote + footer logo)
-    const headX = cardX + 44;
-    const headY = cardY + 42;
-    const covSize = 76;
-    const divY = headY + covSize + 24;
+    // Pre-bake static card chrome for active style ('glass' | 'editorial' | 'vinyl' | 'mono')
+    const headX = cardX + innerPad;
+    const headY = cardY + (isSq ? 34 : 42);
+    const covSize = isSq ? 66 : 76;
+    const divY = headY + covSize + (isSq ? 18 : 24);
     const chromeCanvas = document.createElement('canvas');
     chromeCanvas.width = W;
     chromeCanvas.height = H;
     const cctx = chromeCanvas.getContext('2d');
+
     cctx.save();
     cctx.shadowColor = isLight ? 'rgba(22,21,19,0.12)' : 'rgba(0,0,0,0.46)';
     cctx.shadowBlur = 42;
     cctx.shadowOffsetY = 18;
-    roundRectPath(cctx, cardX, cardY, cardW, cardH, 34);
+    roundRectPath(cctx, cardX, cardY, cardW, cardH, st.cardRadius);
     cctx.fillStyle = th.card;
     cctx.fill();
     cctx.restore();
 
     cctx.save();
-    roundRectPath(cctx, cardX, cardY, cardW, cardH, 34);
-    cctx.lineWidth = 1.5;
+    roundRectPath(cctx, cardX, cardY, cardW, cardH, st.cardRadius);
+    cctx.lineWidth = st.id === 'mono' ? 2 : 1.5;
     cctx.strokeStyle = th.border;
     cctx.stroke();
-    const topRimC = cctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY);
-    topRimC.addColorStop(0, 'rgba(255,255,255,0)');
-    topRimC.addColorStop(0.5, isLight ? 'rgba(255,255,255,0.72)' : 'rgba(255,255,255,0.26)');
-    topRimC.addColorStop(1, 'rgba(255,255,255,0)');
-    cctx.fillStyle = topRimC;
-    cctx.fillRect(cardX + 36, cardY + 1, cardW - 72, 1.5);
-    cctx.restore();
 
-    // Header text + cover image baked into chrome
-    cctx.save();
-    roundRectPath(cctx, headX, headY, covSize, covSize, 16);
-    cctx.clip();
-    if (coverImg) {
-      const s = Math.max(covSize / coverImg.width, covSize / coverImg.height);
-      const dw = coverImg.width * s;
-      const dh = coverImg.height * s;
-      cctx.drawImage(coverImg, headX + (covSize - dw) / 2, headY + (covSize - dh) / 2, dw, dh);
-    } else {
-      cctx.fillStyle = isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.12)';
-      cctx.fillRect(headX, headY, covSize, covSize);
+    if (st.id === 'editorial') {
+      roundRectPath(cctx, cardX + 11, cardY + 11, cardW - 22, cardH - 22, Math.max(6, st.cardRadius - 6));
+      cctx.lineWidth = 1;
+      cctx.strokeStyle = hexToRgba(th.text, isLight ? 0.14 : 0.16);
+      cctx.stroke();
+    } else if (st.id === 'glass') {
+      const topRimC = cctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY);
+      topRimC.addColorStop(0, 'rgba(255,255,255,0)');
+      topRimC.addColorStop(0.5, isLight ? 'rgba(255,255,255,0.72)' : 'rgba(255,255,255,0.26)');
+      topRimC.addColorStop(1, 'rgba(255,255,255,0)');
+      cctx.fillStyle = topRimC;
+      cctx.fillRect(cardX + 36, cardY + 1, cardW - 72, 1.5);
+    } else if (st.id === 'mono') {
+      cctx.fillStyle = th.accent;
+      cctx.fillRect(cardX + 16, cardY + 16, 12, 2);
+      cctx.fillRect(cardX + 16, cardY + 16, 2, 12);
+      cctx.fillRect(cardX + cardW - 28, cardY + 16, 12, 2);
+      cctx.fillRect(cardX + cardW - 18, cardY + 16, 2, 12);
     }
     cctx.restore();
-    cctx.save();
-    roundRectPath(cctx, headX, headY, covSize, covSize, 16);
-    cctx.lineWidth = 1;
-    cctx.strokeStyle = isLight ? 'rgba(22,21,19,0.12)' : 'rgba(255,255,255,0.22)';
-    cctx.stroke();
-    cctx.restore();
 
-    const metaX = headX + covSize + 20;
-    const metaMaxW = cardW - 88 - covSize - 20;
+    if (st.id !== 'vinyl') {
+      cctx.save();
+      roundRectPath(cctx, headX, headY, covSize, covSize, st.covRadius);
+      cctx.clip();
+      if (coverImg) {
+        const s = Math.max(covSize / coverImg.width, covSize / coverImg.height);
+        const dw = coverImg.width * s;
+        const dh = coverImg.height * s;
+        cctx.drawImage(coverImg, headX + (covSize - dw) / 2, headY + (covSize - dh) / 2, dw, dh);
+      } else {
+        cctx.fillStyle = isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.12)';
+        cctx.fillRect(headX, headY, covSize, covSize);
+      }
+      cctx.restore();
+      cctx.save();
+      roundRectPath(cctx, headX, headY, covSize, covSize, st.covRadius);
+      cctx.lineWidth = 1;
+      cctx.strokeStyle = isLight ? 'rgba(22,21,19,0.12)' : 'rgba(255,255,255,0.22)';
+      cctx.stroke();
+      cctx.restore();
+    }
+
+    const metaX = headX + covSize + (st.id === 'vinyl' ? 44 : 20);
+    const metaMaxW = cardX + cardW - innerPad - metaX;
     cctx.fillStyle = th.muted;
-    cctx.font = '700 11px "Plus Jakarta Sans", system-ui, sans-serif';
-    cctx.fillText('LYRICS · NEYHRAMUSIC', metaX + 13, headY + 13);
+    cctx.font = st.id === 'mono' ? '700 11px "JetBrains Mono", ui-monospace, monospace' : '700 11px "Plus Jakarta Sans", system-ui, sans-serif';
+    cctx.fillText(st.id === 'mono' ? 'REC // NEYHRAMUSIC' : 'LYRICS · NEYHRAMUSIC', metaX + 13, headY + 12);
     cctx.fillStyle = th.text;
-    cctx.font = '800 24px "Plus Jakarta Sans", system-ui, sans-serif';
+    cctx.font = st.titleFont(isSq ? 21 : 24);
     const titleLineBaked = wrapCanvasText(cctx, track.t || 'Tanpa Judul', metaMaxW)[0] || '';
-    cctx.fillText(titleLineBaked, metaX, headY + 42);
+    cctx.fillText(titleLineBaked, metaX, headY + (isSq ? 37 : 42));
     cctx.fillStyle = th.muted;
-    cctx.font = '500 17px "Plus Jakarta Sans", system-ui, sans-serif';
+    cctx.font = st.metaFont(isSq ? 15 : 17);
     const artistLineBaked = wrapCanvasText(cctx, track.a || 'NeyhraMusic', metaMaxW)[0] || '';
-    cctx.fillText(artistLineBaked, metaX, headY + 66);
+    cctx.fillText(artistLineBaked, metaX, headY + (isSq ? 58 : 66));
 
-    const hDivC = cctx.createLinearGradient(headX, divY, headX + cardW - 88, divY);
+    const hDivC = cctx.createLinearGradient(headX, divY, cardX + cardW - innerPad, divY);
     hDivC.addColorStop(0, th.border);
-    hDivC.addColorStop(0.72, th.border);
+    hDivC.addColorStop(0.75, th.border);
     hDivC.addColorStop(1, 'rgba(255,255,255,0)');
     cctx.fillStyle = hDivC;
-    cctx.fillRect(headX, divY, cardW - 88, 1);
+    cctx.fillRect(headX, divY, cardW - innerPad * 2, 1);
 
-    cctx.save();
-    cctx.fillStyle = hexToRgba(th.text, isLight ? 0.055 : 0.065);
-    cctx.font = '800 116px Georgia, serif';
-    cctx.fillText('“', headX - 8, divY + 86);
-    cctx.restore();
+    // Fixed quotation mark: cleanly tucked into TOP-RIGHT of lyric stage (never overlaps lyrics!)
+    if (st.showQuote) {
+      cctx.save();
+      cctx.textAlign = 'right';
+      cctx.textBaseline = 'top';
+      cctx.fillStyle = hexToRgba(th.text, isLight ? 0.08 : 0.09);
+      cctx.font = '700 86px "Playfair Display", Georgia, serif';
+      cctx.fillText('“', cardX + cardW - innerPad + 4, divY + 8);
+      cctx.restore();
+    }
 
-    // Footer web icon + brand baked into chrome
-    const footCenterY = cardY + cardH - 32;
-    const icoSize = 26;
+    const footCenterY = cardY + cardH - (isSq ? 28 : 32);
+    const icoSize = isSq ? 24 : 26;
     let brandX = headX;
     if (brandIcon) {
       cctx.save();
@@ -1232,7 +1408,7 @@
     cctx.save();
     cctx.textBaseline = 'middle';
     cctx.fillStyle = th.text;
-    cctx.font = '800 16px "Plus Jakarta Sans", system-ui, sans-serif';
+    cctx.font = st.titleFont(isSq ? 15 : 16);
     cctx.fillText('NeyhraMusic', brandX, footCenterY);
     cctx.restore();
 
@@ -1312,11 +1488,33 @@
       }
       ctx.drawImage(chromeCanvas, 0, 0);
 
-      // Pulsing live dot next to LYRICS · NEYHRAMUSIC
+      if (st.id === 'vinyl') {
+        drawMiniVinylDisc(ctx, headX + covSize + 6, headY + covSize / 2, covSize * 0.45, elapsedSec * 1.45, th.accent, isLight);
+        ctx.save();
+        roundRectPath(ctx, headX, headY, covSize, covSize, st.covRadius);
+        ctx.clip();
+        if (coverImg) {
+          const s = Math.max(covSize / coverImg.width, covSize / coverImg.height);
+          const dw = coverImg.width * s;
+          const dh = coverImg.height * s;
+          ctx.drawImage(coverImg, headX + (covSize - dw) / 2, headY + (covSize - dh) / 2, dw, dh);
+        } else {
+          ctx.fillStyle = isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.12)';
+          ctx.fillRect(headX, headY, covSize, covSize);
+        }
+        ctx.restore();
+        ctx.save();
+        roundRectPath(ctx, headX, headY, covSize, covSize, st.covRadius);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = isLight ? 'rgba(22,21,19,0.12)' : 'rgba(255,255,255,0.22)';
+        ctx.stroke();
+        ctx.restore();
+      }
+
       const pulse = 0.55 + 0.45 * Math.sin(elapsedSec * 4.5);
-      ctx.fillStyle = hexToRgba(th.accent, pulse);
+      ctx.fillStyle = st.id === 'mono' ? hexToRgba('#ef4444', pulse) : hexToRgba(th.accent, pulse);
       ctx.beginPath();
-      ctx.arc(metaX + 4, headY + 9, 3.2, 0, Math.PI * 2);
+      ctx.arc(metaX + 4, headY + 8, 3.2, 0, Math.PI * 2);
       ctx.fill();
 
       // 4. Determine active lyric index
@@ -1332,8 +1530,8 @@
       }
 
       // 5. Draw lyrics — supports 'scroll' (centered Auto Scroll) and 'card' (paged fixed block per `perView`)
-      const bodyTop = headY + covSize + 48;
-      const bodyBottom = cardY + cardH - 156;
+      const bodyTop = divY + (isSq ? 24 : 30);
+      const bodyBottom = cardY + cardH - (isSq ? 138 : 154);
       const bodyH = Math.max(120, bodyBottom - bodyTop);
       const viewportMidY = bodyTop + bodyH * 0.5;
       const easeOutCubic = (t) => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3);
@@ -1349,7 +1547,7 @@
         const lineDx = (isActive && animMode === 'slide') ? (8 * lineEnter) : 0;
 
         ctx.save();
-        if (isActive) {
+        if (isActive && st.align !== 'center') {
           ctx.fillStyle = th.accent;
           ctx.globalAlpha = (0.35 + 0.65 * lineEnter) * extraAlpha;
           roundRectPath(ctx, headX - 16 + lineDx * 0.5, baseY - fontSize + 4, 4, Math.max(20, (it.blockH - 6) * (0.4 + 0.6 * lineEnter)), 2);
@@ -1380,15 +1578,17 @@
         }
 
         let rowY = baseY;
-        ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+        ctx.font = lyricFontStr;
         for (let r = 0; r < it.wordRows.length; r++) {
           const rowTokens = it.wordRows[r];
+          const rowW = rowTokens.length ? (rowTokens[rowTokens.length - 1].x + rowTokens[rowTokens.length - 1].drawW) : 0;
+          const rowOffX = st.align === 'center' ? Math.max(0, (textMaxW - rowW) * 0.5) : 0;
           if (!isActive) {
             ctx.globalAlpha = (isPast ? (animMode === 'fade' ? 0.45 : 0.50) : (animMode === 'fade' ? 0.28 : 0.34)) * extraAlpha;
             ctx.fillStyle = th.text;
             for (let k = 0; k < rowTokens.length; k++) {
               const tok = rowTokens[k];
-              ctx.fillText(tok.drawText, headX + tok.x, rowY);
+              ctx.fillText(tok.drawText, headX + rowOffX + tok.x, rowY);
             }
           } else {
             for (let k = 0; k < rowTokens.length; k++) {
@@ -1398,7 +1598,7 @@
               const isUpcoming = absAudioSec < ws;
               const isDone = absAudioSec >= we;
               const wp = isUpcoming ? 0 : (isDone ? 1 : Math.max(0, Math.min(1, (absAudioSec - ws) / (we - ws))));
-              const wx = headX + lineDx + tok.x;
+              const wx = headX + rowOffX + lineDx + tok.x;
 
               ctx.save();
               if (animMode === 'wipe') {
@@ -1529,12 +1729,12 @@
       const rawBass = (bassSum / (6 * 255));
       smoothBass += (rawBass - smoothBass) * (1 - Math.pow(1 - 0.22, dtScale));
 
-      const vizW = cardW - 88;
+      const vizW = cardW - innerPad * 2;
       const vizGap = 5;
       const barW = (vizW - (vizBars - 1) * vizGap) / vizBars;
-      const vizMidY = cardY + cardH - 86;
-      const vizMaxUp = 32;
-      const vizMaxDown = 12;
+      const vizMidY = cardY + cardH - (isSq ? 78 : 86);
+      const vizMaxUp = isSq ? 26 : 32;
+      const vizMaxDown = isSq ? 10 : 12;
       const halfCenter = (vizBars - 1) / 2;
 
       // Subtle reactive center bass aura behind visualizer
@@ -1620,7 +1820,7 @@
       ctx.globalAlpha = 1;
 
       // 7. Sleek clip progress bar + scrubber dot + live timestamps + footer with web icon
-      const barY = cardY + cardH - 64;
+      const barY = cardY + cardH - (isSq ? 56 : 64);
       const fillW = Math.max(6, vizW * prog);
       ctx.fillStyle = th.border;
       roundRectPath(ctx, headX, barY, vizW, 4, 2);
@@ -1647,7 +1847,7 @@
       ctx.fillStyle = th.muted;
       ctx.font = '500 14px "Plus Jakarta Sans", system-ui, sans-serif';
       const timeLabel = `${fmtClipTime(elapsedSec)} / ${fmtClipTime(clipDur)}`;
-      ctx.fillText(`${timeLabel}  ·  music.neyhraplayground.my.id`, cardX + cardW - 44, footCenterY);
+      ctx.fillText(`${timeLabel}  ·  music.neyhraplayground.my.id`, cardX + cardW - innerPad, footCenterY);
       ctx.restore();
     }
 
@@ -1987,6 +2187,7 @@
   window.NM_EXTRAS = {
     AMBIENCE_MODES,
     CARD_THEMES,
+    CARD_STYLES,
     getAmbience: () => ({ ...ambState }),
     setAmbience,
     setAmbienceVolume,

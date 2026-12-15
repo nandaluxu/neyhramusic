@@ -6814,7 +6814,7 @@
   // --- Shareable Lyric Card Modal (PNG 1080x1350) ---
   const fullCardBtn = $('#nmFullCardBtn');
   let cardBackdrop = null;
-  const cardState = { selected: new Set(), lines: [], items: [], synced: false, wordSynced: false, videoFps: 60, videoLayout: 'card', linesPerView: 3, themeId: 'obsidian', track: null, videoAbort: null };
+  const cardState = { selected: new Set(), lines: [], items: [], synced: false, wordSynced: false, videoFps: 60, videoLayout: 'card', linesPerView: 3, aspectRatio: '4:5', styleId: 'glass', themeId: 'obsidian', track: null, videoAbort: null };
 
   function closeLyricCardModal() {
     if (cardState.videoAbort) {
@@ -6844,6 +6844,7 @@
           <div class="nm-card-preview-col">
             <canvas class="nm-card-canvas" id="nmLyricCardCanvas" width="1080" height="1350"></canvas>
             <div class="nm-card-themes" id="nmCardThemes"></div>
+            <div class="nm-card-themes nm-card-styles" id="nmCardStyles"></div>
           </div>
           <div class="nm-card-lines-col">
             <div class="nm-card-lines-head">
@@ -6861,6 +6862,13 @@
           <div class="nm-card-vid-bar"><div class="nm-card-vid-fill" id="nmCardVidFill" style="width:0%"></div></div>
         </div>
         <div class="nm-card-vid-opts">
+          <div class="nm-card-opt-item">
+            <span class="nm-card-opt-lbl">Rasio</span>
+            <div class="nm-card-fps-group" id="nmCardRatioGroup" role="group" aria-label="Rasio ukuran kartu dan video">
+              <button type="button" class="nm-card-fps-btn" data-ratio="4:5" aria-pressed="true">4:5</button>
+              <button type="button" class="nm-card-fps-btn" data-ratio="1:1" aria-pressed="false">1:1</button>
+            </div>
+          </div>
           <div class="nm-card-opt-item">
             <span class="nm-card-opt-lbl">Gaya</span>
             <div class="nm-card-fps-group" id="nmCardLayoutGroup" role="group" aria-label="Gaya tampilan lirik video">
@@ -6924,6 +6932,17 @@
       a.href = canvas.toDataURL('image/png');
       a.click();
       announce('Kartu lirik PNG mulai diunduh.', true);
+    });
+
+    $('#nmCardRatioGroup')?.querySelectorAll('.nm-card-fps-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ratio = btn.dataset.ratio === '1:1' ? '1:1' : '4:5';
+        cardState.aspectRatio = ratio;
+        $('#nmCardRatioGroup')?.querySelectorAll('.nm-card-fps-btn').forEach((b) => {
+          b.setAttribute('aria-pressed', String(b.dataset.ratio === ratio));
+        });
+        redrawLyricCard();
+      });
     });
 
     $('#nmCardLayoutGroup')?.querySelectorAll('.nm-card-fps-btn').forEach((btn) => {
@@ -6990,6 +7009,8 @@
           track: cardState.track,
           items: pickedItems,
           themeId: cardState.themeId,
+          styleId: cardState.styleId,
+          aspectRatio: cardState.aspectRatio,
           lyricAnim: P.lyricAnim || 'wipe',
           lyricBlur: P.lyricBlur !== false,
           videoLayout: cardState.videoLayout,
@@ -7041,11 +7062,14 @@
     const picked = getPickedCardLines();
     const countEl = $('#nmCardCount');
     if (countEl) countEl.textContent = `${picked.length} / 10`;
+    canvas.classList.toggle('is-square', cardState.aspectRatio === '1:1');
     const previewLines = (picked.length ? picked : [cardState.lines[0] || '']).slice(0, cardState.linesPerView);
     await ext.renderLyricCardCanvas(canvas, {
       track: cardState.track,
       lines: previewLines,
-      themeId: cardState.themeId
+      themeId: cardState.themeId,
+      styleId: cardState.styleId,
+      aspectRatio: cardState.aspectRatio
     });
   }
 
@@ -7123,6 +7147,23 @@
           cardState.themeId = btn.dataset.cardTheme;
           themesEl.querySelectorAll('.nm-card-theme-chip').forEach((b) => {
             b.setAttribute('aria-pressed', String(b.dataset.cardTheme === cardState.themeId));
+          });
+          redrawLyricCard();
+        });
+      });
+    }
+
+    const stylesEl = $('#nmCardStyles');
+    if (stylesEl && Array.isArray(ext.CARD_STYLES)) {
+      stylesEl.innerHTML = ext.CARD_STYLES.map((st) => `
+        <button type="button" class="nm-card-theme-chip" data-card-style="${esc(st.id)}" aria-pressed="${st.id === cardState.styleId}">
+          ${esc(st.name)}
+        </button>`).join('');
+      stylesEl.querySelectorAll('.nm-card-theme-chip').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          cardState.styleId = btn.dataset.cardStyle;
+          stylesEl.querySelectorAll('.nm-card-theme-chip').forEach((b) => {
+            b.setAttribute('aria-pressed', String(b.dataset.cardStyle === cardState.styleId));
           });
           redrawLyricCard();
         });
