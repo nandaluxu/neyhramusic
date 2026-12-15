@@ -6814,7 +6814,7 @@
   // --- Shareable Lyric Card Modal (PNG 1080x1350) ---
   const fullCardBtn = $('#nmFullCardBtn');
   let cardBackdrop = null;
-  const cardState = { selected: new Set(), lines: [], items: [], synced: false, themeId: 'obsidian', track: null, videoAbort: null };
+  const cardState = { selected: new Set(), lines: [], items: [], synced: false, wordSynced: false, themeId: 'obsidian', track: null, videoAbort: null };
 
   function closeLyricCardModal() {
     if (cardState.videoAbort) {
@@ -6836,7 +6836,7 @@
         <div class="nm-card-head">
           <div>
             <h3 class="nm-card-title" id="nmCardTitle">Buat Kartu Lirik</h3>
-            <p class="nm-card-sub">Pilih 1–5 baris lirik lalu unduh sebagai Kartu PNG HD atau Video Lirik (dengan audio &amp; visualizer)</p>
+            <p class="nm-card-sub" id="nmCardSub">Pilih 1–5 baris lirik lalu unduh sebagai Kartu PNG HD atau Video Lirik (dengan audio &amp; visualizer)</p>
           </div>
           <button type="button" class="nm-card-close" id="nmCardCloseBtn" aria-label="Tutup">&times;</button>
         </div>
@@ -6931,6 +6931,8 @@
           track: cardState.track,
           items: pickedItems,
           themeId: cardState.themeId,
+          lyricAnim: P.lyricAnim || 'wipe',
+          wordSynced: cardState.wordSynced,
           synced: cardState.synced,
           fallbackStartSec: S.pos || 0,
           signal: ac.signal,
@@ -6995,7 +6997,14 @@
         const nextMs = nextL?.timeMs ?? nextL?.startTimeMs ?? nextL?.ms;
         const endRaw = l?.endTimeMs ?? nextMs;
         const endSec = Number.isFinite(Number(endRaw)) ? Number(endRaw) / 1000 : (Number.isFinite(startSec) ? startSec + 3.2 : NaN);
-        return { text, startSec, endSec };
+        const words = (F.lyrics?.wordSynced && Array.isArray(l?.words) && l.words.length >= 1)
+          ? l.words.map((w) => ({
+              text: String(w?.text ?? ''),
+              startSec: Number(w?.startMs || 0) / 1000,
+              endSec: Number(w?.endMs || w?.startMs || 0) / 1000
+            }))
+          : null;
+        return { text, startSec, endSec, words };
       })
       .filter(Boolean);
     const rawLines = rawObjs.map((o) => o.text);
@@ -7017,7 +7026,16 @@
     cardState.lines = rawLines;
     cardState.items = rawObjs;
     cardState.synced = Boolean(F.lyrics?.synced);
+    cardState.wordSynced = Boolean(F.lyrics?.wordSynced);
     cardState.selected.clear();
+
+    const subEl = $('#nmCardSub');
+    if (subEl) {
+      const animNames = { wipe: 'Wipe', fade: 'Fade', slide: 'Slide', classic: 'Classic' };
+      const animLabel = animNames[P.lyricAnim || 'wipe'] || 'Wipe';
+      const syncTag = cardState.wordSynced ? 'Sinkron per kata' : (cardState.synced ? 'Sinkron otomatis' : 'Lirik statis');
+      subEl.textContent = `Pilih 1–5 baris lirik · Animasi video: ${animLabel} (${syncTag})`;
+    }
 
     // Auto-preselect active line + next 2 lines (fallback to first 3 lines)
     let startIdx = 0;

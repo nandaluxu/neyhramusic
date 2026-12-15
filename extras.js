@@ -442,10 +442,124 @@
     return { url: URL.createObjectURL(blob), shouldRevoke: true };
   }
 
+  function hexToRgba(hex, alpha) {
+    const clean = String(hex || '#ffffff').replace('#', '').trim();
+    const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+    const num = parseInt(full, 16);
+    if (!Number.isFinite(num)) return `rgba(255,255,255,${alpha})`;
+    const r = (num >> 16) & 255;
+    const g = (num >> 8) & 255;
+    const b = num & 255;
+    return `rgba(${r},${g},${b},${alpha})`;
+  }
+
+  function buildTimedWords(it, lineIdx, totalLines, clipStart, clipDur, hasTiming) {
+    // 1. Real per-word timestamps from provider (wordSynced)
+    if (Array.isArray(it.words) && it.words.length >= 1) {
+      const cleaned = [];
+      for (let i = 0; i < it.words.length; i++) {
+        const w = it.words[i];
+        const txt = String(w?.text ?? '');
+        if (!txt) continue;
+        const s = Number(w?.startSec);
+        const e = Number(w?.endSec);
+        const startSec = Number.isFinite(s) ? s : (Number.isFinite(it.startSec) ? it.startSec : clipStart);
+        const endSec = Number.isFinite(e) && e > startSec ? e : startSec + 0.22;
+        cleaned.push({ text: txt, startSec, endSec });
+      }
+      if (cleaned.length) return cleaned;
+    }
+
+    // 2. Smart proportional per-word timing fallback (for line-synced or unsynced lyrics)
+    let lineStart = clipStart + (lineIdx / Math.max(1, totalLines)) * clipDur;
+    let lineEnd = clipStart + ((lineIdx + 1) / Math.max(1, totalLines)) * clipDur;
+    if (hasTiming && Number.isFinite(it.startSec)) {
+      lineStart = Number(it.startSec);
+      const rawEnd = Number.isFinite(it.endSec) && it.endSec > lineStart ? Number(it.endSec) : lineStart + 3.0;
+      const rawDur = rawEnd - lineStart;
+      // Avoid stretching the last word across long instrumental gaps
+      const estTokens = String(it.text || '').trim().split(/\s+/).filter(Boolean).length;
+      const cappedDur = Math.min(rawDur, Math.max(1.4, estTokens * 0.52));
+      lineEnd = lineStart + Math.max(0.45, Math.min(rawDur, cappedDur));
+    }
+
+    const parts = String(it.text || '').trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return [];
+    const weights = parts.map((p) => Math.max(1, p.replace(/[^\p{L}\p{N}]/gu, '').length || p.length));
+    const totalW = weights.reduce((a, b) => a + b, 0) || 1;
+    const span = Math.max(0.35, lineEnd - lineStart);
+    let cursor = lineStart;
+    return parts.map((p, idx) => {
+      const dur = (weights[idx] / totalW) * span;
+      const startSec = cursor;
+      const endSec = cursor + Math.max(0.08, dur);
+      cursor = endSec;
+      return {
+        text: idx < parts.length - 1 ? `${p} ` : p,
+        startSec,
+        endSec
+      };
+    });
+  }
+
+  function wrapTimedWords(ctx, words, maxWidth) {
+    // Group non-space tokens with any immediately following space so spaces never wrap onto a new line
+    const units = [];
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i];
+      if (!w.text) continue;
+      if (/^\s+$/.test(w.text)) {
+        if (units.length) {
+          units[units.length - 1].text += w.text;
+        }
+        continue;
+      }
+      units.push({ ...w });
+    }
+
+    const rows = [];
+    let row = [];
+    let curX = 0;
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      const trimmed = u.text.replace(/\s+$/, '');
+      const fullW = ctx.measureText(u.text).width;
+      const trimW = ctx.measureText(trimmed).width;
+      if (row.length > 0 && curX + trimW > maxWidth) {
+        // Trim trailing space on previous last token in row
+        const last = row[row.length - 1];
+        last.drawText = last.text.replace(/\s+$/, '');
+        last.drawW = ctx.measureText(last.drawText).width;
+        rows.push(row);
+        row = [];
+        curX = 0;
+      }
+      row.push({
+        text: u.text,
+        drawText: u.text,
+        startSec: u.startSec,
+        endSec: u.endSec,
+        x: curX,
+        w: fullW,
+        drawW: trimW || fullW
+      });
+      curX += fullW;
+    }
+    if (row.length) {
+      const last = row[row.length - 1];
+      last.drawText = last.text.replace(/\s+$/, '');
+      last.drawW = ctx.measureText(last.drawText).width;
+      rows.push(row);
+    }
+    return rows;
+  }
+
   async function exportLyricVideo({
     track,
     items = [],
     themeId = 'obsidian',
+    lyricAnim = 'wipe',
+    wordSynced = false,
     synced = false,
     fallbackStartSec = 0,
     signal = null,
@@ -494,11 +608,16 @@
 
     const hasTiming = synced && items.some((it) => Number.isFinite(it.startSec) && it.startSec >= 0);
     if (hasTiming) {
-      const firstStart = Number(items[0].startSec) || 0;
+      const firstItem = items[0];
+      const firstWordStart = Array.isArray(firstItem.words) && firstItem.words.length ? Number(firstItem.words[0].startSec) : NaN;
+      const firstStart = Number.isFinite(firstWordStart) ? firstWordStart : (Number(firstItem.startSec) || 0);
       const lastItem = items[items.length - 1];
-      const lastEnd = Number.isFinite(lastItem.endSec) && lastItem.endSec > lastItem.startSec
-        ? lastItem.endSec
-        : (Number(lastItem.startSec) || firstStart) + 3.2;
+      const lastWordEnd = Array.isArray(lastItem.words) && lastItem.words.length ? Number(lastItem.words[lastItem.words.length - 1].endSec) : NaN;
+      const lastEnd = Number.isFinite(lastWordEnd) && lastWordEnd > firstStart
+        ? lastWordEnd
+        : (Number.isFinite(lastItem.endSec) && lastItem.endSec > lastItem.startSec
+          ? lastItem.endSec
+          : (Number(lastItem.startSec) || firstStart) + 3.2);
       clipStart = Math.max(0, firstStart - 0.35);
       clipDur = Math.max(6, Math.min(28, (lastEnd - clipStart) + 1.5));
     } else {
@@ -549,11 +668,26 @@
     const lineH = Math.round(fontSize * 1.38);
     const blockGap = Math.round(fontSize * 0.62);
 
+    const animMode = ['wipe', 'fade', 'slide', 'classic'].includes(lyricAnim) ? lyricAnim : 'wipe';
+    const textDimColor = hexToRgba(th.text, animMode === 'classic' ? 0.38 : 0.28);
+    const textFullColor = hexToRgba(th.text, 1);
+    const wipeGlowColor = isLight ? 'rgba(22,21,19,0.20)' : hexToRgba(th.text, 0.36);
+
     ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
-    const wrappedItems = items.map((it) => ({
-      ...it,
-      wrapped: wrapCanvasText(ctx, it.text, textMaxW)
-    }));
+    const wrappedItems = items.map((it, idx) => {
+      const timedWords = buildTimedWords(it, idx, items.length, clipStart, clipDur, hasTiming);
+      const wordRows = wrapTimedWords(ctx, timedWords, textMaxW);
+      const lineStartSec = timedWords.length
+        ? timedWords[0].startSec
+        : (Number.isFinite(it.startSec) ? Number(it.startSec) : clipStart + (idx / Math.max(1, items.length)) * clipDur);
+      return {
+        ...it,
+        lineStartSec,
+        timedWords,
+        wordRows,
+        wrapped: wordRows.length ? wordRows : wrapCanvasText(ctx, it.text, textMaxW)
+      };
+    });
 
     const freqBins = new Uint8Array(analyser.frequencyBinCount);
 
@@ -632,7 +766,7 @@
       let activeIdx = 0;
       if (hasTiming) {
         for (let i = 0; i < wrappedItems.length; i++) {
-          if (absAudioSec >= (Number(wrappedItems[i].startSec) || 0) - 0.12) {
+          if (absAudioSec >= (Number(wrappedItems[i].lineStartSec) || 0) - 0.08) {
             activeIdx = i;
           }
         }
@@ -640,31 +774,112 @@
         activeIdx = Math.min(wrappedItems.length - 1, Math.floor(prog * wrappedItems.length));
       }
 
-      // 5. Draw lyrics centered vertically
+      // 5. Draw lyrics centered vertically with active lyricAnim + per-word sync
       const bodyTop = headY + covSize + 52;
       const bodyBottom = cardY + cardH - 138;
-      const totalH = wrappedItems.reduce((acc, it) => acc + it.wrapped.length * lineH, 0) + Math.max(0, wrappedItems.length - 1) * blockGap;
+      const totalH = wrappedItems.reduce((acc, it) => acc + it.wordRows.length * lineH, 0) + Math.max(0, wrappedItems.length - 1) * blockGap;
       let curY = bodyTop + Math.max(10, (bodyBottom - bodyTop - totalH) / 2) + fontSize;
+
+      const easeOutCubic = (t) => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3);
 
       ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
       for (let i = 0; i < wrappedItems.length; i++) {
         const it = wrappedItems[i];
         const isActive = i === activeIdx;
+        const isPast = i < activeIdx;
+        const lineAge = absAudioSec - (Number(it.lineStartSec) || 0);
+        const lineEnter = easeOutCubic(lineAge / 0.28);
+
         ctx.save();
-        ctx.globalAlpha = isActive ? 1 : (i < activeIdx ? 0.52 : 0.36);
+
+        // Line-level offset matching active animation mode
+        const lineDx = (isActive && animMode === 'slide') ? (8 * lineEnter) : 0;
 
         if (isActive) {
           // Subtle glowing left bar for currently sung line
-          const blockH = it.wrapped.length * lineH;
+          const blockH = it.wordRows.length * lineH;
           ctx.fillStyle = th.accent;
-          roundRectPath(ctx, headX - 16, curY - fontSize + 4, 4, Math.max(20, blockH - 6), 2);
+          ctx.globalAlpha = 0.35 + 0.65 * lineEnter;
+          roundRectPath(ctx, headX - 16 + lineDx * 0.5, curY - fontSize + 4, 4, Math.max(20, (blockH - 6) * (0.4 + 0.6 * lineEnter)), 2);
           ctx.fill();
+          ctx.globalAlpha = 1;
         }
 
-        ctx.fillStyle = th.text;
-        for (const ln of it.wrapped) {
+        for (let r = 0; r < it.wordRows.length; r++) {
+          const rowTokens = it.wordRows[r];
           if (curY <= bodyBottom + 16) {
-            ctx.fillText(ln, headX, curY);
+            if (!isActive) {
+              // Past or upcoming line
+              ctx.globalAlpha = isPast ? (animMode === 'fade' ? 0.45 : 0.50) : (animMode === 'fade' ? 0.28 : 0.34);
+              ctx.fillStyle = th.text;
+              for (let k = 0; k < rowTokens.length; k++) {
+                const tok = rowTokens[k];
+                ctx.fillText(tok.drawText, headX + tok.x, curY);
+              }
+            } else {
+              // Active line: render word-by-word according to animMode
+              for (let k = 0; k < rowTokens.length; k++) {
+                const tok = rowTokens[k];
+                const ws = tok.startSec;
+                const we = Math.max(tok.endSec, ws + 0.06);
+                const isUpcoming = absAudioSec < ws;
+                const isDone = absAudioSec >= we;
+                const wp = isUpcoming ? 0 : (isDone ? 1 : Math.max(0, Math.min(1, (absAudioSec - ws) / (we - ws))));
+                const wx = headX + lineDx + tok.x;
+
+                ctx.save();
+                if (animMode === 'wipe') {
+                  if (isUpcoming) {
+                    ctx.fillStyle = textDimColor;
+                    ctx.fillText(tok.drawText, wx, curY);
+                  } else if (isDone) {
+                    ctx.fillStyle = textFullColor;
+                    ctx.fillText(tok.drawText, wx, curY);
+                  } else {
+                    const liftY = -2.2 * Math.sin(wp * Math.PI);
+                    const gradW = Math.max(12, tok.drawW);
+                    const wGrad = ctx.createLinearGradient(wx, 0, wx + gradW, 0);
+                    const s0 = Math.max(0, wp - 0.07);
+                    const s1 = Math.min(1, wp + 0.07);
+                    wGrad.addColorStop(0, textFullColor);
+                    if (s0 > 0) wGrad.addColorStop(s0, textFullColor);
+                    if (s1 < 1) wGrad.addColorStop(s1, textDimColor);
+                    wGrad.addColorStop(1, textDimColor);
+                    ctx.shadowColor = wipeGlowColor;
+                    ctx.shadowBlur = 10;
+                    ctx.fillStyle = wGrad;
+                    ctx.fillText(tok.drawText, wx, curY + liftY);
+                  }
+                } else if (animMode === 'fade') {
+                  const eased = 1 - Math.pow(1 - wp, 2);
+                  ctx.globalAlpha = 0.26 + 0.74 * eased;
+                  ctx.fillStyle = th.text;
+                  ctx.fillText(tok.drawText, wx, curY);
+                } else if (animMode === 'slide') {
+                  let dy = 3.5;
+                  let alpha = 0.28;
+                  if (!isUpcoming && !isDone) {
+                    const pop = easeOutCubic(Math.min(1, wp * 2.0));
+                    dy = 3.5 - 6.0 * pop; // +3.5 -> -2.5
+                    alpha = 0.28 + 0.72 * pop;
+                  } else if (isDone) {
+                    const settle = easeOutCubic((absAudioSec - we) / 0.18);
+                    dy = -2.5 * (1 - settle); // -2.5 -> 0
+                    alpha = 1;
+                  }
+                  ctx.globalAlpha = alpha;
+                  ctx.fillStyle = th.text;
+                  ctx.fillText(tok.drawText, wx, curY + dy);
+                } else {
+                  // classic
+                  const snap = isUpcoming ? 0 : Math.min(1, (absAudioSec - ws) / 0.12);
+                  ctx.globalAlpha = 0.38 + 0.62 * snap;
+                  ctx.fillStyle = th.text;
+                  ctx.fillText(tok.drawText, wx, curY);
+                }
+                ctx.restore();
+              }
+            }
           }
           curY += lineH;
         }
