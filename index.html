@@ -388,7 +388,7 @@
                 const mapped = NM_API.mapTrack(item);
                 if (mapped) foundTracks.push(mapped);
               }
-            } else if (['album', 'ep', 'single', 'artist'].includes(item.type)) {
+            } else if (['album', 'ep', 'single', 'artist', 'playlist'].includes(item.type)) {
               if (!seenCard.has(item.id)) {
                 seenCard.add(item.id);
                 const mapped = NM_API.mapCollectionCard(item);
@@ -744,7 +744,21 @@
             const data = feed === 'explore' ? await NM_API.explore() : await NM_API.charts();
             hideOfflineBanner();
             const { foundTracks, foundCards } = extractFromSections(data.sections);
-            songs = foundTracks.length ? foundTracks.slice(0, 14) : fallbackSongs;
+            let liveTracks = foundTracks;
+            if (!liveTracks.length && foundCards.length) {
+              const firstPl = foundCards.find((c) => c.kind === 'playlist' && c.id);
+              const firstAlb = foundCards.find((c) => (c.kind === 'album' || c.kind === 'ep' || c.kind === 'single') && c.id);
+              try {
+                if (firstPl) {
+                  const plRes = await NM_API.playlist(firstPl.id);
+                  liveTracks = (plRes?.playlist?.tracks || []).map(NM_API.mapTrack).filter((t) => t && t.id);
+                } else if (firstAlb) {
+                  const albRes = await NM_API.album(firstAlb.id);
+                  liveTracks = (albRes?.album?.tracks || []).map(NM_API.mapTrack).filter((t) => t && t.id);
+                }
+              } catch {}
+            }
+            songs = liveTracks.length ? liveTracks.slice(0, 14) : (feedCache.home?.songs?.length ? feedCache.home.songs.slice(0, 14) : fallbackSongs);
             recommendations = foundCards.length ? foundCards.slice(0, 12) : fallbackRecs;
             NM.registerCatalog(songs);
             updateSpotlightFromData(songs, recommendations);
@@ -804,9 +818,20 @@
           const { foundTracks, foundCards } = extractFromSections(data.sections);
           recHeadingEl.textContent = `Playlist ${mood.name}`;
           recommendations = foundCards.length ? foundCards.slice(0, 12) : [];
-          if (foundTracks.length) {
-            songs = foundTracks.slice(0, 12);
+          let moodTracks = foundTracks;
+          if (!moodTracks.length && foundCards.length) {
+            const firstPl = foundCards.find((c) => c.kind === 'playlist' && c.id) || foundCards.find((c) => c.id);
+            if (firstPl) {
+              try {
+                const plRes = await NM_API.playlist(firstPl.id);
+                moodTracks = (plRes?.playlist?.tracks || []).map(NM_API.mapTrack).filter((t) => t && t.id);
+              } catch {}
+            }
+          }
+          if (moodTracks.length) {
+            songs = moodTracks.slice(0, 12);
             NM.registerCatalog(songs);
+            updateSpotlightFromData(songs, recommendations);
           }
           renderSongs();
           renderRecs();
