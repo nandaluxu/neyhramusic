@@ -243,3 +243,57 @@ export async function deleteCollabPlaylist(token, uid) {
   }
   return { deleted: true };
 }
+
+export async function syncUserProfileInCollabPlaylists({ uid = '', name = '', avatar } = {}) {
+  const cleanUid = String(uid || '').trim();
+  const cleanName = String(name || '').trim().slice(0, 80);
+  if (!cleanUid || (!cleanName && typeof avatar !== 'string')) return { updated: 0 };
+
+  const ownerSet = {};
+  const memberSet = {};
+  if (cleanName) {
+    ownerSet.ownerName = cleanName;
+    memberSet['collaborators.$[c].name'] = cleanName;
+  }
+  if (typeof avatar === 'string') {
+    ownerSet.ownerAvatar = avatar.slice(0, 250000);
+    memberSet['collaborators.$[c].avatar'] = avatar.slice(0, 250000);
+  }
+
+  let updated = 0;
+  const col = await getCollabCol();
+  if (col) {
+    const [r1, r2] = await Promise.all([
+      col.updateMany({ ownerUid: cleanUid }, { $set: ownerSet }).catch(() => null),
+      col.updateMany({ 'collaborators.uid': cleanUid }, { $set: memberSet }, { arrayFilters: [{ 'c.uid': cleanUid }] }).catch(() => null)
+    ]);
+    updated += (r1?.modifiedCount || 0) + (r2?.modifiedCount || 0);
+  }
+
+  for (const [token, doc] of memCollabs.entries()) {
+    let changed = false;
+    if (doc.ownerUid === cleanUid) {
+      if (cleanName) doc.ownerName = cleanName;
+      if (typeof avatar === 'string') doc.ownerAvatar = avatar.slice(0, 250000);
+      changed = true;
+    }
+    if (Array.isArray(doc.collaborators)) {
+      doc.collaborators = doc.collaborators.map((c) => {
+        if (c && c.uid === cleanUid) {
+          changed = true;
+          return {
+            ...c,
+            ...(cleanName ? { name: cleanName } : {}),
+            ...(typeof avatar === 'string' ? { avatar: avatar.slice(0, 250000) } : {})
+          };
+        }
+        return c;
+      });
+    }
+    if (changed) {
+      memCollabs.set(token, doc);
+      updated++;
+    }
+  }
+  return { updated };
+}

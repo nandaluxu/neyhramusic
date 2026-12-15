@@ -931,8 +931,8 @@
     statsMe: (authHeaders = {}) =>
       fetch('/api/stats/me', { headers: { ...authHeaders } })
         .then((r) => r.json()),
-    statsLeaderboard: (sort = 'time', limit = 25) =>
-      request('/api/stats/leaderboard', { sort, limit }, { timeoutMs: 12000 }),
+    statsLeaderboard: (sort = 'time', limit = 25, fresh = false) =>
+      request('/api/stats/leaderboard', fresh ? { sort, limit, fresh: '1' } : { sort, limit }, { timeoutMs: 12000 }),
         forYou: (seedIds, topArtists, artistIds = {}) =>
       postJson('/api/music/for-you', { seedIds, topArtists, artistIds }, { timeoutMs: 18000 }),
     importPlaylist: ({ url = '', text = '', rawTracks = null, offset = 0, limit = 25, retryMode = false } = {}) =>

@@ -456,10 +456,13 @@
     clearTimeout(cloudSyncTimer);
     const run = () => {
       try {
+        const prof = loadProfile();
         fetch('/api/auth/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            name: prof.name || S.user || '',
+            avatar: typeof prof.avatar === 'string' ? prof.avatar : '',
             playlists: S.playlists || [],
             liked: S.liked || {},
             likedItems: S.likedItems || {},
@@ -1841,7 +1844,7 @@
     const authErr = new URLSearchParams(window.location.search).get('auth_error');
     if (authErr) toast(authErr);
 
-    fetch('/api/auth/me')
+    fetch('/api/auth/me', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!data?.user) return;
@@ -5626,12 +5629,21 @@
       };
     },
     setProfile(patch) {
-      const next = saveProfile(patch);
-      if (patch.name && S.user) {
-        S.user = patch.name;
+      const nextPatch = { ...(patch || {}) };
+      if (nextPatch.name && !nextPatch.handle) {
+        const cleanHandle = String(nextPatch.name).trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '').slice(0, 32);
+        if (cleanHandle) nextPatch.handle = cleanHandle;
+      }
+      const next = saveProfile(nextPatch);
+      if (nextPatch.name && S.user) {
+        S.user = nextPatch.name;
         save();
       }
       renderAuthArea();
+      if (nextPatch.name !== undefined || nextPatch.avatar !== undefined) {
+        scheduleCloudSync(true);
+        syncPublicPlaylistsToServer(S.playlists);
+      }
       document.dispatchEvent(new CustomEvent('nm:profile', { detail: next }));
       return next;
     },

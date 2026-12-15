@@ -186,11 +186,12 @@
       let isViewingOther = false;
       let topTracks = [];
 
-      function syncSelfPublicProfile() {
+      function syncSelfPublicProfile(oldHandle = '') {
         if (!window.NM_API) return;
         const prof = NM.getProfile();
         NM_API.savePublicProfile({
           handle: prof.handle || prof.name,
+          oldHandle: oldHandle || prof.handle || prof.name,
           accountId: prof.accountId || '',
           name: prof.name,
           avatar: prof.avatar || '',
@@ -404,9 +405,11 @@
         e.preventDefault();
         const nextName = (editNameInput.value || '').trim();
         if (!nextName) return;
+        const prevProf = NM.getProfile();
+        const prevHandle = prevProf.handle || prevProf.name || '';
         NM.setProfile({ name: nextName });
         renderProfileHeader();
-        syncSelfPublicProfile();
+        syncSelfPublicProfile(prevHandle);
         editDialog.close();
         NM.toast('Profil disimpan.');
       });

@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import { upsertOAuthUser, getUserById, syncUserData, isMongoConfigured } from './db.js';
 import { isRedisConfigured } from './redis.js';
-import { upsertPublicProfile, isCreatorAccount } from './public-playlists.js';
+import { upsertPublicProfile, isCreatorAccount, syncOwnerProfileInPublicPlaylists } from './public-playlists.js';
+import { syncUserProfileInStats } from './stats.js';
+import { syncUserProfileInCollabPlaylists } from './collab-playlists.js';
 
 const COOKIE_NAME = 'nm_session';
 const STATE_COOKIE = 'nm_oauth_state';
@@ -89,6 +91,22 @@ export function getSessionUser(req) {
   return verifyToken(cookies[COOKIE_NAME]);
 }
 
+export function refreshSessionCookie(req, res, patch = {}) {
+  const sess = getSessionUser(req);
+  if (!sess || !sess.uid) return null;
+  const next = {
+    ...sess,
+    ...(typeof patch.name === 'string' && patch.name.trim() ? { name: patch.name.trim().slice(0, 60) } : {}),
+    ...(typeof patch.avatar === 'string' ? { avatar: patch.avatar.slice(0, 250000) } : {}),
+    ...(typeof patch.accountId === 'string' && patch.accountId.trim() ? { accountId: patch.accountId.trim().toUpperCase().slice(0, 6) } : {}),
+    ...(typeof patch.verified === 'boolean' ? { verified: patch.verified } : {}),
+    exp: Date.now() + 30 * 24 * 60 * 60 * 1000
+  };
+  const token = signToken(next);
+  setCookie(res, COOKIE_NAME, token, 30 * 24 * 60 * 60, req);
+  return next;
+}
+
 const PROVIDERS = {
   google: {
     authUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
@@ -141,6 +159,7 @@ export function mountAuthRoutes(api) {
   });
 
   api.get('/auth/me', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     const sess = getSessionUser(req);
     if (!sess) return res.json({ success: true, user: null });
     let cloud = null;
@@ -178,7 +197,40 @@ export function mountAuthRoutes(api) {
   api.post('/auth/sync', async (req, res) => {
     const sess = getSessionUser(req);
     if (!sess) return res.status(401).json({ success: false, error: 'Belum login.' });
-    const result = await syncUserData(sess.uid, req.body || {});
+    const body = req.body || {};
+    const result = await syncUserData(sess.uid, body);
+    const hasName = typeof body.name === 'string' && body.name.trim().length > 0;
+    const hasAvatar = typeof body.avatar === 'string';
+    if (hasName || hasAvatar) {
+      const nextName = hasName ? body.name.trim().slice(0, 60) : sess.name;
+      const nextAvatar = hasAvatar ? body.avatar.slice(0, 250000) : sess.avatar;
+      const verified = Boolean(
+        sess.verified || isCreatorAccount({ uid: sess.uid, accountId: sess.accountId, handle: nextName })
+      );
+      refreshSessionCookie(req, res, { name: nextName, avatar: nextAvatar, verified });
+      await Promise.allSettled([
+        syncUserProfileInStats({
+          userKey: sess.uid,
+          accountId: sess.accountId || '',
+          handle: nextName.toLowerCase().replace(/[^a-z0-9_.-]/g, '').slice(0, 32),
+          name: nextName,
+          avatar: nextAvatar,
+          verified
+        }),
+        syncOwnerProfileInPublicPlaylists({
+          accountId: sess.accountId || '',
+          oldHandle: sess.name || '',
+          handle: nextName,
+          name: nextName,
+          avatar: nextAvatar
+        }),
+        syncUserProfileInCollabPlaylists({
+          uid: sess.uid,
+          name: nextName,
+          avatar: nextAvatar
+        })
+      ]);
+    }
     res.json({ success: true, ...result });
   });
 

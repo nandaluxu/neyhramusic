@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
 import { TtlCache } from './lib/cache.js';
 import { HttpError, extractVideoId } from './lib/http.js';
-import { mountAuthRoutes, getSessionUser } from './lib/auth.js';
-import { recordListeningHeartbeat, getUserListeningStats, getListeningLeaderboard } from './lib/stats.js';
+import { mountAuthRoutes, getSessionUser, refreshSessionCookie } from './lib/auth.js';
+import { recordListeningHeartbeat, getUserListeningStats, getListeningLeaderboard, syncUserProfileInStats } from './lib/stats.js';
 import { recordPresenceHeartbeat, redisGetJson, redisSetJson, redisDel } from './lib/redis.js';
 import {
   listPublicPlaylists,
@@ -19,12 +19,13 @@ import {
   recordPlaylistViewer,
   getPublicProfile,
   upsertPublicProfile,
-  isCreatorAccount
+  isCreatorAccount,
+  syncOwnerProfileInPublicPlaylists
 } from './lib/public-playlists.js';
 import * as music from './scrapers/music.js';
 import { getSyncedLyrics, normalizeLyricsSource, translateLyricLines } from './scrapers/lyrics.js';
 import { getSongChords } from './scrapers/chords.js';
-import { upsertTracksCatalog, findTracksInDb, normalizeTrackTitle } from './lib/db.js';
+import { upsertTracksCatalog, findTracksInDb, normalizeTrackTitle, getUserById, syncUserData } from './lib/db.js';
 import { resolveVerifiedAudio, fetchFromCachedCandidate } from './scrapers/stream-resolver.js';
 import { importExternalPlaylist } from './scrapers/playlist-import.js';
 import {
@@ -33,7 +34,8 @@ import {
   listUserCollabPlaylists,
   joinCollabPlaylist,
   mutateCollabTracks,
-  deleteCollabPlaylist
+  deleteCollabPlaylist,
+  syncUserProfileInCollabPlaylists
 } from './lib/collab-playlists.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -267,9 +269,21 @@ api.post('/playlists/public', asyncHandler(async (req, res) => {
   res.json({ success: true, playlist: saved });
 }));
 
+async function resolveFreshSessionUser(req) {
+  const sess = getSessionUser(req);
+  if (!sess?.uid) return null;
+  const cloud = await getUserById(sess.uid).catch(() => null);
+  return {
+    ...sess,
+    accountId: cloud?.accountId || sess.accountId || '',
+    name: cloud?.name || sess.name || 'Pengguna',
+    avatar: typeof cloud?.avatar === 'string' ? cloud.avatar : (sess.avatar || '')
+  };
+}
+
 /* ---------- Collaborative Playlists (MongoDB + fallback) ---------- */
 api.post('/playlists/collab', asyncHandler(async (req, res) => {
-  const sess = getSessionUser(req);
+  const sess = await resolveFreshSessionUser(req);
   if (!sess?.uid) throw new HttpError('Silakan masuk akun untuk membuat playlist kolaboratif.', 401);
   const { playlistId = '', name = '', description = '', tracks = [] } = req.body || {};
   const playlist = await createOrEnableCollabPlaylist({
@@ -297,7 +311,7 @@ api.get('/playlists/collab/:token', asyncHandler(async (req, res) => {
 }));
 
 api.post('/playlists/collab/:token/join', asyncHandler(async (req, res) => {
-  const sess = getSessionUser(req);
+  const sess = await resolveFreshSessionUser(req);
   if (!sess?.uid) throw new HttpError('Silakan masuk akun untuk bergabung sebagai kolaborator.', 401);
   const playlist = await joinCollabPlaylist(req.params.token, {
     uid: sess.uid,
@@ -309,7 +323,7 @@ api.post('/playlists/collab/:token/join', asyncHandler(async (req, res) => {
 }));
 
 api.post('/playlists/collab/:token/tracks', asyncHandler(async (req, res) => {
-  const sess = getSessionUser(req);
+  const sess = await resolveFreshSessionUser(req);
   if (!sess?.uid) throw new HttpError('Silakan masuk akun untuk mengubah lagu di playlist kolaboratif.', 401);
   const result = await mutateCollabTracks(req.params.token, {
     uid: sess.uid,
@@ -367,8 +381,66 @@ api.get('/users/:handle', asyncHandler(async (req, res) => {
 }));
 
 api.post('/users/profile', asyncHandler(async (req, res) => {
-  const profile = await upsertPublicProfile(req.body || {});
+  const sess = getSessionUser(req);
+  const body = req.body || {};
+  const mergedPayload = {
+    ...body,
+    uid: sess?.uid || body.uid || '',
+    accountId: sess?.accountId || body.accountId || ''
+  };
+  const profile = await upsertPublicProfile(mergedPayload);
   if (!profile) throw new HttpError('Data profil tidak valid', 400);
+
+  const verified = Boolean(
+    profile.verified ||
+      sess?.verified ||
+      isCreatorAccount({
+        uid: profile.uid || sess?.uid || '',
+        accountId: profile.accountId || sess?.accountId || '',
+        handle: body.oldHandle || profile.handle || profile.name
+      })
+  );
+  profile.verified = verified;
+
+  const jobs = [
+    syncUserProfileInStats({
+      userKey: sess?.uid || '',
+      accountId: profile.accountId || '',
+      handle: profile.handle || '',
+      name: profile.name,
+      avatar: typeof body.avatar === 'string' ? profile.avatar : undefined,
+      verified
+    }),
+    syncOwnerProfileInPublicPlaylists({
+      accountId: profile.accountId || '',
+      oldHandle: body.oldHandle || sess?.name || '',
+      handle: profile.handle || profile.name,
+      name: profile.name,
+      avatar: typeof body.avatar === 'string' ? profile.avatar : undefined
+    })
+  ];
+
+  if (sess?.uid) {
+    const cloudPatch = { name: profile.name };
+    if (typeof body.avatar === 'string') cloudPatch.avatar = profile.avatar;
+    jobs.push(syncUserData(sess.uid, cloudPatch));
+    jobs.push(
+      syncUserProfileInCollabPlaylists({
+        uid: sess.uid,
+        name: profile.name,
+        avatar: typeof body.avatar === 'string' ? profile.avatar : undefined
+      })
+    );
+    refreshSessionCookie(req, res, {
+      name: profile.name,
+      avatar: typeof body.avatar === 'string' ? profile.avatar : sess.avatar,
+      accountId: profile.accountId || sess.accountId || '',
+      verified
+    });
+  }
+
+  await Promise.allSettled(jobs);
+  res.setHeader('Cache-Control', 'no-store');
   res.json({ success: true, profile });
 }));
 
@@ -416,22 +488,28 @@ api.get('/music/suggestions', asyncHandler(async (req, res) => {
   res.json({ success: true, ...(await cachedSuggestions(q)) });
 }));
 
-function resolveStatsUser(req) {
+async function resolveStatsUser(req) {
   const sess = getSessionUser(req);
   if (sess && sess.uid) {
+    const cloud = await getUserById(sess.uid).catch(() => null);
+    const resolvedName = String(cloud?.name || sess.name || 'Pengguna Neyhra').trim().slice(0, 60);
+    const resolvedAccountId = String(cloud?.accountId || sess.accountId || '').trim().toUpperCase();
+    const resolvedAvatar = typeof cloud?.avatar === 'string' ? cloud.avatar : String(sess.avatar || '');
     return {
       userKey: String(sess.uid),
-      accountId: String(sess.accountId || '').trim().toUpperCase(),
-      name: String(sess.name || 'Pengguna Neyhra').trim().slice(0, 60),
-      handle: String(sess.handle || sess.name || '').trim().slice(0, 60),
-      avatar: String(sess.avatar || ''),
-      verified: Boolean(sess.verified)
+      accountId: resolvedAccountId,
+      name: resolvedName,
+      handle: String(sess.handle || resolvedName || '').trim().slice(0, 60),
+      avatar: resolvedAvatar,
+      avatarExplicit: typeof cloud?.avatar === 'string',
+      verified: Boolean(sess.verified || isCreatorAccount({ uid: sess.uid, accountId: resolvedAccountId, handle: resolvedName }))
     };
   }
   const acct = String(req.headers['x-nm-account-id'] || req.body?.accountId || '').trim().toUpperCase();
   const handle = String(req.headers['x-nm-handle'] || req.body?.handle || '').trim().slice(0, 60);
   const name = String(req.headers['x-nm-name'] || req.body?.name || handle).trim().slice(0, 60);
-  const avatar = String(req.body?.avatar || '').slice(0, 250000);
+  const hasBodyAvatar = typeof req.body?.avatar === 'string';
+  const avatar = hasBodyAvatar ? String(req.body.avatar).slice(0, 250000) : '';
   if (/^[A-Z0-9]{6}$/.test(acct) && handle) {
     return {
       userKey: `acct:${acct}`,
@@ -439,6 +517,7 @@ function resolveStatsUser(req) {
       name: name || handle,
       handle,
       avatar,
+      avatarExplicit: hasBodyAvatar,
       verified: false
     };
   }
@@ -446,7 +525,7 @@ function resolveStatsUser(req) {
 }
 
 api.post('/stats/heartbeat', asyncHandler(async (req, res) => {
-  const user = resolveStatsUser(req);
+  const user = await resolveStatsUser(req);
   if (!user) {
     return res.status(401).json({ success: false, tracked: false, reason: 'login_required' });
   }
@@ -456,7 +535,7 @@ api.post('/stats/heartbeat', asyncHandler(async (req, res) => {
 }));
 
 api.get('/stats/me', asyncHandler(async (req, res) => {
-  const user = resolveStatsUser(req);
+  const user = await resolveStatsUser(req);
   if (!user) {
     return res.status(401).json({ success: false, error: 'Masuk terlebih dahulu untuk melihat statistik pribadi.' });
   }
@@ -468,8 +547,10 @@ api.get('/stats/me', asyncHandler(async (req, res) => {
 api.get('/stats/leaderboard', asyncHandler(async (req, res) => {
   const sort = String(req.query.sort || 'time').toLowerCase();
   const limit = Number(req.query.limit) || 25;
+  const fresh = String(req.query.fresh || '') === '1';
   const leaderboard = await getListeningLeaderboard({ sort, limit });
-  setEdgeCache(res, 30, 120);
+  if (fresh) res.setHeader('Cache-Control', 'no-store');
+  else setEdgeCache(res, 10, 30);
   res.json({ success: true, sort, leaderboard });
 }));
 

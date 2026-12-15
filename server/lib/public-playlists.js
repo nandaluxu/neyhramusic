@@ -418,12 +418,45 @@ export async function upsertPublicProfile(payload = {}) {
   const col = await getProfilesCollection().catch(() => null);
   if (col) {
     await col.updateOne({ _id: handle }, { $set: { ...profile, _id: handle } }, { upsert: true }).catch(() => {});
+    // Keep any previous handle docs for the same account in sync so old links/lookups never show stale name/avatar
+    const sameUserOr = [];
+    if (uid) sameUserOr.push({ uid });
+    if (accountId) sameUserOr.push({ accountId });
+    if (sameUserOr.length) {
+      await col
+        .updateMany(
+          { $or: sameUserOr, _id: { $ne: handle } },
+          {
+            $set: {
+              name: profile.name,
+              avatar: profile.avatar,
+              bio: profile.bio,
+              verified: profile.verified,
+              updatedAt: profile.updatedAt
+            }
+          }
+        )
+        .catch(() => {});
+    }
     if (creatorAlias) {
       await col.updateOne({ _id: 'neyhra' }, { $set: { ...creatorAlias, _id: 'neyhra' } }, { upsert: true }).catch(() => {});
     }
   }
 
   const map = loadProfilesLocal();
+  for (const [k, existingProf] of Object.entries(map)) {
+    if (!existingProf || k === handle) continue;
+    if ((uid && existingProf.uid === uid) || (accountId && existingProf.accountId === accountId)) {
+      map[k] = {
+        ...existingProf,
+        name: profile.name,
+        avatar: profile.avatar,
+        bio: profile.bio,
+        verified: profile.verified,
+        updatedAt: profile.updatedAt
+      };
+    }
+  }
   map[handle] = profile;
   if (creatorAlias) {
     map.neyhra = {
@@ -447,7 +480,7 @@ export async function getPublicProfile(rawHandle) {
   if (col) {
     prof = await col.findOne({ _id: handle }).catch(() => null);
     if (!prof && rawAccountId.length === 6) {
-      prof = await col.findOne({ accountId: rawAccountId }).catch(() => null);
+      prof = await col.findOne({ accountId: rawAccountId }, { sort: { updatedAt: -1 } }).catch(() => null);
     }
   }
 
@@ -493,4 +526,52 @@ export async function getPublicProfile(rawHandle) {
     profile: { ...prof, verified: isVer },
     playlists
   };
+}
+
+export async function syncOwnerProfileInPublicPlaylists({ accountId = '', oldHandle = '', handle = '', name = '', avatar } = {}) {
+  const cleanAid = String(accountId || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  const cleanName = String(name || '').trim().slice(0, 40);
+  const cleanHandle = normalizeHandle(handle || cleanName);
+  const cleanOldHandle = normalizeHandle(oldHandle || '');
+  if (!cleanName && typeof avatar !== 'string') return { updated: 0 };
+  if (!cleanAid && !cleanOldHandle && !cleanHandle) return { updated: 0 };
+
+  const setFields = {};
+  if (cleanName) setFields.ownerName = cleanName;
+  if (cleanHandle) setFields.ownerHandle = cleanHandle;
+  if (typeof avatar === 'string') setFields.ownerAvatar = avatar.slice(0, 250000);
+
+  let updated = 0;
+  const col = await getMongoCollection().catch(() => null);
+  if (col) {
+    const or = [];
+    if (cleanAid) {
+      or.push({ ownerAccountId: cleanAid });
+      or.push({ ownerAccountId: cleanAid.toLowerCase() });
+    }
+    if (!cleanAid && cleanOldHandle && cleanOldHandle !== 'penggunaneyhra') {
+      or.push({ ownerHandle: cleanOldHandle });
+    }
+    if (or.length) {
+      const res = await col.updateMany({ $or: or, moderated: { $ne: true } }, { $set: setFields }).catch(() => null);
+      if (res?.modifiedCount) updated = res.modifiedCount;
+    }
+  }
+
+  const store = loadLocalStore();
+  let localChanged = false;
+  for (const [k, pl] of Object.entries(store)) {
+    if (!pl || pl.moderated) continue;
+    const plAid = String(pl.ownerAccountId || '').trim().toUpperCase();
+    const plH = normalizeHandle(pl.ownerHandle || pl.ownerName || '');
+    const matchByAid = cleanAid && plAid === cleanAid;
+    const matchByHandle = !cleanAid && cleanOldHandle && cleanOldHandle !== 'penggunaneyhra' && plH === cleanOldHandle;
+    if (matchByAid || matchByHandle) {
+      store[k] = { ...pl, ...setFields };
+      localChanged = true;
+      updated++;
+    }
+  }
+  if (localChanged) saveLocalStore(store);
+  return { updated };
 }

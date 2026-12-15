@@ -156,7 +156,9 @@ export async function recordListeningHeartbeat(user, payload = {}) {
   if (user.name) doc.name = String(user.name).slice(0, 60);
   if (user.handle) doc.handle = String(user.handle).slice(0, 60);
   if (user.accountId) doc.accountId = String(user.accountId).slice(0, 12);
-  if (typeof user.avatar === 'string' && user.avatar) doc.avatar = user.avatar.slice(0, 250000);
+  if (typeof user.avatar === 'string' && (user.avatar || user.avatarExplicit)) {
+    doc.avatar = user.avatar.slice(0, 250000);
+  }
   if (user.verified !== undefined) doc.verified = Boolean(user.verified);
 
   /* Accumulate totals */
@@ -260,6 +262,155 @@ function buildLast7Days(dailySeconds = {}) {
   return days;
 }
 
+function toEpochMs(val) {
+  if (!val) return 0;
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  const ms = new Date(val).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+async function enrichDocsWithLatestProfiles(db, docs = []) {
+  if (!db || !Array.isArray(docs) || !docs.length) return docs;
+  const userKeys = [];
+  const accountIds = [];
+  for (const d of docs) {
+    const uk = String(d?.userKey || d?._id || '').trim();
+    if (uk) userKeys.push(uk);
+    const aid = String(d?.accountId || '').trim().toUpperCase();
+    if (aid) accountIds.push(aid);
+  }
+  const uniqKeys = [...new Set(userKeys)];
+  const uniqAids = [...new Set(accountIds)];
+
+  const [usersList, profilesList] = await Promise.all([
+    uniqKeys.length
+      ? db
+          .collection('users')
+          .find({ _id: { $in: uniqKeys } }, { projection: { _id: 1, uid: 1, accountId: 1, name: 1, avatar: 1, updatedAt: 1 } })
+          .toArray()
+          .catch(() => [])
+      : [],
+    uniqKeys.length || uniqAids.length
+      ? db
+          .collection('public_profiles')
+          .find(
+            {
+              $or: [
+                ...(uniqKeys.length ? [{ uid: { $in: uniqKeys } }] : []),
+                ...(uniqAids.length ? [{ accountId: { $in: uniqAids } }] : [])
+              ]
+            },
+            { projection: { _id: 1, uid: 1, accountId: 1, handle: 1, name: 1, avatar: 1, verified: 1, updatedAt: 1 } }
+          )
+          .toArray()
+          .catch(() => [])
+      : []
+  ]);
+
+  const userById = new Map();
+  for (const u of usersList) {
+    const id = String(u.uid || u._id || '').trim();
+    if (id) userById.set(id, u);
+  }
+
+  const bestPubByUid = new Map();
+  const bestPubByAid = new Map();
+  for (const p of profilesList) {
+    const ts = toEpochMs(p.updatedAt);
+    const pUid = String(p.uid || '').trim();
+    const pAid = String(p.accountId || '').trim().toUpperCase();
+    if (pUid) {
+      const prev = bestPubByUid.get(pUid);
+      if (!prev || ts >= toEpochMs(prev.updatedAt)) bestPubByUid.set(pUid, p);
+    }
+    if (pAid) {
+      const prev = bestPubByAid.get(pAid);
+      if (!prev || ts >= toEpochMs(prev.updatedAt)) bestPubByAid.set(pAid, p);
+    }
+  }
+
+  return docs.map((d) => {
+    const uk = String(d.userKey || d._id || '').trim();
+    const aid = String(d.accountId || '').trim().toUpperCase();
+    const cloud = userById.get(uk) || null;
+    const pub = bestPubByUid.get(uk) || (aid ? bestPubByAid.get(aid) : null) || null;
+
+    const cloudTs = toEpochMs(cloud?.updatedAt);
+    const pubTs = toEpochMs(pub?.updatedAt);
+
+    let bestName = d.name || 'Pengguna Neyhra';
+    let bestAvatar = d.avatar || '';
+    let bestHandle = d.handle || '';
+    let bestVerified = Boolean(d.verified);
+
+    if (cloud && pub) {
+      const newer = pubTs >= cloudTs ? pub : cloud;
+      const older = pubTs >= cloudTs ? cloud : pub;
+      if (newer.name) bestName = String(newer.name).trim().slice(0, 60);
+      else if (older.name) bestName = String(older.name).trim().slice(0, 60);
+      if (typeof newer.avatar === 'string') bestAvatar = newer.avatar;
+      else if (typeof older.avatar === 'string') bestAvatar = older.avatar;
+      if (pub.handle) bestHandle = String(pub.handle).slice(0, 60);
+      if (pub.verified) bestVerified = true;
+    } else if (cloud) {
+      if (cloud.name) bestName = String(cloud.name).trim().slice(0, 60);
+      if (typeof cloud.avatar === 'string') bestAvatar = cloud.avatar;
+    } else if (pub) {
+      if (pub.name) bestName = String(pub.name).trim().slice(0, 60);
+      if (typeof pub.avatar === 'string') bestAvatar = pub.avatar;
+      if (pub.handle) bestHandle = String(pub.handle).slice(0, 60);
+      if (pub.verified) bestVerified = true;
+    }
+
+    return {
+      ...d,
+      name: bestName,
+      avatar: bestAvatar,
+      handle: bestHandle,
+      verified: bestVerified
+    };
+  });
+}
+
+export async function syncUserProfileInStats({ userKey = '', uid = '', accountId = '', handle = '', name = '', avatar, verified } = {}) {
+  const cleanUid = String(userKey || uid || '').trim();
+  const cleanAid = String(accountId || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  const cleanName = String(name || '').trim().slice(0, 60);
+  const cleanHandle = String(handle || '').trim().slice(0, 60);
+  if (!cleanUid && !cleanAid) return { updated: 0 };
+
+  const setFields = { updatedAt: Date.now() };
+  if (cleanName) setFields.name = cleanName;
+  if (cleanHandle) setFields.handle = cleanHandle;
+  if (cleanAid) setFields.accountId = cleanAid;
+  if (typeof avatar === 'string') setFields.avatar = avatar.slice(0, 250000);
+  if (typeof verified === 'boolean') setFields.verified = verified;
+
+  const targetKeys = new Set();
+  if (cleanUid) targetKeys.add(cleanUid);
+  if (cleanAid) targetKeys.add(`acct:${cleanAid}`);
+
+  let updated = 0;
+  for (const [k, doc] of memoryStore.entries()) {
+    if (targetKeys.has(k) || (cleanAid && String(doc?.accountId || '').toUpperCase() === cleanAid)) {
+      memoryStore.set(k, { ...doc, ...setFields });
+      updated++;
+    }
+  }
+
+  const db = isMongoConfigured() ? await getDb().catch(() => null) : null;
+  if (db) {
+    const or = [];
+    if (targetKeys.size) or.push({ _id: { $in: [...targetKeys] } });
+    if (cleanAid) or.push({ accountId: cleanAid });
+    if (or.length) {
+      const res = await db.collection(COLLECTION).updateMany({ $or: or }, { $set: setFields }).catch(() => null);
+      if (res?.modifiedCount) updated = Math.max(updated, res.modifiedCount);
+    }
+  }
+  return { updated };
+}
+
 export async function getUserListeningStats(user) {
   if (!user?.userKey) return null;
   const db = isMongoConfigured() ? await getDb().catch(() => null) : null;
@@ -269,6 +420,9 @@ export async function getUserListeningStats(user) {
   if (db) {
     const col = db.collection(COLLECTION);
     doc = await col.findOne({ _id: user.userKey });
+    if (!doc && user.accountId) {
+      doc = await col.findOne({ accountId: String(user.accountId).toUpperCase() });
+    }
     if (doc && (Number(doc.totalSeconds) || 0) > 0) {
       const ahead = await col.countDocuments({ totalSeconds: { $gt: Number(doc.totalSeconds) || 0 } });
       myRank = ahead + 1;
@@ -285,6 +439,10 @@ export async function getUserListeningStats(user) {
   }
 
   if (!doc) doc = createEmptyDoc(user);
+  else if (db) {
+    const [enriched] = await enrichDocsWithLatestProfiles(db, [doc]);
+    if (enriched) doc = enriched;
+  }
 
   const topArtists = Object.values(doc.artists || {})
     .sort((a, b) => (Number(b.seconds) || 0) - (Number(a.seconds) || 0))
@@ -350,6 +508,10 @@ export async function getListeningLeaderboard({ sort = 'time', limit = 25 } = {}
         return (b.totalSeconds || 0) - (a.totalSeconds || 0) || (b.totalPlays || 0) - (a.totalPlays || 0);
       })
       .slice(0, safeLimit);
+  }
+
+  if (db && docs.length) {
+    docs = await enrichDocsWithLatestProfiles(db, docs);
   }
 
   return docs.map((d, idx) => {

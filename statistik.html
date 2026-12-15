@@ -331,12 +331,12 @@
         });
       }
 
-      async function loadLeaderboard() {
+      async function loadLeaderboard(fresh = false) {
         const refreshBtn = document.getElementById('lbRefreshBtn');
         refreshBtn?.classList.add('is-spinning');
         leaderboardRoot.innerHTML = `<div class="state-box"><div class="state-title">Memuat leaderboard...</div><p class="state-desc">Mengambil peringkat pendengar teratas.</p></div>`;
         try {
-          const res = await NM_API.statsLeaderboard(currentSort, 30);
+          const res = await NM_API.statsLeaderboard(currentSort, 30, Boolean(fresh));
           const list = Array.isArray(res?.leaderboard) ? res.leaderboard : [];
           if (!list.length) {
             leaderboardRoot.innerHTML = `
@@ -438,14 +438,21 @@
           loadLeaderboard();
         });
       });
-      document.getElementById('lbRefreshBtn')?.addEventListener('click', loadLeaderboard);
+      document.getElementById('lbRefreshBtn')?.addEventListener('click', () => loadLeaderboard(true));
       let lastLoginState = Boolean(NM.isLoggedIn?.());
+      const profileSig = () => {
+        const p = NM.getProfile?.() || {};
+        return `${p.name || ''}|${p.avatar || ''}`;
+      };
+      let lastProfileSig = profileSig();
       const onAuthMaybeChanged = () => {
         const now = Boolean(NM.isLoggedIn?.());
-        if (now !== lastLoginState) {
+        const nextSig = profileSig();
+        if (now !== lastLoginState || nextSig !== lastProfileSig) {
           lastLoginState = now;
-          if (currentTab === 'me') loadMyStats();
-          else loadLeaderboard();
+          lastProfileSig = nextSig;
+          if (currentTab === 'me') loadMyStats(true);
+          else loadLeaderboard(true);
         }
       };
       document.addEventListener('nm:profile', onAuthMaybeChanged);
