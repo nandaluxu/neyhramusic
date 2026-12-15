@@ -960,6 +960,22 @@
       postJson(`/api/playlists/public/${encodeURIComponent(id)}/view`, viewer, { timeoutMs: 8000 }),
     publicProfile: (handle) => request(`/api/users/${encodeURIComponent(handle)}`, {}, { timeoutMs: 10000 }),
     savePublicProfile: (payload) => postJson('/api/users/profile', payload, { timeoutMs: 10000 }),
+    moderateUserProfile: async (payload, opts = {}) => {
+      const headers = { 'Content-Type': 'application/json' };
+      if (opts.accountId) headers['X-NM-Account-Id'] = String(opts.accountId);
+      if (opts.handle) headers['X-NM-Handle'] = String(opts.handle);
+      const res = await fetch('/api/admin/users/moderate', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload || {}),
+        credentials: 'same-origin'
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        throw new Error(data.error || data.message || `HTTP ${res.status}`);
+      }
+      return data;
+    },
     uploadMedia: ({ dataUrl, oldUrl = '', kind = 'img' }) =>
       postJson('/api/media/upload', { dataUrl, oldUrl, kind }, { timeoutMs: 25000 }),
     deleteMedia: (urls) =>

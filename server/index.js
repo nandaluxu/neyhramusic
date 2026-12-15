@@ -25,7 +25,7 @@ import {
 import * as music from './scrapers/music.js';
 import { getSyncedLyrics, normalizeLyricsSource, translateLyricLines } from './scrapers/lyrics.js';
 import { getSongChords } from './scrapers/chords.js';
-import { upsertTracksCatalog, findTracksInDb, normalizeTrackTitle, getUserById, syncUserData } from './lib/db.js';
+import { upsertTracksCatalog, findTracksInDb, normalizeTrackTitle, getUserById, syncUserData, getDb } from './lib/db.js';
 import { resolveVerifiedAudio, fetchFromCachedCandidate } from './scrapers/stream-resolver.js';
 import { importExternalPlaylist } from './scrapers/playlist-import.js';
 import {
@@ -286,6 +286,21 @@ api.post('/playlists/collab', asyncHandler(async (req, res) => {
   const sess = await resolveFreshSessionUser(req);
   if (!sess?.uid) throw new HttpError('Silakan masuk akun untuk membuat playlist kolaboratif.', 401);
   const { playlistId = '', name = '', description = '', tracks = [] } = req.body || {};
+  if (playlistId) {
+    const existingPub = await getPublicPlaylist(playlistId).catch(() => null);
+    if (existingPub) {
+      const pubAid = String(existingPub.ownerAccountId || '').trim().toUpperCase();
+      const myAid = String(sess.accountId || '').trim().toUpperCase();
+      const pubHandle = String(existingPub.ownerHandle || existingPub.ownerName || '').trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '');
+      const myHandle = String(sess.name || '').trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '');
+      const isCreator = isCreatorAccount({ uid: sess.uid, accountId: myAid, handle: myHandle });
+      const ownsByAid = Boolean(pubAid && myAid && pubAid === myAid);
+      const ownsByHandle = Boolean(!pubAid && pubHandle && myHandle && pubHandle === myHandle);
+      if (!isCreator && !ownsByAid && !ownsByHandle) {
+        throw new HttpError('Hanya pemilik playlist yang dapat mengaktifkan mode kolaboratif.', 403);
+      }
+    }
+  }
   const playlist = await createOrEnableCollabPlaylist({
     owner: { uid: sess.uid, name: sess.name || 'Pengguna', avatar: sess.avatar || '' },
     playlistId,
@@ -442,6 +457,134 @@ api.post('/users/profile', asyncHandler(async (req, res) => {
   await Promise.allSettled(jobs);
   res.setHeader('Cache-Control', 'no-store');
   res.json({ success: true, profile });
+}));
+
+/* Verified Creator Moderation: update another user's display name and/or avatar everywhere */
+api.post('/admin/users/moderate', asyncHandler(async (req, res) => {
+  const sess = getSessionUser(req);
+  const hdrAccountId = String(req.headers['x-nm-account-id'] || '').trim();
+  const hdrHandle = String(req.headers['x-nm-handle'] || '').trim();
+  const allowedBySession = sess
+    ? isCreatorAccount({ uid: sess.uid, accountId: sess.accountId, handle: sess.name })
+    : false;
+  const allowedByHeader = isCreatorAccount({ accountId: hdrAccountId, handle: hdrHandle });
+  if (!allowedBySession && !allowedByHeader) {
+    throw new HttpError('Hanya akun kreator terverifikasi yang dapat memoderasi profil pengguna lain.', 403);
+  }
+
+  const body = req.body || {};
+  let targetUid = String(body.targetUid || '').trim();
+  let targetAccountId = String(body.targetAccountId || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  let targetHandle = String(body.targetHandle || '').trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '').slice(0, 32);
+  const nextName = typeof body.name === 'string' ? body.name.trim().slice(0, 40) : '';
+  const hasAvatar = typeof body.avatar === 'string';
+  const nextAvatar = hasAvatar ? body.avatar.slice(0, 250000) : undefined;
+
+  if (!targetUid && !targetAccountId && !targetHandle) {
+    throw new HttpError('Target pengguna tidak valid.', 400);
+  }
+  if (!nextName && !hasAvatar) {
+    throw new HttpError('Isi nama baru atau perubahan foto profil.', 400);
+  }
+
+  const db = await getDb().catch(() => null);
+  let existingUser = null;
+  let existingProf = null;
+  let existingStats = null;
+
+  if (db) {
+    const orUser = [];
+    if (targetUid) orUser.push({ _id: targetUid });
+    if (targetAccountId) orUser.push({ accountId: targetAccountId });
+    if (orUser.length) {
+      existingUser = await db.collection('users').findOne({ $or: orUser }).catch(() => null);
+    }
+
+    const orProf = [];
+    if (targetUid || existingUser?.uid) orProf.push({ uid: targetUid || existingUser.uid });
+    if (targetAccountId || existingUser?.accountId) orProf.push({ accountId: targetAccountId || existingUser.accountId });
+    if (targetHandle) orProf.push({ _id: targetHandle });
+    if (orProf.length) {
+      existingProf = await db.collection('public_profiles').findOne({ $or: orProf }, { sort: { updatedAt: -1 } }).catch(() => null);
+    }
+
+    const orStats = [];
+    if (targetUid || existingUser?.uid) orStats.push({ _id: targetUid || existingUser.uid });
+    if (targetAccountId || existingUser?.accountId) {
+      const aid = targetAccountId || existingUser.accountId;
+      orStats.push({ _id: `acct:${aid}` }, { accountId: aid });
+    }
+    if (orStats.length) {
+      existingStats = await db.collection('listening_stats').findOne({ $or: orStats }).catch(() => null);
+    }
+  }
+
+  targetUid = targetUid || existingUser?.uid || existingProf?.uid || (existingStats?._id && !String(existingStats._id).startsWith('acct:') ? String(existingStats._id) : '');
+  targetAccountId = targetAccountId || existingUser?.accountId || existingProf?.accountId || existingStats?.accountId || '';
+  const oldHandle = targetHandle || existingProf?.handle || existingStats?.handle || existingUser?.name || '';
+
+  const resolvedName = nextName || existingProf?.name || existingUser?.name || existingStats?.name || 'Pengguna Neyhra';
+  const resolvedAvatar = hasAvatar
+    ? nextAvatar
+    : (typeof existingProf?.avatar === 'string' ? existingProf.avatar : (existingUser?.avatar || existingStats?.avatar || ''));
+  const resolvedHandle = resolvedName.toLowerCase().replace(/[^a-z0-9_.-]/g, '').slice(0, 32) || oldHandle || targetAccountId.toLowerCase() || 'pengguna';
+
+  const profile = await upsertPublicProfile({
+    uid: targetUid,
+    accountId: targetAccountId,
+    handle: resolvedHandle,
+    name: resolvedName,
+    avatar: resolvedAvatar,
+    bio: existingProf?.bio || 'Pendengar NeyhraMusic',
+    following: Array.isArray(existingProf?.following) ? existingProf.following : []
+  });
+
+  const jobs = [
+    syncUserProfileInStats({
+      userKey: targetUid,
+      accountId: targetAccountId,
+      handle: resolvedHandle,
+      name: resolvedName,
+      avatar: hasAvatar ? nextAvatar : undefined
+    }),
+    syncOwnerProfileInPublicPlaylists({
+      accountId: targetAccountId,
+      oldHandle,
+      handle: resolvedHandle,
+      name: resolvedName,
+      avatar: hasAvatar ? nextAvatar : undefined
+    })
+  ];
+
+  if (targetUid) {
+    const cloudPatch = {};
+    if (nextName) cloudPatch.name = resolvedName;
+    if (hasAvatar) cloudPatch.avatar = nextAvatar;
+    if (Object.keys(cloudPatch).length) {
+      jobs.push(syncUserData(targetUid, cloudPatch));
+    }
+    jobs.push(
+      syncUserProfileInCollabPlaylists({
+        uid: targetUid,
+        name: resolvedName,
+        avatar: hasAvatar ? nextAvatar : undefined
+      })
+    );
+  }
+
+  await Promise.allSettled(jobs);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    success: true,
+    profile: {
+      ...(profile || {}),
+      uid: targetUid,
+      accountId: targetAccountId,
+      handle: resolvedHandle,
+      name: resolvedName,
+      avatar: resolvedAvatar
+    }
+  });
 }));
 
 api.get('/music/home', asyncHandler(async (req, res) => {

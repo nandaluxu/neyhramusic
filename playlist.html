@@ -483,7 +483,9 @@
         plTitleEl.title = !canEdit ? '' : 'Klik untuk ubah nama & detail playlist';
         const mins = totalMinutes(tracks);
         plMetaEl.textContent = `${tracks.length} lagu${mins ? ` · ${mins} mnt` : ''}${pl.desc ? ` · ${pl.desc}` : ''}`;
-        plAddToggleBtn.hidden = !canEdit;
+        plAddToggleBtn.hidden = !canEdit && !collabTokenParam;
+        const collabBtnEl = document.getElementById('plCollabBtn');
+        if (collabBtnEl) collabBtnEl.hidden = isLikedPage || (!canEdit && !collabTokenParam);
         const covBtn = document.getElementById('plCoverEditBtn');
         const banBtn = document.getElementById('plBannerEditBtn');
         if (covBtn) covBtn.hidden = !canEdit;
@@ -1026,13 +1028,20 @@
       const plCollabEnableBtn = document.getElementById('plCollabEnableBtn');
       const plCollabDisableBtn = document.getElementById('plCollabDisableBtn');
 
+      function isCollabOwnerFor(col) {
+        if (isOwnedLocally() && !collabTokenParam) return true;
+        const myUid = NM.getProfile?.().uid || '';
+        return Boolean(col && col.ownerUid && myUid && col.ownerUid === myUid);
+      }
+
       function renderCollabDialogState(col) {
         if (!plCollabDialog) return;
         const hasCol = Boolean(col && col.token);
+        const canManageCollab = isCollabOwnerFor(col);
         if (plCollabLinkBox) plCollabLinkBox.hidden = !hasCol;
         if (plCollabMembers) plCollabMembers.hidden = !hasCol;
-        if (plCollabEnableBtn) plCollabEnableBtn.hidden = hasCol;
-        if (plCollabDisableBtn) plCollabDisableBtn.hidden = !hasCol;
+        if (plCollabEnableBtn) plCollabEnableBtn.hidden = hasCol || !isOwnedLocally() || isLikedPage;
+        if (plCollabDisableBtn) plCollabDisableBtn.hidden = !hasCol || !canManageCollab;
         if (hasCol) {
           const inviteUrl = `${window.location.origin}/playlist?collab=${encodeURIComponent(col.token)}`;
           if (plCollabLinkInput) plCollabLinkInput.value = inviteUrl;
@@ -1046,6 +1055,10 @@
 
       async function openCollabDialog() {
         if (!plCollabDialog) return;
+        if (!isOwnedLocally() && !collabTokenParam) {
+          NM.toast('Hanya pemilik playlist yang dapat mengaktifkan kolaborasi.');
+          return;
+        }
         const active = getActivePlaylist();
         if (collabPlaylist) {
           renderCollabDialogState(collabPlaylist);
@@ -1067,6 +1080,10 @@
       });
 
       plCollabEnableBtn?.addEventListener('click', async () => {
+        if (!isOwnedLocally() || isLikedPage) {
+          NM.toast('Hanya pemilik playlist yang dapat mengaktifkan kolaborasi.');
+          return;
+        }
         const active = getActivePlaylist();
         plCollabEnableBtn.disabled = true;
         try {

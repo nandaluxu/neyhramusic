@@ -678,6 +678,7 @@
     try {
       const p = JSON.parse(localStorage.getItem(PROFILE_KEY) || '{}');
       return {
+        uid: String(p.uid || '').trim(),
         name: String(p.name || '').trim(),
         handle: String(p.handle || '').trim().toLowerCase(),
         accountId: String(p.accountId || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6),
@@ -847,19 +848,59 @@
   let catalog = [];
 
   /* Real HTML5 audio element tuned for mobile (iOS Safari / Android Chrome / background playback) */
-  const audio = new Audio();
+  const audio = document.createElement('audio');
   audio.preload = 'auto';
   audio.playsInline = true;
+  audio.hidden = true;
   audio.setAttribute('playsinline', '');
+  audio.setAttribute('webkit-playsinline', '');
+  audio.setAttribute('x-webkit-airplay', 'allow');
+  audio.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(audio);
+
   const SILENT_WAV = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+  /* Background transition keepalive bridge: keeps mobile OS audio session alive while resolving next track URL */
+  const bgKeepAliveAudio = document.createElement('audio');
+  bgKeepAliveAudio.src = SILENT_WAV;
+  bgKeepAliveAudio.loop = true;
+  bgKeepAliveAudio.playsInline = true;
+  bgKeepAliveAudio.hidden = true;
+  bgKeepAliveAudio.volume = 0.001;
+  bgKeepAliveAudio.setAttribute('playsinline', '');
+  bgKeepAliveAudio.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(bgKeepAliveAudio);
+
   let audioUnlocked = false;
   let loadedTrackId = null;
   let isStartingPlayback = false;
   let hasStartedPlaying = false;
+  let intentionalPause = false;
+  let lastMediaMetaKey = '';
   let pendingSeekPos = 0;
   let prefetchTimer = null;
   let stallTimer = null;
+  let bgBridgeTimer = null;
   let loadSeq = 0;
+
+  function startBgAudioBridge() {
+    if (!document.hidden || !S.playing) return;
+    clearTimeout(bgBridgeTimer);
+    try {
+      if (bgKeepAliveAudio.paused) {
+        const p = bgKeepAliveAudio.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      }
+      bgBridgeTimer = setTimeout(stopBgAudioBridge, 25000);
+    } catch {}
+  }
+
+  function stopBgAudioBridge() {
+    clearTimeout(bgBridgeTimer);
+    bgBridgeTimer = null;
+    try {
+      if (!bgKeepAliveAudio.paused) bgKeepAliveAudio.pause();
+    } catch {}
+  }
 
   function isDummySilentSrc() {
     return !audio.src || audio.src === SILENT_WAV || audio.src.startsWith('data:audio/wav');
@@ -1853,10 +1894,11 @@
         S.user = u.name || u.email || 'User';
         const curP = loadProfile();
         saveProfile({
+          uid: u.uid || curP.uid || '',
           name: u.name || S.user,
           handle: (u.name || S.user).toLowerCase().replace(/\s+/g, ''),
           accountId: u.accountId || curP.accountId || generateAccountId(),
-          avatar: u.avatar || curP.avatar,
+          avatar: typeof u.avatar === 'string' ? u.avatar : curP.avatar,
           verified: Boolean(u.verified || curP.verified)
         });
         window.dispatchEvent(new CustomEvent('nm:profile-updated'));
@@ -4911,12 +4953,16 @@
     syncFullCoverAndMeta();
     if ('mediaSession' in navigator && t) {
       try {
-        navigator.mediaSession.metadata = new MediaMetadata({
-          title: t.t,
-          artist: t.a,
-          album: t.al || 'NeyhraMusic',
-          artwork: t.img ? [{ src: t.img, sizes: '512x512', type: 'image/jpeg' }] : []
-        });
+        const metaKey = `${t.id || ''}|${t.t || ''}|${t.a || ''}|${t.img || ''}`;
+        if (metaKey !== lastMediaMetaKey) {
+          lastMediaMetaKey = metaKey;
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: t.t,
+            artist: t.a,
+            album: t.al || 'NeyhraMusic',
+            artwork: t.img ? [{ src: t.img, sizes: '512x512', type: 'image/jpeg' }] : []
+          });
+        }
         navigator.mediaSession.playbackState = S.playing ? 'playing' : 'paused';
       } catch (e) {}
     }
@@ -4977,10 +5023,11 @@
         return false;
       }
       if (err?.name === 'NotAllowedError') {
+        stopBgAudioBridge();
         setPlayerStatus('Klik tombol Putar untuk memulai audio.');
         S.playing = false;
         syncChordButtonsVisibility();
-  paint();
+        paint();
         return false;
       }
       throw err;
@@ -5093,7 +5140,7 @@
       ) {
         await NM_API.preloadTrackAudio(currentId).catch(() => null);
       }
-    }, 4000);
+    }, 1500);
   }
 
   function clearStallWatchdog() {
@@ -5116,8 +5163,9 @@
 
   async function recoverAudioStream(trackId, resumePos = 0) {
     if (!trackId || cur()?.id !== trackId || !S.playing || isStartingPlayback) return;
-    if (retryStage >= 2) return;
+    if (retryStage >= 3) return;
     retryStage++;
+    startBgAudioBridge();
     if (typeof window.NM_API?.evictCachedAudio === 'function') {
       window.NM_API.evictCachedAudio(trackId);
     } else if (typeof window.NM_API?.invalidateAudioUrl === 'function') {
@@ -5185,17 +5233,22 @@
           else pendingSeekPos = targetPos;
         }
         if (S.playing) {
+          intentionalPause = false;
           safeAudioPlay(loadSeq).catch(() => {
             setPlayerStatus('');
           });
         } else {
+          intentionalPause = true;
+          stopBgAudioBridge();
           audio.pause();
         }
         return;
       }
 
       const seq = ++loadSeq;
+      intentionalPause = false;
       isStartingPlayback = true;
+      startBgAudioBridge();
       hasStartedPlaying = false;
       retriedTrackId = null;
       retryStage = 0;
@@ -5561,6 +5614,8 @@
   audio.addEventListener('playing', () => {
     if (!loadedTrackId || isDummySilentSrc()) return;
     hasStartedPlaying = true;
+    intentionalPause = false;
+    stopBgAudioBridge();
     applyPlaybackRate();
     nmPlayerEl?.classList.remove('is-buffering');
     clearStallWatchdog();
@@ -5621,6 +5676,7 @@
     getProfile() {
       const p = loadProfile();
       return {
+        uid: p.uid || '',
         name: p.name || S.user || 'Pengguna Neyhra',
         handle: p.handle || String(S.user || '').trim().toLowerCase(),
         accountId: p.accountId || '',
@@ -5830,6 +5886,8 @@
         return false;
       }
       S.playing = !S.playing;
+      intentionalPause = !S.playing;
+      if (!S.playing) stopBgAudioBridge();
       paint();
       save();
       if (cur().id && window.NM_API) {
@@ -6598,7 +6656,31 @@
   window.addEventListener('beforeunload', save);
   window.addEventListener('pagehide', save);
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') save();
+    if (document.visibilityState === 'hidden') {
+      save();
+      if (S.playing && !audio.paused && !isDummySilentSrc()) {
+        updateMediaSessionPosition();
+      }
+    } else if (document.visibilityState === 'visible') {
+      // Auto-recover if mobile OS or transient network drop paused/stalled audio while S.playing was true
+      if (S.playing && !intentionalPause && loadedTrackId && !isStartingPlayback && !isDummySilentSrc()) {
+        if (audio.ended) {
+          go(1);
+        } else if (audio.paused && audio.readyState >= 2) {
+          audio.play().catch(() => {
+            recoverAudioStream(loadedTrackId, audio.currentTime || S.pos || 0);
+          });
+        } else if (audio.paused || audio.readyState < 2) {
+          recoverAudioStream(loadedTrackId, audio.currentTime || S.pos || 0);
+        }
+      }
+    }
+  });
+  window.addEventListener('online', () => {
+    if (S.playing && !intentionalPause && loadedTrackId && !isStartingPlayback && (audio.paused || audio.readyState < 2)) {
+      retryStage = 0;
+      recoverAudioStream(loadedTrackId, audio.currentTime || S.pos || 0);
+    }
   });
 
   // Hover / touch intent pre-resolve: saat kursor hover 150ms atau jari menyentuh baris lagu, langsung hangatkan URL stream
@@ -6622,8 +6704,30 @@
 
   if ('mediaSession' in navigator) {
     try {
-      navigator.mediaSession.setActionHandler('play', () => NM.toggle());
-      navigator.mediaSession.setActionHandler('pause', () => NM.toggle());
+      navigator.mediaSession.setActionHandler('play', () => {
+        if (!cur()) return;
+        intentionalPause = false;
+        S.playing = true;
+        paint();
+        save();
+        startPlayback(false);
+      });
+      navigator.mediaSession.setActionHandler('pause', () => {
+        intentionalPause = true;
+        S.playing = false;
+        stopBgAudioBridge();
+        audio.pause();
+        paint();
+        save();
+      });
+      navigator.mediaSession.setActionHandler('stop', () => {
+        intentionalPause = true;
+        S.playing = false;
+        stopBgAudioBridge();
+        audio.pause();
+        paint();
+        save();
+      });
       navigator.mediaSession.setActionHandler('previoustrack', () => go(-1));
       navigator.mediaSession.setActionHandler('nexttrack', () => go(1));
       navigator.mediaSession.setActionHandler('seekto', (details) => {

@@ -184,7 +184,25 @@
       const VERIFIED_NAMES = new Set(['neyhra', 'nanda', 'nandaluxu1']);
       const targetUserParam = (new URLSearchParams(window.location.search).get('user') || '').trim().toLowerCase();
       let isViewingOther = false;
+      let remoteProfileData = null;
       let topTracks = [];
+
+      function isViewerVerifiedMod() {
+        const selfProf = NM.getProfile ? NM.getProfile() : {};
+        return (
+          Boolean(selfProf.verified) ||
+          VERIFIED_NAMES.has(String(selfProf.handle || '').trim().toLowerCase()) ||
+          VERIFIED_NAMES.has(String(selfProf.name || '').trim().toLowerCase())
+        );
+      }
+
+      function getModAuthOpts() {
+        const selfProf = NM.getProfile ? NM.getProfile() : {};
+        return {
+          accountId: selfProf.accountId || '',
+          handle: selfProf.handle || selfProf.name || ''
+        };
+      }
 
       function syncSelfPublicProfile(oldHandle = '') {
         if (!window.NM_API) return;
@@ -350,7 +368,17 @@
       }
 
       function openEditProfile() {
-        if (isViewingOther) return;
+        if (isViewingOther) {
+          if (!isViewerVerifiedMod() || !remoteProfileData) return;
+          const dlgTitle = document.getElementById('profEditDialogTitle');
+          if (dlgTitle) dlgTitle.textContent = 'Moderasi Profil Pengguna';
+          editNameInput.value = remoteProfileData.name || '';
+          editDialog.showModal();
+          editNameInput.focus();
+          return;
+        }
+        const dlgTitle = document.getElementById('profEditDialogTitle');
+        if (dlgTitle) dlgTitle.textContent = 'Edit Profil';
         editNameInput.value = NM.getProfile().name;
         editDialog.showModal();
         editNameInput.focus();
@@ -379,19 +407,64 @@
         try {
           NM.toast('Mengunggah foto profil...');
           const dataUrl = await NM.resizeImageFile(file, 360, 360, 0.85);
-          const oldUrl = NM.getProfile().avatar || '';
-          const uploaded = await NM_API.uploadMedia({ dataUrl, oldUrl, kind: 'pfp' });
-          NM.setProfile({ avatar: uploaded.url });
-          renderProfileHeader();
-          syncSelfPublicProfile();
-          NM.toast('Foto profil diperbarui.');
+          if (isViewingOther) {
+            if (!isViewerVerifiedMod() || !remoteProfileData) return;
+            const uploaded = await NM_API.uploadMedia({ dataUrl, oldUrl: remoteProfileData.avatar || '', kind: 'pfp' });
+            const res = await NM_API.moderateUserProfile(
+              {
+                targetUid: remoteProfileData.uid || '',
+                targetAccountId: remoteProfileData.accountId || '',
+                targetHandle: remoteProfileData.handle || targetUserParam,
+                avatar: uploaded.url
+              },
+              getModAuthOpts()
+            );
+            if (res?.profile) {
+              remoteProfileData = { ...remoteProfileData, ...res.profile };
+              pfpImg.src = remoteProfileData.avatar;
+              pfpImg.hidden = false;
+              pfpInitial.hidden = true;
+            }
+            NM.toast('Foto profil pengguna diperbarui (Moderasi).');
+          } else {
+            const oldUrl = NM.getProfile().avatar || '';
+            const uploaded = await NM_API.uploadMedia({ dataUrl, oldUrl, kind: 'pfp' });
+            NM.setProfile({ avatar: uploaded.url });
+            renderProfileHeader();
+            syncSelfPublicProfile();
+            NM.toast('Foto profil diperbarui.');
+          }
         } catch (err) {
           NM.toast(err.message || 'Gagal memuat foto.');
         }
         pfpFile.value = '';
       });
 
-      document.getElementById('profRemovePfpBtn').addEventListener('click', () => {
+      document.getElementById('profRemovePfpBtn').addEventListener('click', async () => {
+        if (isViewingOther) {
+          if (!isViewerVerifiedMod() || !remoteProfileData) return;
+          try {
+            if (remoteProfileData.avatar) NM_API.deleteMedia([remoteProfileData.avatar]);
+            const res = await NM_API.moderateUserProfile(
+              {
+                targetUid: remoteProfileData.uid || '',
+                targetAccountId: remoteProfileData.accountId || '',
+                targetHandle: remoteProfileData.handle || targetUserParam,
+                avatar: ''
+              },
+              getModAuthOpts()
+            );
+            if (res?.profile) remoteProfileData = { ...remoteProfileData, ...res.profile, avatar: '' };
+            pfpImg.hidden = true;
+            pfpInitial.hidden = false;
+            pfpInitial.textContent = ((remoteProfileData?.name || 'N')[0] || 'N').toUpperCase();
+            editDialog.close();
+            NM.toast('Foto profil pengguna dihapus (Moderasi).');
+          } catch (err) {
+            NM.toast(err.message || 'Gagal menghapus foto profil pengguna.');
+          }
+          return;
+        }
         const oldUrl = NM.getProfile().avatar || '';
         if (oldUrl) NM_API.deleteMedia([oldUrl]);
         NM.setProfile({ avatar: '' });
@@ -401,10 +474,37 @@
         NM.toast('Foto profil dihapus.');
       });
 
-      editForm.addEventListener('submit', (e) => {
+      editForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         const nextName = (editNameInput.value || '').trim();
         if (!nextName) return;
+        if (isViewingOther) {
+          if (!isViewerVerifiedMod() || !remoteProfileData) return;
+          try {
+            const res = await NM_API.moderateUserProfile(
+              {
+                targetUid: remoteProfileData.uid || '',
+                targetAccountId: remoteProfileData.accountId || '',
+                targetHandle: remoteProfileData.handle || targetUserParam,
+                name: nextName
+              },
+              getModAuthOpts()
+            );
+            if (res?.profile) {
+              remoteProfileData = { ...remoteProfileData, ...res.profile };
+              document.title = `${remoteProfileData.name} · Profil · NeyhraMusic`;
+              nameText.textContent = remoteProfileData.name;
+              if (!remoteProfileData.avatar) {
+                pfpInitial.textContent = (remoteProfileData.name[0] || 'N').toUpperCase();
+              }
+            }
+            editDialog.close();
+            NM.toast('Nama pengguna diperbarui (Moderasi).');
+          } catch (err) {
+            NM.toast(err.message || 'Gagal memoderasi nama pengguna.');
+          }
+          return;
+        }
         const prevProf = NM.getProfile();
         const prevHandle = prevProf.handle || prevProf.name || '';
         NM.setProfile({ name: nextName });
@@ -416,17 +516,22 @@
 
       async function loadRemotePublicProfile(handle) {
         isViewingOther = true;
-        pfpEditBtn.hidden = true;
-        editBtn.hidden = true;
-        namePencil.hidden = true;
-        nameEl.classList.remove('is-editable');
-        nameEl.removeAttribute('title');
+        remoteProfileData = null;
+        const canMod = isViewerVerifiedMod();
+        pfpEditBtn.hidden = !canMod;
+        editBtn.hidden = !canMod;
+        if (canMod) editBtn.textContent = 'Moderasi Profil';
+        namePencil.hidden = !canMod;
+        nameEl.classList.toggle('is-editable', canMod);
+        if (canMod) nameEl.title = 'Klik untuk memoderasi nama pengguna';
+        else nameEl.removeAttribute('title');
         topArtistsSec.hidden = true;
         topTracksSec.hidden = true;
 
         try {
           const res = await NM_API.publicProfile(handle);
           const p = res.profile;
+          remoteProfileData = p;
           const pls = res.playlists || [];
           const fol = p.following || [];
           document.title = `${p.name} · Profil · NeyhraMusic`;
@@ -476,8 +581,10 @@
           loadRemotePublicProfile(targetUserParam);
         } else {
           isViewingOther = false;
+          remoteProfileData = null;
           pfpEditBtn.hidden = false;
           editBtn.hidden = false;
+          editBtn.textContent = 'Edit Profil';
           namePencil.hidden = false;
           nameEl.classList.add('is-editable');
           renderProfileHeader();
