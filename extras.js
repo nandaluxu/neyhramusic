@@ -946,6 +946,8 @@
     themeId = 'obsidian',
     lyricAnim = 'wipe',
     lyricBlur = true,
+    videoLayout = 'card',
+    linesPerView = 3,
     wordSynced = false,
     fps = 60,
     synced = false,
@@ -954,6 +956,8 @@
     onProgress = null
   }) {
     const targetFps = Number(fps) >= 50 ? 60 : 30;
+    const layoutMode = videoLayout === 'scroll' ? 'scroll' : 'card';
+    const perView = Math.max(1, Math.min(5, Math.round(Number(linesPerView) || 3)));
     const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
       || Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     const codec = pickBestVideoMime();
@@ -1029,9 +1033,9 @@
           ? lastItem.endSec
           : (Number(lastItem.startSec) || firstStart) + 3.2);
       clipStart = Math.max(0, firstStart - 0.35);
-      clipDur = Math.max(6, Math.min(28, (lastEnd - clipStart) + 1.5));
+      clipDur = Math.max(6, Math.min(60, (lastEnd - clipStart) + 1.5));
     } else {
-      clipDur = Math.max(8, Math.min(18, items.length * 3.5));
+      clipDur = Math.max(8, Math.min(36, items.length * 3.2));
     }
     if (clipStart + clipDur > audioDur) {
       clipStart = Math.max(0, audioDur - clipDur);
@@ -1056,8 +1060,8 @@
     const cardW = W - 96;
     const cardH = H - 116;
     const textMaxW = cardW - 92;
-    const lineCount = items.length;
-    const fontSize = lineCount <= 2 ? 36 : lineCount <= 3 ? 31 : lineCount === 4 ? 27 : 24;
+    const visibleSlots = Math.min(perView, Math.max(1, items.length));
+    const fontSize = visibleSlots <= 1 ? 38 : visibleSlots === 2 ? 34 : visibleSlots === 3 ? 30 : visibleSlots === 4 ? 26 : 23;
     const lineH = Math.round(fontSize * 1.38);
     const blockGap = Math.round(fontSize * 0.62);
 
@@ -1109,6 +1113,18 @@
         wrapped: wordRows.length ? wordRows : wrapCanvasText(ctx, it.text, textMaxW)
       };
     });
+
+    // Pre-compute virtual stack coordinates for centered Auto Scroll mode
+    let stackCursor = 0;
+    for (let i = 0; i < wrappedItems.length; i++) {
+      const it = wrappedItems[i];
+      const h = Math.max(1, it.wordRows.length) * lineH;
+      it.stackY = stackCursor;
+      it.blockH = h;
+      it.centerY = stackCursor + h * 0.5;
+      stackCursor += h + blockGap;
+    }
+    let smoothCameraY = wrappedItems.length ? wrappedItems[0].centerY : 0;
 
     // Pre-bake GPU blurred album cover backdrop once via WebGL (OpenGL ES) so 60fps mobile stays silky
     let prebakedBlurBg = null;
@@ -1315,143 +1331,195 @@
         activeIdx = Math.min(wrappedItems.length - 1, Math.floor(prog * wrappedItems.length));
       }
 
-      // 5. Draw lyrics centered vertically with active lyricAnim + per-word sync
-      const bodyTop = headY + covSize + 52;
+      // 5. Draw lyrics — supports 'scroll' (centered Auto Scroll) and 'card' (paged fixed block per `perView`)
+      const bodyTop = headY + covSize + 48;
       const bodyBottom = cardY + cardH - 156;
-      const totalH = wrappedItems.reduce((acc, it) => acc + it.wordRows.length * lineH, 0) + Math.max(0, wrappedItems.length - 1) * blockGap;
-      let curY = bodyTop + Math.max(10, (bodyBottom - bodyTop - totalH) / 2) + fontSize;
-
+      const bodyH = Math.max(120, bodyBottom - bodyTop);
+      const viewportMidY = bodyTop + bodyH * 0.5;
       const easeOutCubic = (t) => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3);
 
-      ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
-      for (let i = 0; i < wrappedItems.length; i++) {
-        const it = wrappedItems[i];
+      // Helper to render one lyric item at baseline Y = baseY
+      const renderLyricItem = (it, i, baseY, extraAlpha = 1) => {
+        if (extraAlpha <= 0.01) return;
         const isActive = i === activeIdx;
         const isPast = i < activeIdx;
+        const dist = Math.abs(i - activeIdx);
         const lineAge = absAudioSec - (Number(it.lineStartSec) || 0);
         const lineEnter = easeOutCubic(lineAge / 0.28);
-
-        ctx.save();
-
-        // Line-level offset matching active animation mode
         const lineDx = (isActive && animMode === 'slide') ? (8 * lineEnter) : 0;
 
+        ctx.save();
         if (isActive) {
-          // Subtle glowing left bar for currently sung line
-          const blockH = it.wordRows.length * lineH;
           ctx.fillStyle = th.accent;
-          ctx.globalAlpha = 0.35 + 0.65 * lineEnter;
-          roundRectPath(ctx, headX - 16 + lineDx * 0.5, curY - fontSize + 4, 4, Math.max(20, (blockH - 6) * (0.4 + 0.6 * lineEnter)), 2);
+          ctx.globalAlpha = (0.35 + 0.65 * lineEnter) * extraAlpha;
+          roundRectPath(ctx, headX - 16 + lineDx * 0.5, baseY - fontSize + 4, 4, Math.max(20, (it.blockH - 6) * (0.4 + 0.6 * lineEnter)), 2);
           ctx.fill();
           ctx.globalAlpha = 1;
         }
 
-        const dist = Math.abs(i - activeIdx);
         if (!isActive && it.blurSprites) {
-          // Depth-of-field blurred lyric sprite (matches web player .has-lyric-blur, 0ms per-frame blur cost!)
           const blurTier = Math.min(3, Math.max(1, dist));
           const sp = it.blurSprites[blurTier];
-          if (sp && curY <= bodyBottom + 16) {
-            ctx.globalAlpha = isPast ? (animMode === 'fade' ? 0.46 : 0.52) : (dist === 1 ? 0.42 : 0.30);
-            ctx.drawImage(sp, headX - it.blurSprites.pad, curY - fontSize - it.blurSprites.pad);
+          if (sp) {
+            const baseA = isPast ? (animMode === 'fade' ? 0.46 : 0.52) : (dist === 1 ? 0.44 : 0.30);
+            ctx.globalAlpha = baseA * extraAlpha;
+            ctx.drawImage(sp, headX - it.blurSprites.pad, baseY - fontSize - it.blurSprites.pad);
           }
-          curY += it.wordRows.length * lineH;
           ctx.restore();
-          curY += blockGap;
-          continue;
+          return;
         }
 
-        // Smooth camera-focus pull when a line just becomes active
         if (isActive && it.blurSprites && lineEnter < 0.92) {
           const spNear = it.blurSprites[1];
-          if (spNear && curY <= bodyBottom + 16) {
+          if (spNear) {
             ctx.save();
-            ctx.globalAlpha = (1 - lineEnter) * 0.45;
-            ctx.drawImage(spNear, headX + lineDx - it.blurSprites.pad, curY - fontSize - it.blurSprites.pad);
+            ctx.globalAlpha = (1 - lineEnter) * 0.45 * extraAlpha;
+            ctx.drawImage(spNear, headX + lineDx - it.blurSprites.pad, baseY - fontSize - it.blurSprites.pad);
             ctx.restore();
           }
         }
 
+        let rowY = baseY;
+        ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
         for (let r = 0; r < it.wordRows.length; r++) {
           const rowTokens = it.wordRows[r];
-          if (curY <= bodyBottom + 16) {
-            if (!isActive) {
-              // Past or upcoming line (when lyricBlur is off)
-              ctx.globalAlpha = isPast ? (animMode === 'fade' ? 0.45 : 0.50) : (animMode === 'fade' ? 0.28 : 0.34);
-              ctx.fillStyle = th.text;
-              for (let k = 0; k < rowTokens.length; k++) {
-                const tok = rowTokens[k];
-                ctx.fillText(tok.drawText, headX + tok.x, curY);
-              }
-            } else {
-              // Active line: render word-by-word according to animMode
-              for (let k = 0; k < rowTokens.length; k++) {
-                const tok = rowTokens[k];
-                const ws = tok.startSec;
-                const we = Math.max(tok.endSec, ws + 0.06);
-                const isUpcoming = absAudioSec < ws;
-                const isDone = absAudioSec >= we;
-                const wp = isUpcoming ? 0 : (isDone ? 1 : Math.max(0, Math.min(1, (absAudioSec - ws) / (we - ws))));
-                const wx = headX + lineDx + tok.x;
+          if (!isActive) {
+            ctx.globalAlpha = (isPast ? (animMode === 'fade' ? 0.45 : 0.50) : (animMode === 'fade' ? 0.28 : 0.34)) * extraAlpha;
+            ctx.fillStyle = th.text;
+            for (let k = 0; k < rowTokens.length; k++) {
+              const tok = rowTokens[k];
+              ctx.fillText(tok.drawText, headX + tok.x, rowY);
+            }
+          } else {
+            for (let k = 0; k < rowTokens.length; k++) {
+              const tok = rowTokens[k];
+              const ws = tok.startSec;
+              const we = Math.max(tok.endSec, ws + 0.06);
+              const isUpcoming = absAudioSec < ws;
+              const isDone = absAudioSec >= we;
+              const wp = isUpcoming ? 0 : (isDone ? 1 : Math.max(0, Math.min(1, (absAudioSec - ws) / (we - ws))));
+              const wx = headX + lineDx + tok.x;
 
-                ctx.save();
-                if (animMode === 'wipe') {
-                  if (isUpcoming) {
-                    ctx.fillStyle = textDimColor;
-                    ctx.fillText(tok.drawText, wx, curY);
-                  } else if (isDone) {
-                    ctx.fillStyle = textFullColor;
-                    ctx.fillText(tok.drawText, wx, curY);
-                  } else {
-                    const liftY = -2.2 * Math.sin(wp * Math.PI);
-                    const gradW = Math.max(12, tok.drawW);
-                    const wGrad = ctx.createLinearGradient(wx, 0, wx + gradW, 0);
-                    const s0 = Math.max(0, wp - 0.07);
-                    const s1 = Math.min(1, wp + 0.07);
-                    wGrad.addColorStop(0, textFullColor);
-                    if (s0 > 0) wGrad.addColorStop(s0, textFullColor);
-                    if (s1 < 1) wGrad.addColorStop(s1, textDimColor);
-                    wGrad.addColorStop(1, textDimColor);
+              ctx.save();
+              if (animMode === 'wipe') {
+                if (isUpcoming) {
+                  ctx.globalAlpha = extraAlpha;
+                  ctx.fillStyle = textDimColor;
+                  ctx.fillText(tok.drawText, wx, rowY);
+                } else if (isDone) {
+                  ctx.globalAlpha = extraAlpha;
+                  ctx.fillStyle = textFullColor;
+                  ctx.fillText(tok.drawText, wx, rowY);
+                } else {
+                  const liftY = -2.2 * Math.sin(wp * Math.PI);
+                  const gradW = Math.max(12, tok.drawW);
+                  const wGrad = ctx.createLinearGradient(wx, 0, wx + gradW, 0);
+                  const s0 = Math.max(0, wp - 0.07);
+                  const s1 = Math.min(1, wp + 0.07);
+                  wGrad.addColorStop(0, textFullColor);
+                  if (s0 > 0) wGrad.addColorStop(s0, textFullColor);
+                  if (s1 < 1) wGrad.addColorStop(s1, textDimColor);
+                  wGrad.addColorStop(1, textDimColor);
+                  ctx.globalAlpha = extraAlpha;
+                  if (!isMobile) {
                     ctx.shadowColor = wipeGlowColor;
                     ctx.shadowBlur = 10;
-                    ctx.fillStyle = wGrad;
-                    ctx.fillText(tok.drawText, wx, curY + liftY);
                   }
-                } else if (animMode === 'fade') {
-                  const eased = 1 - Math.pow(1 - wp, 2);
-                  ctx.globalAlpha = 0.26 + 0.74 * eased;
-                  ctx.fillStyle = th.text;
-                  ctx.fillText(tok.drawText, wx, curY);
-                } else if (animMode === 'slide') {
-                  let dy = 3.5;
-                  let alpha = 0.28;
-                  if (!isUpcoming && !isDone) {
-                    const pop = easeOutCubic(Math.min(1, wp * 2.0));
-                    dy = 3.5 - 6.0 * pop; // +3.5 -> -2.5
-                    alpha = 0.28 + 0.72 * pop;
-                  } else if (isDone) {
-                    const settle = easeOutCubic((absAudioSec - we) / 0.18);
-                    dy = -2.5 * (1 - settle); // -2.5 -> 0
-                    alpha = 1;
-                  }
-                  ctx.globalAlpha = alpha;
-                  ctx.fillStyle = th.text;
-                  ctx.fillText(tok.drawText, wx, curY + dy);
-                } else {
-                  // classic
-                  const snap = isUpcoming ? 0 : Math.min(1, (absAudioSec - ws) / 0.12);
-                  ctx.globalAlpha = 0.38 + 0.62 * snap;
-                  ctx.fillStyle = th.text;
-                  ctx.fillText(tok.drawText, wx, curY);
+                  ctx.fillStyle = wGrad;
+                  ctx.fillText(tok.drawText, wx, rowY + liftY);
                 }
-                ctx.restore();
+              } else if (animMode === 'fade') {
+                const eased = 1 - Math.pow(1 - wp, 2);
+                ctx.globalAlpha = (0.26 + 0.74 * eased) * extraAlpha;
+                ctx.fillStyle = th.text;
+                ctx.fillText(tok.drawText, wx, rowY);
+              } else if (animMode === 'slide') {
+                let dy = 3.5;
+                let alpha = 0.28;
+                if (!isUpcoming && !isDone) {
+                  const pop = easeOutCubic(Math.min(1, wp * 2.0));
+                  dy = 3.5 - 6.0 * pop;
+                  alpha = 0.28 + 0.72 * pop;
+                } else if (isDone) {
+                  const settle = easeOutCubic((absAudioSec - we) / 0.18);
+                  dy = -2.5 * (1 - settle);
+                  alpha = 1;
+                }
+                ctx.globalAlpha = alpha * extraAlpha;
+                ctx.fillStyle = th.text;
+                ctx.fillText(tok.drawText, wx, rowY + dy);
+              } else {
+                const snap = isUpcoming ? 0 : Math.min(1, (absAudioSec - ws) / 0.12);
+                ctx.globalAlpha = (0.38 + 0.62 * snap) * extraAlpha;
+                ctx.fillStyle = th.text;
+                ctx.fillText(tok.drawText, wx, rowY);
               }
+              ctx.restore();
             }
           }
-          curY += lineH;
+          rowY += lineH;
         }
         ctx.restore();
-        curY += blockGap;
+      };
+
+      if (layoutMode === 'scroll') {
+        // Centered Auto-Scroll Camera (active line smoothly glides to exact vertical center)
+        const targetCam = wrappedItems[activeIdx]?.centerY ?? smoothCameraY;
+        const camLerp = 1 - Math.pow(1 - 0.14, dtScale);
+        smoothCameraY += (targetCam - smoothCameraY) * camLerp;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(cardX + 12, bodyTop - 6, cardW - 24, bodyH + 12);
+        ctx.clip();
+
+        // Visible span controlled by perView (1-5): keep up to perView lines neatly framed around active line
+        const maxRadius = perView === 1 ? 0.75 : (perView === 2 ? 1.15 : (perView === 3 ? 1.5 : (perView === 4 ? 2.1 : 2.55)));
+        const fadeMargin = 54;
+
+        for (let i = 0; i < wrappedItems.length; i++) {
+          const it = wrappedItems[i];
+          const topY = viewportMidY + (it.stackY - smoothCameraY);
+          const bottomY = topY + it.blockH;
+          if (bottomY < bodyTop - 20 || topY > bodyBottom + 20) continue;
+
+          // Distance fade based on perView window + soft top/bottom viewport edge fade
+          const dist = Math.abs(i - activeIdx);
+          let slotAlpha = 1;
+          if (dist > maxRadius) {
+            slotAlpha = Math.max(0, 1 - (dist - maxRadius) * 1.4);
+          }
+          const midY = topY + it.blockH * 0.5;
+          const topEdge = Math.max(0, Math.min(1, (midY - bodyTop) / fadeMargin));
+          const botEdge = Math.max(0, Math.min(1, (bodyBottom - midY) / fadeMargin));
+          const edgeAlpha = Math.min(topEdge, botEdge);
+          const finalAlpha = slotAlpha * (i === activeIdx ? 1 : edgeAlpha);
+
+          renderLyricItem(it, i, topY + fontSize, finalAlpha);
+        }
+        ctx.restore();
+      } else {
+        // Paged Card Mode: shows `perView` lines per page, centered vertically, auto-switching pages for > perView lines
+        const pageIdx = Math.floor(activeIdx / perView);
+        const pageStart = pageIdx * perView;
+        const pageEnd = Math.min(wrappedItems.length, pageStart + perView);
+        let pageTotalH = 0;
+        for (let i = pageStart; i < pageEnd; i++) {
+          pageTotalH += wrappedItems[i].blockH;
+        }
+        pageTotalH += Math.max(0, (pageEnd - pageStart) - 1) * blockGap;
+
+        let curY = bodyTop + Math.max(8, (bodyH - pageTotalH) / 2) + fontSize;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(cardX + 12, bodyTop - 6, cardW - 24, bodyH + 18);
+        ctx.clip();
+        for (let i = pageStart; i < pageEnd; i++) {
+          const it = wrappedItems[i];
+          renderLyricItem(it, i, curY, 1);
+          curY += it.blockH + blockGap;
+        }
+        ctx.restore();
       }
 
       // 6. Studio Center-Mirrored Capsule Visualizer + Floating Peak Caps + Bass Aura

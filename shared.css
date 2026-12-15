@@ -10067,3 +10067,24 @@ body.reduced-fx .lyric-gap.is-active span {
   background: var(--text, #fff);
   color: var(--bg, #09090b);
 }
+
+.nm-card-vid-opts {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 10px 20px 2px;
+  border-top: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+}
+.nm-card-opt-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.nm-card-opt-lbl {
+  font-size: 0.72rem;
+  font-weight: 650;
+  color: var(--muted, #a1a1aa);
+  letter-spacing: 0.01em;
+}

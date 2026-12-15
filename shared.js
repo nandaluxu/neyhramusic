@@ -6814,7 +6814,7 @@
   // --- Shareable Lyric Card Modal (PNG 1080x1350) ---
   const fullCardBtn = $('#nmFullCardBtn');
   let cardBackdrop = null;
-  const cardState = { selected: new Set(), lines: [], items: [], synced: false, wordSynced: false, videoFps: 60, themeId: 'obsidian', track: null, videoAbort: null };
+  const cardState = { selected: new Set(), lines: [], items: [], synced: false, wordSynced: false, videoFps: 60, videoLayout: 'card', linesPerView: 3, themeId: 'obsidian', track: null, videoAbort: null };
 
   function closeLyricCardModal() {
     if (cardState.videoAbort) {
@@ -6848,7 +6848,7 @@
           <div class="nm-card-lines-col">
             <div class="nm-card-lines-head">
               <span>Pilih Baris Lirik</span>
-              <span class="nm-card-count" id="nmCardCount">0 / 5</span>
+              <span class="nm-card-count" id="nmCardCount">0 / 10</span>
             </div>
             <div class="nm-card-lines-list" id="nmCardLinesList"></div>
           </div>
@@ -6860,11 +6860,33 @@
           </div>
           <div class="nm-card-vid-bar"><div class="nm-card-vid-fill" id="nmCardVidFill" style="width:0%"></div></div>
         </div>
-        <div class="nm-card-foot">
-          <div class="nm-card-fps-group" id="nmCardFpsGroup" role="group" aria-label="Frame rate video">
-            <button type="button" class="nm-card-fps-btn" data-fps="30" aria-pressed="false">30 FPS</button>
-            <button type="button" class="nm-card-fps-btn" data-fps="60" aria-pressed="true">60 FPS</button>
+        <div class="nm-card-vid-opts">
+          <div class="nm-card-opt-item">
+            <span class="nm-card-opt-lbl">Gaya</span>
+            <div class="nm-card-fps-group" id="nmCardLayoutGroup" role="group" aria-label="Gaya tampilan lirik video">
+              <button type="button" class="nm-card-fps-btn" data-layout="card" aria-pressed="true">Kartu</button>
+              <button type="button" class="nm-card-fps-btn" data-layout="scroll" aria-pressed="false">Auto Scroll</button>
+            </div>
           </div>
+          <div class="nm-card-opt-item">
+            <span class="nm-card-opt-lbl">Tampil</span>
+            <div class="nm-card-fps-group" id="nmCardPerViewGroup" role="group" aria-label="Jumlah baris tampil per layar">
+              <button type="button" class="nm-card-fps-btn" data-pv="1" aria-pressed="false">1</button>
+              <button type="button" class="nm-card-fps-btn" data-pv="2" aria-pressed="false">2</button>
+              <button type="button" class="nm-card-fps-btn" data-pv="3" aria-pressed="true">3</button>
+              <button type="button" class="nm-card-fps-btn" data-pv="4" aria-pressed="false">4</button>
+              <button type="button" class="nm-card-fps-btn" data-pv="5" aria-pressed="false">5</button>
+            </div>
+          </div>
+          <div class="nm-card-opt-item">
+            <span class="nm-card-opt-lbl">FPS</span>
+            <div class="nm-card-fps-group" id="nmCardFpsGroup" role="group" aria-label="Frame rate video">
+              <button type="button" class="nm-card-fps-btn" data-fps="30" aria-pressed="false">30</button>
+              <button type="button" class="nm-card-fps-btn" data-fps="60" aria-pressed="true">60</button>
+            </div>
+          </div>
+        </div>
+        <div class="nm-card-foot">
           <div class="nm-card-foot-actions">
             <button type="button" class="nm-card-btn nm-card-btn--ghost" id="nmCardCopyBtn">Salin Teks</button>
             <button type="button" class="nm-card-btn nm-card-btn--ghost" id="nmCardDownloadBtn">Unduh PNG</button>
@@ -6902,6 +6924,27 @@
       a.href = canvas.toDataURL('image/png');
       a.click();
       announce('Kartu lirik PNG mulai diunduh.', true);
+    });
+
+    $('#nmCardLayoutGroup')?.querySelectorAll('.nm-card-fps-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.layout === 'scroll' ? 'scroll' : 'card';
+        cardState.videoLayout = mode;
+        $('#nmCardLayoutGroup')?.querySelectorAll('.nm-card-fps-btn').forEach((b) => {
+          b.setAttribute('aria-pressed', String(b.dataset.layout === mode));
+        });
+      });
+    });
+
+    $('#nmCardPerViewGroup')?.querySelectorAll('.nm-card-fps-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pv = Math.max(1, Math.min(5, Number(btn.dataset.pv) || 3));
+        cardState.linesPerView = pv;
+        $('#nmCardPerViewGroup')?.querySelectorAll('.nm-card-fps-btn').forEach((b) => {
+          b.setAttribute('aria-pressed', String(Number(b.dataset.pv) === pv));
+        });
+        redrawLyricCard();
+      });
     });
 
     $('#nmCardFpsGroup')?.querySelectorAll('.nm-card-fps-btn').forEach((btn) => {
@@ -6949,6 +6992,8 @@
           themeId: cardState.themeId,
           lyricAnim: P.lyricAnim || 'wipe',
           lyricBlur: P.lyricBlur !== false,
+          videoLayout: cardState.videoLayout,
+          linesPerView: cardState.linesPerView,
           wordSynced: cardState.wordSynced,
           fps: cardState.videoFps,
           synced: cardState.synced,
@@ -6995,10 +7040,11 @@
     if (!ext || !canvas) return;
     const picked = getPickedCardLines();
     const countEl = $('#nmCardCount');
-    if (countEl) countEl.textContent = `${picked.length} / 5`;
+    if (countEl) countEl.textContent = `${picked.length} / 10`;
+    const previewLines = (picked.length ? picked : [cardState.lines[0] || '']).slice(0, cardState.linesPerView);
     await ext.renderLyricCardCanvas(canvas, {
       track: cardState.track,
-      lines: picked.length ? picked : [cardState.lines[0] || ''],
+      lines: previewLines,
       themeId: cardState.themeId
     });
   }
@@ -7052,7 +7098,7 @@
       const animNames = { wipe: 'Wipe', fade: 'Fade', slide: 'Slide', classic: 'Classic' };
       const animLabel = animNames[P.lyricAnim || 'wipe'] || 'Wipe';
       const syncTag = cardState.wordSynced ? 'Sinkron per kata' : (cardState.synced ? 'Sinkron otomatis' : 'Lirik statis');
-      subEl.textContent = `Pilih 1–5 baris lirik · Animasi video: ${animLabel} (${syncTag})`;
+      subEl.textContent = `Pilih 1–10 baris lirik (tampil maks. 5/layar) · Animasi: ${animLabel} (${syncTag})`;
     }
 
     // Auto-preselect active line + next 2 lines (fallback to first 3 lines)
@@ -7097,8 +7143,8 @@
             if (cardState.selected.size <= 1) return;
             cardState.selected.delete(idx);
           } else {
-            if (cardState.selected.size >= 5) {
-              announce('Maksimal 5 baris lirik untuk satu kartu.', true);
+            if (cardState.selected.size >= 10) {
+              announce('Maksimal 10 baris lirik yang dapat dipilih.', true);
               return;
             }
             cardState.selected.add(idx);
