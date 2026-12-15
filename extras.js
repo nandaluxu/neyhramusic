@@ -560,11 +560,13 @@
     themeId = 'obsidian',
     lyricAnim = 'wipe',
     wordSynced = false,
+    fps = 60,
     synced = false,
     fallbackStartSec = 0,
     signal = null,
     onProgress = null
   }) {
+    const targetFps = Number(fps) >= 50 ? 60 : 30;
     const codec = pickBestVideoMime();
     if (!codec) throw new Error('Browser ini belum mendukung perekaman video (MediaRecorder).');
     if (!track?.id) throw new Error('Lagu tidak memiliki ID audio.');
@@ -640,8 +642,8 @@
     if (audioCtx.state === 'suspended') await audioCtx.resume().catch(() => {});
     const srcNode = audioCtx.createMediaElementSource(tempAudio);
     const analyser = audioCtx.createAnalyser();
-    analyser.fftSize = 128;
-    analyser.smoothingTimeConstant = 0.8;
+    analyser.fftSize = 256;
+    analyser.smoothingTimeConstant = 0.76;
     const dest = audioCtx.createMediaStreamDestination();
     // Connect only to analyser + recording stream (silent to speakers so no double audio!)
     srcNode.connect(analyser);
@@ -690,8 +692,13 @@
     });
 
     const freqBins = new Uint8Array(analyser.frequencyBinCount);
+    const vizBars = 36;
+    const smoothBars = new Float32Array(vizBars);
+    const peakCaps = new Float32Array(vizBars);
+    let smoothBass = 0;
 
-    function drawFrame(elapsedSec, absAudioSec) {
+    function drawFrame(elapsedSec, absAudioSec, dtSec = 1 / 60) {
+      const dtScale = Math.max(0.25, Math.min(3, dtSec * 60));
       const prog = Math.max(0, Math.min(1, elapsedSec / clipDur));
       const breathe = Math.sin(elapsedSec * 0.7) * 0.035;
 
@@ -776,7 +783,7 @@
 
       // 5. Draw lyrics centered vertically with active lyricAnim + per-word sync
       const bodyTop = headY + covSize + 52;
-      const bodyBottom = cardY + cardH - 138;
+      const bodyBottom = cardY + cardH - 156;
       const totalH = wrappedItems.reduce((acc, it) => acc + it.wordRows.length * lineH, 0) + Math.max(0, wrappedItems.length - 1) * blockGap;
       let curY = bodyTop + Math.max(10, (bodyBottom - bodyTop - totalH) / 2) + fontSize;
 
@@ -887,24 +894,104 @@
         curY += blockGap;
       }
 
-      // 6. Live 24-bar audio spectrum visualizer
+      // 6. Studio Center-Mirrored Capsule Visualizer + Floating Peak Caps + Bass Aura
       analyser.getByteFrequencyData(freqBins);
-      const bars = 24;
-      const vizW = cardW - 88;
-      const vizGap = 6;
-      const barW = (vizW - (bars - 1) * vizGap) / bars;
-      const vizBaseY = cardY + cardH - 78;
-      const vizMaxH = 34;
+      let bassSum = 0;
+      for (let b = 0; b < 6; b++) bassSum += freqBins[b] || 0;
+      const rawBass = (bassSum / (6 * 255));
+      smoothBass += (rawBass - smoothBass) * (1 - Math.pow(1 - 0.22, dtScale));
 
-      ctx.fillStyle = th.accent;
-      for (let i = 0; i < bars; i++) {
-        const binIdx = Math.min(freqBins.length - 1, Math.floor((i / bars) * (freqBins.length * 0.7)));
-        const val = freqBins[binIdx] / 255;
-        const bh = Math.max(4, Math.round(4 + val * vizMaxH));
-        ctx.globalAlpha = 0.28 + val * 0.65;
-        roundRectPath(ctx, headX + i * (barW + vizGap), vizBaseY - bh, barW, bh, 3);
-        ctx.fill();
+      const vizW = cardW - 88;
+      const vizGap = 5;
+      const barW = (vizW - (vizBars - 1) * vizGap) / vizBars;
+      const vizMidY = cardY + cardH - 86;
+      const vizMaxUp = 32;
+      const vizMaxDown = 12;
+      const halfCenter = (vizBars - 1) / 2;
+
+      // Subtle reactive center bass aura behind visualizer
+      if (smoothBass > 0.04) {
+        ctx.save();
+        const auraR = 110 + smoothBass * 90;
+        const aura = ctx.createRadialGradient(headX + vizW / 2, vizMidY, 4, headX + vizW / 2, vizMidY, auraR);
+        aura.addColorStop(0, hexToRgba(th.accent, isLight ? smoothBass * 0.14 : smoothBass * 0.22));
+        aura.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = aura;
+        ctx.fillRect(headX - 10, vizMidY - 46, vizW + 20, 72);
+        ctx.restore();
       }
+
+      // Crisp thin baseline
+      ctx.save();
+      ctx.fillStyle = th.border;
+      ctx.fillRect(headX, vizMidY, vizW, 1);
+
+      const riseAlpha = 1 - Math.pow(1 - 0.44, dtScale);
+      const fallAlpha = 1 - Math.pow(1 - 0.14, dtScale);
+      const capGravity = 0.012 * dtScale;
+
+      for (let i = 0; i < vizBars; i++) {
+        const normDist = Math.abs(i - halfCenter) / halfCenter; // 0 at center, 1 at edges
+        // Logarithmic-ish frequency mapping from center (bass/mids) to wings (highs)
+        const freqPos = Math.pow(normDist, 1.35) * (freqBins.length * 0.62);
+        const b0 = Math.min(freqBins.length - 1, Math.floor(freqPos));
+        const b1 = Math.min(freqBins.length - 1, b0 + 1);
+        const frac = freqPos - b0;
+        const rawVal = ((freqBins[b0] * (1 - frac) + freqBins[b1] * frac) / 255);
+
+        // Bell-curve envelope + gentle breathing floor so wings stay graceful
+        const envelope = 0.50 + 0.50 * Math.cos(normDist * Math.PI * 0.46);
+        const targetVal = Math.min(1, Math.pow(rawVal, 1.08) * envelope * 1.15);
+
+        const cur = smoothBars[i];
+        const next = targetVal > cur
+          ? cur + (targetVal - cur) * riseAlpha
+          : cur + (targetVal - cur) * fallAlpha;
+        smoothBars[i] = next;
+
+        if (next >= peakCaps[i]) {
+          peakCaps[i] = next;
+        } else {
+          peakCaps[i] = Math.max(next, peakCaps[i] - capGravity);
+        }
+
+        const bx = headX + i * (barW + vizGap);
+        const upH = Math.max(3, next * vizMaxUp);
+        const downH = Math.max(2, next * vizMaxDown);
+        const rad = Math.min(barW / 2, 3.5);
+
+        // Upper main capsule with smooth vertical gradient
+        const barGrad = ctx.createLinearGradient(0, vizMidY - upH, 0, vizMidY);
+        barGrad.addColorStop(0, hexToRgba(th.accent, 0.96));
+        barGrad.addColorStop(1, hexToRgba(th.text, isLight ? 0.55 : 0.42));
+        ctx.fillStyle = barGrad;
+        ctx.globalAlpha = 0.36 + next * 0.64;
+        if (!isLight && next > 0.48) {
+          ctx.shadowColor = hexToRgba(th.accent, 0.45);
+          ctx.shadowBlur = 8;
+        } else {
+          ctx.shadowBlur = 0;
+        }
+        roundRectPath(ctx, bx, vizMidY - upH, barW, upH, rad);
+        ctx.fill();
+
+        // Lower mirrored reflection (soft, translucent)
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = hexToRgba(th.accent, isLight ? 0.34 : 0.28);
+        ctx.globalAlpha = 0.22 + next * 0.35;
+        roundRectPath(ctx, bx, vizMidY + 1.5, barW, downH, rad);
+        ctx.fill();
+
+        // Floating peak-hold dot
+        if (peakCaps[i] > 0.08) {
+          const capY = vizMidY - (peakCaps[i] * vizMaxUp) - 5.5;
+          ctx.fillStyle = th.accent;
+          ctx.globalAlpha = Math.min(0.95, 0.35 + peakCaps[i] * 0.65);
+          roundRectPath(ctx, bx, capY, barW, 2.4, 1.2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
       ctx.globalAlpha = 1;
 
       // 7. Smooth clip progress bar + footer watermark
@@ -926,14 +1013,15 @@
       ctx.textAlign = 'left';
     }
 
-    // Combine canvas 30fps video stream + audio stream into MediaRecorder
-    const canvasStream = canvas.captureStream(30);
+    // Combine canvas video stream (30fps or 60fps) + audio stream into MediaRecorder
+    const canvasStream = canvas.captureStream(targetFps);
     const combinedStream = new MediaStream([
       ...canvasStream.getVideoTracks(),
       ...dest.stream.getAudioTracks()
     ]);
 
-    const recOpts = codec.mime ? { mimeType: codec.mime, videoBitsPerSecond: 3200000 } : { videoBitsPerSecond: 3200000 };
+    const bitrate = targetFps >= 60 ? 5200000 : 3200000;
+    const recOpts = codec.mime ? { mimeType: codec.mime, videoBitsPerSecond: bitrate } : { videoBitsPerSecond: bitrate };
     const recorder = new MediaRecorder(combinedStream, recOpts);
     const recordedChunks = [];
     recorder.ondataavailable = (e) => {
@@ -986,23 +1074,34 @@
       };
 
       const startTime = performance.now();
-      drawFrame(0, clipStart);
+      let lastFrameTime = startTime;
+      let lastProgressEmit = 0;
+      const minFrameMs = targetFps >= 60 ? 0 : (1000 / 32);
+      drawFrame(0, clipStart, 1 / targetFps);
       recorder.start(250);
       tempAudio.play().catch(() => {});
 
       const loop = (now) => {
         if (stopped) return;
         const elapsed = (now - startTime) / 1000;
-        const absSec = Number.isFinite(tempAudio.currentTime) ? tempAudio.currentTime : (clipStart + elapsed);
-        drawFrame(elapsed, absSec);
-        const pct = Math.min(99, Math.round((elapsed / clipDur) * 100));
-        notify({
-          stage: 'recording',
-          pct,
-          elapsedSec: Math.min(clipDur, elapsed),
-          totalSec: clipDur,
-          label: `Merekam video ${pct}% (${Math.min(Math.round(clipDur), Math.round(elapsed))}/${Math.round(clipDur)} dtk)...`
-        });
+        const dtMs = now - lastFrameTime;
+        if (minFrameMs === 0 || dtMs >= minFrameMs) {
+          const dtSec = Math.max(0.004, Math.min(0.1, dtMs / 1000));
+          lastFrameTime = now;
+          const absSec = Number.isFinite(tempAudio.currentTime) ? tempAudio.currentTime : (clipStart + elapsed);
+          drawFrame(elapsed, absSec, dtSec);
+        }
+        if (now - lastProgressEmit >= 120) {
+          lastProgressEmit = now;
+          const pct = Math.min(99, Math.round((elapsed / clipDur) * 100));
+          notify({
+            stage: 'recording',
+            pct,
+            elapsedSec: Math.min(clipDur, elapsed),
+            totalSec: clipDur,
+            label: `Merekam video ${targetFps}fps · ${pct}% (${Math.min(Math.round(clipDur), Math.round(elapsed))}/${Math.round(clipDur)} dtk)...`
+          });
+        }
         if (elapsed >= clipDur || tempAudio.ended) {
           notify({ stage: 'finalizing', pct: 100, label: 'Menyelesaikan file video...' });
           finishStop(false);

@@ -10030,3 +10030,40 @@ body.reduced-fx .lyric-gap.is-active span {
   background: var(--text, #fff);
   transition: width 160ms linear;
 }
+
+.nm-card-foot {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.nm-card-foot-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+.nm-card-fps-group {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  background: rgba(255, 255, 255, 0.04);
+  gap: 2px;
+}
+.nm-card-fps-btn {
+  border: 0;
+  background: transparent;
+  color: var(--muted, #a1a1aa);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+.nm-card-fps-btn[aria-pressed="true"] {
+  background: var(--text, #fff);
+  color: var(--bg, #09090b);
+}

@@ -6814,7 +6814,7 @@
   // --- Shareable Lyric Card Modal (PNG 1080x1350) ---
   const fullCardBtn = $('#nmFullCardBtn');
   let cardBackdrop = null;
-  const cardState = { selected: new Set(), lines: [], items: [], synced: false, wordSynced: false, themeId: 'obsidian', track: null, videoAbort: null };
+  const cardState = { selected: new Set(), lines: [], items: [], synced: false, wordSynced: false, videoFps: 60, themeId: 'obsidian', track: null, videoAbort: null };
 
   function closeLyricCardModal() {
     if (cardState.videoAbort) {
@@ -6861,9 +6861,15 @@
           <div class="nm-card-vid-bar"><div class="nm-card-vid-fill" id="nmCardVidFill" style="width:0%"></div></div>
         </div>
         <div class="nm-card-foot">
-          <button type="button" class="nm-card-btn nm-card-btn--ghost" id="nmCardCopyBtn">Salin Teks</button>
-          <button type="button" class="nm-card-btn nm-card-btn--ghost" id="nmCardDownloadBtn">Unduh PNG</button>
-          <button type="button" class="nm-card-btn nm-card-btn--primary" id="nmCardVideoBtn">Ekspor Video</button>
+          <div class="nm-card-fps-group" id="nmCardFpsGroup" role="group" aria-label="Frame rate video">
+            <button type="button" class="nm-card-fps-btn" data-fps="30" aria-pressed="false">30 FPS</button>
+            <button type="button" class="nm-card-fps-btn" data-fps="60" aria-pressed="true">60 FPS</button>
+          </div>
+          <div class="nm-card-foot-actions">
+            <button type="button" class="nm-card-btn nm-card-btn--ghost" id="nmCardCopyBtn">Salin Teks</button>
+            <button type="button" class="nm-card-btn nm-card-btn--ghost" id="nmCardDownloadBtn">Unduh PNG</button>
+            <button type="button" class="nm-card-btn nm-card-btn--primary" id="nmCardVideoBtn">Ekspor Video</button>
+          </div>
         </div>
       </div>`;
     document.body.appendChild(cardBackdrop);
@@ -6896,6 +6902,16 @@
       a.href = canvas.toDataURL('image/png');
       a.click();
       announce('Kartu lirik PNG mulai diunduh.', true);
+    });
+
+    $('#nmCardFpsGroup')?.querySelectorAll('.nm-card-fps-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const fpsVal = Number(btn.dataset.fps) >= 50 ? 60 : 30;
+        cardState.videoFps = fpsVal;
+        $('#nmCardFpsGroup')?.querySelectorAll('.nm-card-fps-btn').forEach((b) => {
+          b.setAttribute('aria-pressed', String(Number(b.dataset.fps) === fpsVal));
+        });
+      });
     });
 
     $('#nmCardVidCancelBtn')?.addEventListener('click', () => {
@@ -6933,6 +6949,7 @@
           themeId: cardState.themeId,
           lyricAnim: P.lyricAnim || 'wipe',
           wordSynced: cardState.wordSynced,
+          fps: cardState.videoFps,
           synced: cardState.synced,
           fallbackStartSec: S.pos || 0,
           signal: ac.signal,
@@ -6949,7 +6966,7 @@
         a.href = blobUrl;
         a.click();
         setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
-        announce(`Video lirik (.${result.ext}) berhasil diekspor!`, true);
+        announce(`Video lirik ${cardState.videoFps}fps (.${result.ext}) berhasil diekspor!`, true);
       } catch (err) {
         if (err?.name === 'AbortError') {
           announce('Ekspor video lirik dibatalkan.', true);
