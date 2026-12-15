@@ -1054,7 +1054,7 @@
     const isPublicPl = item.kind === 'public-playlist';
     const actionLabel = isArtist ? 'Buka Artis' : isPublicPl ? 'Buka Playlist' : item.kind === 'track' ? 'Putar' : item.id ? 'Buka & Putar' : 'Putar';
     return `
-      <article class="media-card${featured ? ' media-card--featured' : ''}" style="--stagger:${Math.min(index, 10)}" data-card-index="${index}">
+      <article class="media-card${featured ? ' media-card--featured' : ''}" style="--stagger:${Math.min(index, 10)}" data-card-index="${index}" data-card-kind="${esc(item.kind || '')}" data-card-id="${esc(item.id || '')}" data-card-title="${esc(item.t || '')}" data-card-desc="${esc(item.d || '')}" data-card-img="${esc(item.img || '')}">
         ${mediaSlot({
           src: item.img,
           alt: `Sampul ${item.t}`,
@@ -3503,9 +3503,11 @@
     const inQueue = qIdx !== -1;
     const playlists = S.playlists || [];
 
-    const plSubHtml = playlists.length
-      ? playlists.map((pl) => `<button type="button" class="ctx-btn" data-ctx-addpl="${esc(pl.id)}">${esc(pl.name)}</button>`).join('')
-      : `<div class="ctx-btn" style="color:var(--text-muted)">Belum ada playlist</div>`;
+    const plSubHtml = `
+      <button type="button" class="ctx-btn ctx-btn--accent" data-ctx="new-playlist">
+        <span class="ctx-btn-left">${I.plus}<span>Buat playlist baru...</span></span>
+      </button>
+      ${playlists.length ? '<div class="ctx-sep" role="separator"></div>' + playlists.map((pl) => `<button type="button" class="ctx-btn" data-ctx-addpl="${esc(pl.id)}">${esc(pl.name)}</button>`).join('') : ''}`;
 
     ctxMenu.innerHTML = `
       <div class="ctx-item-wrap">
@@ -3590,7 +3592,15 @@
         const action = btn.dataset.ctx;
         closeContextMenu();
 
-        if (action === 'rm-playlist' && isEditablePlaylist) {
+        if (action === 'new-playlist') {
+          if (!requireLogin('membuat playlist baru')) return;
+          openCreatePlaylistWithTracks({
+            defaultName: '',
+            desc: 'Playlist buatan kamu',
+            tracks: [{ id: track.id || '', t: track.t, a: track.a, artistId: track.artistId || '', al: track.al || '', d: track.d || 0, img: track.img || '' }],
+            stayOnPage: true
+          });
+        } else if (action === 'rm-playlist' && isEditablePlaylist) {
           const targetPl = S.playlists.find((p) => p.id === currentPlId);
           if (targetPl && Array.isArray(targetPl.tracks)) {
             const idx = targetPl.tracks.findIndex((x) => (typeof x === 'string' ? x === track.t : (x.id && track.id ? x.id === track.id : x.t === track.t)));
@@ -4499,9 +4509,38 @@
     });
   }
 
+  let pendingPlaylistCreate = null;
+
+  function openCreatePlaylistWithTracks({ defaultName = '', desc = 'Playlist buatan kamu', tracks = [], stayOnPage = true, trigger = null } = {}) {
+    if (!plDialog || !plForm) return;
+    pendingPlaylistCreate = {
+      desc: desc || 'Playlist buatan kamu',
+      tracks: Array.isArray(tracks) ? tracks : [],
+      stayOnPage: Boolean(stayOnPage)
+    };
+    $('#nmPlError').textContent = '';
+    plForm.reset();
+    if (defaultName && $('#nmPlName')) {
+      $('#nmPlName').value = String(defaultName).slice(0, 60);
+    }
+    openDialog(plDialog, trigger);
+    setTimeout(() => {
+      const inp = $('#nmPlName');
+      if (inp) {
+        inp.focus();
+        if (defaultName) inp.select();
+      }
+    }, 40);
+  }
+
+  plDialog?.addEventListener('close', () => {
+    pendingPlaylistCreate = null;
+  });
+
   $('#nmCreatePlBtn')?.addEventListener('click', (e) => {
     closeDrawer();
     if (!requireLogin('membuat playlist baru', e.currentTarget)) return;
+    pendingPlaylistCreate = null;
     $('#nmPlError').textContent = '';
     plForm.reset();
     openDialog(plDialog, e.currentTarget);
@@ -4515,13 +4554,27 @@
       $('#nmPlName').focus();
       return;
     }
+    const pending = pendingPlaylistCreate;
+    pendingPlaylistCreate = null;
     const id = 'pl-' + Date.now();
-    S.playlists.unshift({ id, name, desc: 'Playlist buatan kamu', tracks: [] });
+    const initialTracks = pending?.tracks || [];
+    S.playlists.unshift({
+      id,
+      name,
+      desc: pending?.desc || 'Playlist buatan kamu',
+      tracks: initialTracks
+    });
     saveStoredPlaylists(S.playlists);
     save();
     renderPlaylists();
+    document.dispatchEvent(new CustomEvent('nm:playlist-updated'));
     plDialog.close();
-    softNavigate(`/playlist?id=${encodeURIComponent(id)}`);
+    if (pending?.stayOnPage) {
+      const countTxt = initialTracks.length ? ` (${initialTracks.length} lagu)` : '';
+      toast(`Playlist "${name}" dibuat${countTxt}.`);
+    } else {
+      softNavigate(`/playlist?id=${encodeURIComponent(id)}`);
+    }
   });
 
   /* ---------- Import Playlist Dialog (Spotify / YouTube Music / Text) ---------- */
@@ -6075,6 +6128,8 @@
           openTrackContextMenu(e, item.track);
         } else if (item.kind === 'track' && item.id) {
           openTrackContextMenu(e, { id: item.id, t: item.t, a: item.d || 'NeyhraMusic', img: item.img || '', d: 0 });
+        } else if (item.id && ['album', 'ep', 'single', 'playlist'].includes(item.kind)) {
+          openAlbumContextMenu(e, { id: item.id, kind: item.kind, title: item.t || 'Album', desc: item.d || '', img: item.img || '' });
         }
       });
       container.addEventListener('click', (e) => {
@@ -6398,6 +6453,169 @@
     });
   }
 
+  /* ---------- Right-Click Context Menu for Album & Collection Cards ---------- */
+  async function fetchCollectionTracks(kind, id) {
+    if (!window.NM_API || !id) return [];
+    const data = kind === 'playlist' ? await NM_API.playlist(id) : await NM_API.album(id);
+    const col = kind === 'playlist' ? data?.playlist : data?.album;
+    const tracks = (col?.tracks || []).map(NM_API.mapTrack).filter(Boolean);
+    if (tracks.length) NM.registerCatalog(tracks);
+    return tracks;
+  }
+
+  function openAlbumContextMenu(e, album) {
+    if (!album || !album.id || !ctxMenu) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const isRemotePl = album.kind === 'playlist';
+    const labelType = isRemotePl ? 'playlist' : 'album';
+    const playlists = S.playlists || [];
+    const plSubHtml = `
+      <button type="button" class="ctx-btn ctx-btn--accent" data-act="new-playlist-from-album">
+        <span class="ctx-btn-left">${I.plus}<span>Buat playlist baru...</span></span>
+      </button>
+      ${playlists.length ? '<div class="ctx-sep" role="separator"></div>' + playlists.map((pl) => `<button type="button" class="ctx-btn" data-ctx-addpl-alb="${esc(pl.id)}">${esc(pl.name)}</button>`).join('') : ''}`;
+
+    ctxMenu.innerHTML = `
+      <button type="button" class="ctx-btn" data-act="play-album">
+        <span class="ctx-btn-left">${I.play}<span>Putar ${labelType}</span></span>
+      </button>
+      <button type="button" class="ctx-btn" data-act="queue-album">
+        <span class="ctx-btn-left">${I.queue}<span>Tambahkan ke antrean</span></span>
+      </button>
+      <div class="ctx-item-wrap">
+        <button type="button" class="ctx-btn" data-ctx-toggle-sub>
+          <span class="ctx-btn-left">${I.plus}<span>Tambahkan ke playlist</span></span>${I.chevRight}
+        </button>
+        <div class="ctx-sub">${plSubHtml}</div>
+      </div>
+      <div class="ctx-sep" role="separator"></div>
+      <button type="button" class="ctx-btn" data-act="open-album">
+        <span class="ctx-btn-left">${I.disc}<span>Lihat daftar lagu</span></span>
+      </button>
+      <button type="button" class="ctx-btn" data-act="copy-album">
+        <span class="ctx-btn-left">${I.link}<span>Salin link ${labelType}</span></span>
+      </button>`;
+
+    ctxMenu.hidden = false;
+    ctxMenu.classList.remove('flip-left');
+    ctxMenu.classList.add('open');
+    ctxMenu.setAttribute('aria-hidden', 'false');
+    const mw = ctxMenu.offsetWidth || 250;
+    const mh = ctxMenu.offsetHeight || 260;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const left = Math.max(8, Math.min(e.clientX, vw - mw - 12));
+    const top = Math.max(8, Math.min(e.clientY, vh - mh - 12));
+    ctxMenu.style.left = left + 'px';
+    ctxMenu.style.top = top + 'px';
+    if (left + mw + 220 > vw) ctxMenu.classList.add('flip-left');
+
+    ctxMenu.querySelectorAll('[data-ctx-toggle-sub]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        btn.closest('.ctx-item-wrap')?.classList.toggle('sub-open');
+      });
+    });
+
+    ctxMenu.querySelectorAll('[data-ctx-addpl-alb]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!requireLogin(`menambahkan ${labelType} ke playlist`, btn)) {
+          closeContextMenu();
+          return;
+        }
+        const plId = btn.dataset.ctxAddplAlb;
+        const targetPl = S.playlists.find((p) => p.id === plId);
+        closeContextMenu();
+        if (!targetPl) return;
+        toast(`Mengambil lagu dari ${album.title}...`);
+        try {
+          const tracks = await fetchCollectionTracks(isRemotePl ? 'playlist' : 'album', album.id);
+          if (!tracks.length) {
+            toast(`Tidak ada lagu yang bisa ditambahkan dari ${album.title}.`);
+            return;
+          }
+          targetPl.tracks = targetPl.tracks || [];
+          tracks.forEach((tr) => {
+            targetPl.tracks.push({ id: tr.id || '', t: tr.t, a: tr.a, artistId: tr.artistId || '', al: tr.al || album.title || '', d: tr.d || 0, img: tr.img || album.img || '' });
+          });
+          saveStoredPlaylists(S.playlists);
+          renderPlaylists();
+          document.dispatchEvent(new CustomEvent('nm:playlist-updated'));
+          toast(`${tracks.length} lagu dari "${album.title}" ditambahkan ke ${targetPl.name}.`);
+        } catch (err) {
+          toast(`Gagal memuat ${labelType}.`);
+        }
+      });
+    });
+
+    ctxMenu.querySelectorAll('[data-act]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const act = btn.dataset.act;
+        closeContextMenu();
+        if (act === 'open-album') {
+          openRemoteCollection(isRemotePl ? 'playlist' : 'album', album.id, album.title);
+        } else if (act === 'play-album') {
+          toast(`Memuat ${album.title}...`);
+          try {
+            const tracks = await fetchCollectionTracks(isRemotePl ? 'playlist' : 'album', album.id);
+            if (tracks.length) NM.play(tracks, 0, album.title);
+            else toast(`Lagu ${labelType} tidak ditemukan.`);
+          } catch (err) {
+            toast(`Gagal memuat ${labelType}.`);
+          }
+        } else if (act === 'queue-album') {
+          toast(`Menambahkan ${album.title} ke antrean...`);
+          try {
+            const tracks = await fetchCollectionTracks(isRemotePl ? 'playlist' : 'album', album.id);
+            if (!tracks.length) {
+              toast(`Lagu ${labelType} tidak ditemukan.`);
+              return;
+            }
+            tracks.forEach((tr) => S.queue.push({ ...tr }));
+            if (S.i < 0) S.i = 0;
+            save();
+            renderQueueDrawer();
+            toast(`${tracks.length} lagu dari "${album.title}" ditambahkan ke antrean.`);
+          } catch (err) {
+            toast(`Gagal memuat ${labelType}.`);
+          }
+        } else if (act === 'new-playlist-from-album') {
+          if (!requireLogin('membuat playlist baru')) return;
+          toast(`Menyiapkan lagu dari ${album.title}...`);
+          try {
+            const tracks = await fetchCollectionTracks(isRemotePl ? 'playlist' : 'album', album.id);
+            const cleanTracks = tracks.map((tr) => ({
+              id: tr.id || '',
+              t: tr.t,
+              a: tr.a,
+              artistId: tr.artistId || '',
+              al: tr.al || album.title || '',
+              d: tr.d || 0,
+              img: tr.img || album.img || ''
+            }));
+            openCreatePlaylistWithTracks({
+              defaultName: album.title || 'Playlist Baru',
+              desc: album.desc || `Dibuat dari ${labelType} ${album.title}`,
+              tracks: cleanTracks,
+              stayOnPage: true
+            });
+          } catch (err) {
+            toast(`Gagal memuat ${labelType}.`);
+          }
+        } else if (act === 'copy-album') {
+          const shareUrl = new URL(`/cari?q=${encodeURIComponent(album.title || '')}`, window.location.origin).href;
+          try {
+            await navigator.clipboard.writeText(shareUrl);
+            toast(`Link ${labelType} disalin.`);
+          } catch (err) {
+            toast('Gagal menyalin link.');
+          }
+        }
+      });
+    });
+  }
+
   document.addEventListener('contextmenu', (e) => {
     const favCard = e.target.closest('.fav-artist-card');
     if (favCard) {
@@ -6411,16 +6629,27 @@
       if (name) openArtistContextMenu(e, { id, name, img });
       return;
     }
-    const mediaArtistLink = e.target.closest('.media-card')?.querySelector('a.card-play-btn[href*="/artis"]');
-    if (mediaArtistLink) {
-      const card = e.target.closest('.media-card');
-      const name = card.querySelector('.card-title')?.textContent?.trim() || '';
-      const img = card.querySelector('img')?.getAttribute('src') || '';
-      let id = '';
-      try {
-        id = new URL(mediaArtistLink.getAttribute('href'), window.location.origin).searchParams.get('id') || '';
-      } catch (err) {}
-      if (name) openArtistContextMenu(e, { id, name, img });
+    const card = e.target.closest('.media-card');
+    if (card) {
+      const mediaArtistLink = card.querySelector('a.card-play-btn[href*="/artis"]');
+      if (mediaArtistLink) {
+        const name = card.querySelector('.card-title')?.textContent?.trim() || '';
+        const img = card.querySelector('img')?.getAttribute('src') || '';
+        let id = '';
+        try {
+          id = new URL(mediaArtistLink.getAttribute('href'), window.location.origin).searchParams.get('id') || '';
+        } catch (err) {}
+        if (name) openArtistContextMenu(e, { id, name, img });
+        return;
+      }
+      const cardKind = card.dataset.cardKind || '';
+      const cardId = card.dataset.cardId || '';
+      if (cardId && ['album', 'ep', 'single', 'playlist'].includes(cardKind)) {
+        const title = card.dataset.cardTitle || card.querySelector('.card-title')?.textContent?.trim() || 'Album';
+        const desc = card.dataset.cardDesc || card.querySelector('.card-desc')?.textContent?.trim() || '';
+        const img = card.dataset.cardImg || card.querySelector('img')?.getAttribute('src') || '';
+        openAlbumContextMenu(e, { id: cardId, kind: cardKind, title, desc, img });
+      }
     }
   });
 

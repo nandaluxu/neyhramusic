@@ -4329,6 +4329,7 @@ body.reduced-fx .hero-slide {
 .search-page-input-wrap {
   position: relative;
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
 }
@@ -4556,11 +4557,41 @@ body.reduced-fx .hero-slide {
   text-overflow: ellipsis;
 }
 
+/* Hide duplicate topbar search on /cari so only 1 search bar is shown */
+body[data-page="search"] #nmSearchForm,
+body[data-page="search"] #nmMobileSearchBtn {
+  display: none !important;
+}
+
+.search-page-form {
+  flex-wrap: nowrap;
+}
+
+.search-page-form > .btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 @media (max-width: 600px) {
   .search-page-form {
-    flex-direction: column;
-    align-items: stretch;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.45rem;
   }
+  .search-page-form > .btn {
+    padding-inline: 0.95rem;
+    min-height: 44px;
+  }
+}
+
+.ctx-btn--accent {
+  color: var(--lime);
+  font-weight: 600;
+}
+
+.ctx-btn--accent:hover {
+  background: var(--lime-soft);
+  color: var(--lime);
 }
 
 
