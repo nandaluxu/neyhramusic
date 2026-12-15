@@ -208,6 +208,26 @@
     { id: 'paper', name: 'Kertas Hangat', bg1: '#f4efe6', bg2: '#e7dfd2', text: '#161513', muted: 'rgba(22,21,19,0.6)', card: 'rgba(255,255,255,0.58)', border: 'rgba(22,21,19,0.12)', accent: '#161513' }
   ];
 
+  let cachedBrandIcon = undefined;
+  function loadBrandIcon() {
+    if (cachedBrandIcon !== undefined) return Promise.resolve(cachedBrandIcon);
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      const timer = setTimeout(() => { cachedBrandIcon = null; resolve(null); }, 2500);
+      img.onload = () => { clearTimeout(timer); cachedBrandIcon = img; resolve(img); };
+      img.onerror = () => { clearTimeout(timer); cachedBrandIcon = null; resolve(null); };
+      img.src = '/assets/logo.png';
+    });
+  }
+
+  function fmtClipTime(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${m}:${r < 10 ? '0' : ''}${r}`;
+  }
+
   function loadCoverImage(url) {
     return new Promise((resolve) => {
       if (!url) return resolve(null);
@@ -263,47 +283,87 @@
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
 
-    const coverImg = await loadCoverImage(track?.img || '');
+    const isLight = th.id === 'paper';
+    const [coverImg, brandIcon] = await Promise.all([
+      loadCoverImage(track?.img || ''),
+      loadBrandIcon()
+    ]);
 
-    // Optional album-blur background
+    // Optional album-blur background or dual ambient glow orbs
     if (th.useBlur && coverImg) {
       ctx.save();
-      ctx.filter = 'blur(64px) saturate(1.35) brightness(0.55)';
-      const scale = Math.max(W / coverImg.width, H / coverImg.height) * 1.15;
+      ctx.filter = 'blur(68px) saturate(1.4) brightness(0.52)';
+      const scale = Math.max(W / coverImg.width, H / coverImg.height) * 1.18;
       const dw = coverImg.width * scale;
       const dh = coverImg.height * scale;
       ctx.drawImage(coverImg, (W - dw) / 2, (H - dh) / 2, dw, dh);
       ctx.restore();
       const shade = ctx.createLinearGradient(0, 0, 0, H);
-      shade.addColorStop(0, 'rgba(10,10,12,0.35)');
-      shade.addColorStop(1, 'rgba(10,10,12,0.72)');
+      shade.addColorStop(0, 'rgba(8,8,10,0.34)');
+      shade.addColorStop(0.55, 'rgba(8,8,10,0.50)');
+      shade.addColorStop(1, 'rgba(8,8,10,0.78)');
       ctx.fillStyle = shade;
+      ctx.fillRect(0, 0, W, H);
+    } else {
+      const orb1 = ctx.createRadialGradient(W * 0.22, H * 0.18, 20, W * 0.22, H * 0.18, 560);
+      orb1.addColorStop(0, hexToRgba(th.accent, isLight ? 0.06 : 0.12));
+      orb1.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = orb1;
+      ctx.fillRect(0, 0, W, H);
+
+      const orb2 = ctx.createRadialGradient(W * 0.82, H * 0.84, 20, W * 0.82, H * 0.84, 520);
+      orb2.addColorStop(0, hexToRgba(th.accent, isLight ? 0.04 : 0.08));
+      orb2.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = orb2;
       ctx.fillRect(0, 0, W, H);
     }
 
-    // Inner Swiss Zen glass card
-    const pad = 76;
+    // Inner Swiss Zen glass card with depth shadow & specular top rim
+    const pad = 74;
     const cardX = pad;
-    const cardY = 120;
+    const cardY = 112;
     const cardW = W - pad * 2;
-    const cardH = H - 240;
+    const cardH = H - 224;
 
     ctx.save();
-    roundRectPath(ctx, cardX, cardY, cardW, cardH, 42);
+    ctx.shadowColor = isLight ? 'rgba(22,21,19,0.12)' : 'rgba(0,0,0,0.48)';
+    ctx.shadowBlur = 54;
+    ctx.shadowOffsetY = 24;
+    roundRectPath(ctx, cardX, cardY, cardW, cardH, 44);
     ctx.fillStyle = th.card;
     ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    roundRectPath(ctx, cardX, cardY, cardW, cardH, 44);
     ctx.lineWidth = 2;
     ctx.strokeStyle = th.border;
     ctx.stroke();
+    // Subtle top specular highlight
+    const rimGrad = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY);
+    rimGrad.addColorStop(0, 'rgba(255,255,255,0)');
+    rimGrad.addColorStop(0.5, isLight ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.28)');
+    rimGrad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = rimGrad;
+    ctx.fillRect(cardX + 44, cardY + 1, cardW - 88, 2);
     ctx.restore();
 
     // Header: Album Art + Track Title & Artist
     const headX = cardX + 68;
     const headY = cardY + 68;
-    const artSz = 124;
+    const artSz = 128;
 
     ctx.save();
-    roundRectPath(ctx, headX, headY, artSz, artSz, 22);
+    ctx.shadowColor = isLight ? 'rgba(22,21,19,0.18)' : 'rgba(0,0,0,0.45)';
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetY = 10;
+    roundRectPath(ctx, headX, headY, artSz, artSz, 24);
+    ctx.fillStyle = th.border;
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    roundRectPath(ctx, headX, headY, artSz, artSz, 24);
     ctx.clip();
     if (coverImg) {
       const s = Math.max(artSz / coverImg.width, artSz / coverImg.height);
@@ -319,6 +379,13 @@
       ctx.textBaseline = 'middle';
       ctx.fillText('♪', headX + artSz / 2, headY + artSz / 2);
     }
+    ctx.restore();
+
+    ctx.save();
+    roundRectPath(ctx, headX, headY, artSz, artSz, 24);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = isLight ? 'rgba(22,21,19,0.12)' : 'rgba(255,255,255,0.22)';
+    ctx.stroke();
     ctx.restore();
 
     const metaX = headX + artSz + 34;
@@ -338,10 +405,21 @@
     const artistY = headY + 14 + titleLines.length * 46 + 6;
     ctx.fillText(String(track?.a || 'NeyhraMusic').slice(0, 42), metaX, artistY);
 
-    // Subtle divider
-    const divY = headY + artSz + 52;
-    ctx.fillStyle = th.border;
+    // Subtle gradient divider
+    const divY = headY + artSz + 50;
+    const divGrad = ctx.createLinearGradient(headX, divY, headX + cardW - 136, divY);
+    divGrad.addColorStop(0, th.border);
+    divGrad.addColorStop(0.7, th.border);
+    divGrad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = divGrad;
     ctx.fillRect(headX, divY, cardW - 136, 1.5);
+
+    // Subtle decorative editorial quote glyph
+    ctx.save();
+    ctx.fillStyle = hexToRgba(th.text, isLight ? 0.06 : 0.07);
+    ctx.font = '800 180px Georgia, serif';
+    ctx.fillText('“', headX - 10, divY + 12);
+    ctx.restore();
 
     // Lyric lines body (dynamically sized for 1-5 lines)
     const chosen = (Array.isArray(lines) ? lines : []).map((l) => String(l || '').trim()).filter(Boolean).slice(0, 5);
@@ -369,16 +447,35 @@
       curY += blockGap;
     }
 
-    // Footer brand mark
-    const footY = cardY + cardH - 74;
-    ctx.fillStyle = th.muted;
-    ctx.font = '700 24px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('NeyhraMusic', headX, footY);
+    // Footer brand mark with web icon
+    const footY = cardY + cardH - 80;
+    const icoSz = 38;
+    let brandTextX = headX;
+    if (brandIcon) {
+      ctx.save();
+      roundRectPath(ctx, headX, footY - 4, icoSz, icoSz, 10);
+      ctx.clip();
+      ctx.drawImage(brandIcon, headX, footY - 4, icoSz, icoSz);
+      ctx.restore();
+      ctx.save();
+      roundRectPath(ctx, headX, footY - 4, icoSz, icoSz, 10);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = th.border;
+      ctx.stroke();
+      ctx.restore();
+      brandTextX = headX + icoSz + 14;
+    }
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = th.text;
+    ctx.font = '800 25px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText('NeyhraMusic', brandTextX, footY + icoSz / 2 - 4);
 
     ctx.textAlign = 'right';
-    ctx.font = '500 22px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('music.neyhraplayground.my.id', cardX + cardW - 68, footY);
+    ctx.fillStyle = th.muted;
+    ctx.font = '500 21px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText('music.neyhraplayground.my.id', cardX + cardW - 68, footY + icoSz / 2 - 4);
     ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
   }
 
 
@@ -579,9 +676,10 @@
     };
 
     notify({ stage: 'audio', pct: 0, label: 'Menyiapkan audio lagu...' });
-    const [audioBlobInfo, coverImg] = await Promise.all([
+    const [audioBlobInfo, coverImg, brandIcon] = await Promise.all([
       fetchSameOriginAudioBlobUrl(track.id),
-      loadCoverImage(track.img || '')
+      loadCoverImage(track.img || ''),
+      loadBrandIcon()
     ]);
 
     if (signal?.aborted) {
@@ -729,63 +827,136 @@
 
       if (th.useBlur && coverImg) {
         ctx.save();
-        ctx.filter = 'blur(42px) saturate(1.35) brightness(0.55)';
-        const scale = Math.max(W / coverImg.width, H / coverImg.height) * (1.16 + breathe);
+        ctx.filter = 'blur(46px) saturate(1.4) brightness(0.52)';
+        const scale = Math.max(W / coverImg.width, H / coverImg.height) * (1.18 + breathe + smoothBass * 0.03);
         const dw = coverImg.width * scale;
         const dh = coverImg.height * scale;
         ctx.drawImage(coverImg, (W - dw) / 2, (H - dh) / 2, dw, dh);
         ctx.restore();
+        const vig = ctx.createLinearGradient(0, 0, 0, H);
+        vig.addColorStop(0, 'rgba(8,8,10,0.30)');
+        vig.addColorStop(0.55, 'rgba(8,8,10,0.46)');
+        vig.addColorStop(1, 'rgba(8,8,10,0.74)');
+        ctx.fillStyle = vig;
+        ctx.fillRect(0, 0, W, H);
       } else {
-        // Subtle moving ambient orb
-        const orbX = W * (0.28 + 0.14 * Math.sin(elapsedSec * 0.5));
-        const orbY = H * (0.22 + 0.08 * Math.cos(elapsedSec * 0.4));
-        const radGrad = ctx.createRadialGradient(orbX, orbY, 20, orbX, orbY, 420);
-        radGrad.addColorStop(0, isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.07)');
-        radGrad.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = radGrad;
+        // Dual drifting ambient glow orbs
+        const orbX = W * (0.26 + 0.14 * Math.sin(elapsedSec * 0.45));
+        const orbY = H * (0.20 + 0.08 * Math.cos(elapsedSec * 0.38));
+        const rad1 = ctx.createRadialGradient(orbX, orbY, 20, orbX, orbY, 410 + smoothBass * 50);
+        rad1.addColorStop(0, hexToRgba(th.accent, isLight ? 0.05 : (0.09 + smoothBass * 0.06)));
+        rad1.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = rad1;
+        ctx.fillRect(0, 0, W, H);
+
+        const orb2X = W * (0.78 - 0.10 * Math.cos(elapsedSec * 0.35));
+        const orb2Y = H * (0.82 - 0.07 * Math.sin(elapsedSec * 0.42));
+        const rad2 = ctx.createRadialGradient(orb2X, orb2Y, 20, orb2X, orb2Y, 360);
+        rad2.addColorStop(0, hexToRgba(th.accent, isLight ? 0.035 : 0.06));
+        rad2.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = rad2;
         ctx.fillRect(0, 0, W, H);
       }
 
-      // 2. Frosted main card
+      // 2. Frosted main card with soft depth shadow & specular top rim
       ctx.save();
+      ctx.shadowColor = isLight ? 'rgba(22,21,19,0.12)' : 'rgba(0,0,0,0.46)';
+      ctx.shadowBlur = 42;
+      ctx.shadowOffsetY = 18;
       roundRectPath(ctx, cardX, cardY, cardW, cardH, 34);
       ctx.fillStyle = th.card;
       ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      roundRectPath(ctx, cardX, cardY, cardW, cardH, 34);
       ctx.lineWidth = 1.5;
       ctx.strokeStyle = th.border;
       ctx.stroke();
+      const topRim = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY);
+      topRim.addColorStop(0, 'rgba(255,255,255,0)');
+      topRim.addColorStop(0.5, isLight ? 'rgba(255,255,255,0.72)' : 'rgba(255,255,255,0.26)');
+      topRim.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = topRim;
+      ctx.fillRect(cardX + 36, cardY + 1, cardW - 72, 1.5);
       ctx.restore();
 
-      // 3. Header: cover + title + artist
+      // 3. Header: cover (with subtle bass halo) + title + artist + live pill
       const headX = cardX + 44;
-      const headY = cardY + 44;
-      const covSize = 72;
+      const headY = cardY + 42;
+      const covSize = 76;
       ctx.save();
-      roundRectPath(ctx, headX, headY, covSize, covSize, 14);
+      ctx.shadowColor = !isLight && smoothBass > 0.1
+        ? hexToRgba(th.accent, 0.16 + smoothBass * 0.24)
+        : (isLight ? 'rgba(22,21,19,0.16)' : 'rgba(0,0,0,0.42)');
+      ctx.shadowBlur = 18 + smoothBass * 14;
+      ctx.shadowOffsetY = 6;
+      roundRectPath(ctx, headX, headY, covSize, covSize, 16);
+      ctx.fillStyle = isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.10)';
+      ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      roundRectPath(ctx, headX, headY, covSize, covSize, 16);
       ctx.clip();
       if (coverImg) {
-        ctx.drawImage(coverImg, headX, headY, covSize, covSize);
+        const s = Math.max(covSize / coverImg.width, covSize / coverImg.height);
+        const dw = coverImg.width * s;
+        const dh = coverImg.height * s;
+        ctx.drawImage(coverImg, headX + (covSize - dw) / 2, headY + (covSize - dh) / 2, dw, dh);
       } else {
         ctx.fillStyle = isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.12)';
         ctx.fillRect(headX, headY, covSize, covSize);
       }
       ctx.restore();
 
+      ctx.save();
+      roundRectPath(ctx, headX, headY, covSize, covSize, 16);
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = isLight ? 'rgba(22,21,19,0.12)' : 'rgba(255,255,255,0.22)';
+      ctx.stroke();
+      ctx.restore();
+
       const metaX = headX + covSize + 20;
       const metaMaxW = cardW - 88 - covSize - 20;
+
+      // Subtle Swiss micro-label "LYRICS" with pulsing dot
+      ctx.save();
+      const pulse = 0.55 + 0.45 * Math.sin(elapsedSec * 4.5);
+      ctx.fillStyle = hexToRgba(th.accent, pulse);
+      ctx.beginPath();
+      ctx.arc(metaX + 4, headY + 9, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = th.muted;
+      ctx.font = '700 11px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillText('LYRICS · NEYHRAMUSIC', metaX + 13, headY + 13);
+      ctx.restore();
+
       ctx.fillStyle = th.text;
-      ctx.font = '700 24px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.font = '800 24px "Plus Jakarta Sans", system-ui, sans-serif';
       const titleLine = wrapCanvasText(ctx, track.t || 'Tanpa Judul', metaMaxW)[0] || '';
-      ctx.fillText(titleLine, metaX, headY + 32);
+      ctx.fillText(titleLine, metaX, headY + 42);
 
       ctx.fillStyle = th.muted;
-      ctx.font = '500 18px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.font = '500 17px "Plus Jakarta Sans", system-ui, sans-serif';
       const artistLine = wrapCanvasText(ctx, track.a || 'NeyhraMusic', metaMaxW)[0] || '';
-      ctx.fillText(artistLine, metaX, headY + 58);
+      ctx.fillText(artistLine, metaX, headY + 66);
 
-      // Divider
-      ctx.fillStyle = th.border;
-      ctx.fillRect(headX, headY + covSize + 24, cardW - 88, 1);
+      // Gradient divider
+      const divY = headY + covSize + 24;
+      const hDiv = ctx.createLinearGradient(headX, divY, headX + cardW - 88, divY);
+      hDiv.addColorStop(0, th.border);
+      hDiv.addColorStop(0.72, th.border);
+      hDiv.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = hDiv;
+      ctx.fillRect(headX, divY, cardW - 88, 1);
+
+      // Subtle decorative editorial quotation mark
+      ctx.save();
+      ctx.fillStyle = hexToRgba(th.text, isLight ? 0.055 : 0.065);
+      ctx.font = '800 116px Georgia, serif';
+      ctx.fillText('“', headX - 8, divY + 86);
+      ctx.restore();
 
       // 4. Determine active lyric index
       let activeIdx = 0;
@@ -1009,23 +1180,58 @@
       ctx.restore();
       ctx.globalAlpha = 1;
 
-      // 7. Smooth clip progress bar + footer watermark
-      const barY = cardY + cardH - 60;
+      // 7. Sleek clip progress bar + scrubber dot + live timestamps + footer with web icon
+      const barY = cardY + cardH - 64;
+      const fillW = Math.max(6, vizW * prog);
       ctx.fillStyle = th.border;
       roundRectPath(ctx, headX, barY, vizW, 4, 2);
       ctx.fill();
-      ctx.fillStyle = th.accent;
-      roundRectPath(ctx, headX, barY, Math.max(6, vizW * prog), 4, 2);
-      ctx.fill();
 
-      const footY = cardY + cardH - 30;
-      ctx.fillStyle = th.muted;
-      ctx.font = '700 16px "Plus Jakarta Sans", system-ui, sans-serif';
-      ctx.fillText('NeyhraMusic', headX, footY);
+      ctx.save();
+      ctx.fillStyle = th.accent;
+      if (!isLight) {
+        ctx.shadowColor = hexToRgba(th.accent, 0.55);
+        ctx.shadowBlur = 8;
+      }
+      roundRectPath(ctx, headX, barY, fillW, 4, 2);
+      ctx.fill();
+      // Scrubber dot
+      ctx.beginPath();
+      ctx.arc(headX + fillW, barY + 2, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Subtle footer brand row with real web icon (/assets/logo.png)
+      const footCenterY = cardY + cardH - 32;
+      const icoSize = 26;
+      let brandX = headX;
+      if (brandIcon) {
+        ctx.save();
+        roundRectPath(ctx, headX, footCenterY - icoSize / 2, icoSize, icoSize, 7);
+        ctx.clip();
+        ctx.drawImage(brandIcon, headX, footCenterY - icoSize / 2, icoSize, icoSize);
+        ctx.restore();
+        ctx.save();
+        roundRectPath(ctx, headX, footCenterY - icoSize / 2, icoSize, icoSize, 7);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = th.border;
+        ctx.stroke();
+        ctx.restore();
+        brandX = headX + icoSize + 10;
+      }
+
+      ctx.save();
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = th.text;
+      ctx.font = '800 16px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillText('NeyhraMusic', brandX, footCenterY);
+
       ctx.textAlign = 'right';
-      ctx.font = '500 15px "Plus Jakarta Sans", system-ui, sans-serif';
-      ctx.fillText('music.neyhraplayground.my.id', cardX + cardW - 44, footY);
-      ctx.textAlign = 'left';
+      ctx.fillStyle = th.muted;
+      ctx.font = '500 14px "Plus Jakarta Sans", system-ui, sans-serif';
+      const timeLabel = `${fmtClipTime(elapsedSec)} / ${fmtClipTime(clipDur)}`;
+      ctx.fillText(`${timeLabel}  ·  music.neyhraplayground.my.id`, cardX + cardW - 44, footCenterY);
+      ctx.restore();
     }
 
     // Combine canvas video stream (30fps or 60fps) + audio stream into MediaRecorder
