@@ -41,12 +41,10 @@
     <div class="workspace" id="nmWorkspace">
       <main class="page-main" id="main-content">
 
-        <!-- SERVER STATUS NOTICE (shown only if server is not running) -->
+        <!-- SERVER STATUS NOTICE (rendered only when API fetch actually fails) -->
         <div class="api-banner" id="apiBanner" role="status" aria-live="polite" hidden>
           <div class="api-banner-text" id="apiBannerText"></div>
-          <div class="section-tools">
-            <button type="button" class="btn btn-primary" id="apiRetryBtn">Coba Muat Ulang</button>
-          </div>
+          <div class="section-tools" id="apiBannerTools"></div>
         </div>
 
         <!-- HERO STAGE -->
@@ -83,16 +81,15 @@
               <span class="spotlight-label">Artis pilihan</span>
             </div>
             <div class="spotlight-body">
-              <div class="media-slot spotlight-avatar" id="spotlightAvatarSlot">
-                <!-- Tambahkan src="foto-artis.jpg" saat foto artis siap -->
-                <img id="spotlightAvatarImg" alt="Foto artis pilihan" width="72" height="72" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+              <div class="media-slot spotlight-avatar has-img" id="spotlightAvatarSlot">
+                <img id="spotlightAvatarImg" src="/assets/logo.png" alt="Foto artis pilihan" width="72" height="72" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='/assets/logo.png'">
                 <div class="media-placeholder" aria-hidden="true">
                   <svg viewBox="0 0 24 24"><circle class="s" cx="12" cy="8" r="4"/><path class="s" d="M5 20a7 7 0 0 1 14 0"/></svg>
                 </div>
               </div>
               <div>
                 <h2 class="spotlight-name" id="spotlightName">Artis Pilihan</h2>
-                <p class="spotlight-meta" id="spotlightMeta">Memuat sorotan katalog...</p>
+                <p class="spotlight-meta" id="spotlightMeta">Sorotan katalog pilihan</p>
               </div>
             </div>
             <div class="spotlight-actions">
@@ -328,6 +325,11 @@
         apiBannerTextEl.innerHTML = isLocalEnv
           ? `<strong>Mode contoh lokal.</strong> Server NeyhraMusic belum aktif (${NM.esc(reason)}). Jalankan <code>npm start</code> lalu buka <code>http://localhost:3000</code>.`
           : `<strong>Koneksi API sedang bermasalah.</strong> (${NM.esc(reason)}). Coba muat ulang halaman beberapa saat lagi.`;
+        const toolsEl = document.getElementById('apiBannerTools');
+        if (toolsEl && !toolsEl.querySelector('#apiRetryBtn')) {
+          toolsEl.innerHTML = '<button type="button" class="btn btn-primary" id="apiRetryBtn">Coba Muat Ulang</button>';
+          toolsEl.querySelector('#apiRetryBtn')?.addEventListener('click', () => loadFeed(activeFeed, { force: true }));
+        }
         apiBannerEl.hidden = false;
         apiBannerEl.classList.add('visible');
       }
@@ -336,6 +338,8 @@
         apiOnline = true;
         apiBannerEl.classList.remove('visible');
         apiBannerEl.hidden = true;
+        const toolsEl = document.getElementById('apiBannerTools');
+        if (toolsEl) toolsEl.innerHTML = '';
       }
 
       function updateSpotlightFromData(tracksList, cardsList) {
@@ -896,7 +900,7 @@
         NM.play(spotlightQueue, 0, document.getElementById('spotlightName')?.textContent || 'Artis Pilihan');
       });
 
-      document.getElementById('apiRetryBtn').addEventListener('click', () => loadFeed(activeFeed, { force: true }));
+      document.getElementById('apiRetryBtn')?.addEventListener('click', () => loadFeed(activeFeed, { force: true }));
 
       refreshHomeBtn?.addEventListener('click', async () => {
         delete feedCache[activeFeed];

@@ -1820,6 +1820,10 @@ body:not(.is-playing) .eq-bars i {
   display: flex;
 }
 
+.api-banner[hidden] {
+  display: none !important;
+}
+
 .api-banner-text {
   color: var(--text-muted);
   flex: 1;
@@ -9486,15 +9490,35 @@ body.reduced-fx .lyric-gap.is-active span {
 }
 
 @media (max-width: 720px) {
+  .nm-card-dialog {
+    max-height: 92dvh;
+  }
   .nm-card-body {
-    grid-template-columns: 1fr;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 14px 16px;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .nm-card-preview-col {
+    flex: 0 0 auto;
+    min-height: auto;
+    width: 100%;
   }
   .nm-card-canvas {
-    max-width: 230px;
+    width: min(220px, 62vw);
+    max-width: 220px;
+    flex-shrink: 0;
+  }
+  .nm-card-lines-col {
+    flex: 0 0 auto;
+    min-height: auto;
+    width: 100%;
   }
   .nm-card-lines-list {
-    max-height: 220px;
+    max-height: 240px;
+    overflow-y: auto;
   }
   .nm-amb-pop {
     right: 12px;
