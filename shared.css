@@ -10130,3 +10130,251 @@ body.reduced-fx .lyric-gap.is-active span {
   color: var(--text, #fff);
   padding: 0 2px;
 }
+
+/* ===== Simple / Advanced Lyric Card & Video Studio UI Redesign ===== */
+.nm-card-dialog {
+  position: relative;
+  overflow: hidden;
+  transition: max-width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.nm-card-dialog.is-advanced {
+  max-width: 1080px;
+}
+.nm-card-head {
+  align-items: center;
+}
+.nm-card-head-text {
+  min-width: 0;
+  flex: 1;
+}
+.nm-card-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.nm-card-close {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+/* Desktop 3-column Bento layout when Advanced mode is active */
+.nm-card-dialog.is-advanced .nm-card-body {
+  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr) 264px;
+}
+.nm-card-adv-panel {
+  display: none;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  background: rgba(255, 255, 255, 0.03);
+  align-self: start;
+}
+.nm-card-dialog.is-advanced .nm-card-adv-panel {
+  display: flex;
+}
+.nm-card-adv-handle,
+.nm-card-adv-done,
+.nm-card-adv-trigger,
+.nm-card-adv-backdrop {
+  display: none;
+}
+.nm-card-adv-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+}
+.nm-card-adv-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text, #f5f5f5);
+}
+.nm-card-adv-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.nm-card-adv-panel .nm-card-opt-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+}
+
+/* Clean 1-row footer */
+.nm-card-foot {
+  padding: 12px 18px;
+}
+.nm-card-foot-actions {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+
+/* Mobile Responsive: Full-Height Scrollable Editor + Slide-Up Advanced Overlay Sheet */
+@media (max-width: 860px) {
+  .nm-card-dialog,
+  .nm-card-dialog.is-advanced {
+    max-width: 100%;
+    max-height: 92dvh;
+  }
+  .nm-card-head {
+    padding: 12px 14px;
+    gap: 8px;
+  }
+  .nm-card-title {
+    font-size: 0.94rem;
+  }
+  .nm-card-sub {
+    font-size: 0.72rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nm-card-mode-group .nm-card-fps-btn {
+    padding: 4px 8px;
+    font-size: 0.68rem;
+  }
+
+  /* Compact 1-line summary bar to open Advanced Bottom-Sheet on Mobile */
+  .nm-card-adv-trigger:not([hidden]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: calc(100% - 28px);
+    margin: 10px 14px 0;
+    padding: 8px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text, #f5f5f5);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .nm-card-adv-summary {
+    font-size: 0.72rem;
+    color: var(--muted, #a1a1aa);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .nm-card-adv-cta {
+    font-size: 0.73rem;
+    font-weight: 700;
+    color: var(--text, #fff);
+    flex-shrink: 0;
+  }
+
+  .nm-card-body,
+  .nm-card-dialog.is-advanced .nm-card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 12px 14px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .nm-card-preview-col {
+    flex: 0 0 auto;
+    width: 100%;
+    gap: 10px;
+  }
+  .nm-card-canvas {
+    width: min(210px, 58vw);
+    max-width: 210px;
+  }
+  .nm-card-lines-col {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+  .nm-card-lines-list {
+    max-height: 230px;
+    overflow-y: auto;
+  }
+
+  /* Mobile Bottom-Sheet Overlay for Advanced Settings */
+  .nm-card-adv-backdrop:not([hidden]) {
+    display: block;
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.62);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    z-index: 20;
+  }
+  .nm-card-dialog.is-advanced .nm-card-adv-panel {
+    display: flex;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 25;
+    border-radius: 20px 20px 0 0;
+    border: 0;
+    border-top: 1px solid var(--border, rgba(255, 255, 255, 0.16));
+    background: var(--surface, #131316);
+    padding: 10px 18px 20px;
+    max-height: 78%;
+    overflow-y: auto;
+    box-shadow: 0 -18px 44px rgba(0, 0, 0, 0.55);
+    transform: translateY(105%);
+    pointer-events: none;
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .nm-card-dialog.is-advanced .nm-card-adv-panel.is-sheet-open {
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+  .nm-card-adv-handle {
+    display: block;
+    width: 38px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.22);
+    margin: 0 auto 4px;
+  }
+  .nm-card-adv-done {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 5px 12px;
+    border-radius: 999px;
+    border: 0;
+    background: var(--text, #fff);
+    color: var(--bg, #09090b);
+    font-size: 0.74rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  /* Compact 1-row footer on mobile */
+  .nm-card-foot {
+    padding: 10px 14px;
+    flex-shrink: 0;
+  }
+  .nm-card-btn {
+    padding: 9px 13px;
+    font-size: 0.8rem;
+    white-space: nowrap;
+  }
+  #nmCardVideoBtn {
+    flex: 1;
+    text-align: center;
+  }
+}
