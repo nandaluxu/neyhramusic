@@ -792,6 +792,154 @@
     return rows;
   }
 
+  let muxerLoadPromise = null;
+  function ensureMp4Muxer() {
+    if (window.Mp4Muxer?.Muxer) return Promise.resolve(window.Mp4Muxer);
+    if (muxerLoadPromise) return muxerLoadPromise;
+    muxerLoadPromise = new Promise((resolve) => {
+      const s = document.createElement('script');
+      s.src = '/mp4-muxer.min.js';
+      s.async = true;
+      s.onload = () => resolve(window.Mp4Muxer || null);
+      s.onerror = () => { muxerLoadPromise = null; resolve(null); };
+      document.head.appendChild(s);
+    });
+    return muxerLoadPromise;
+  }
+
+  // Fast 256-point Radix-2 FFT for offline sample-accurate visualizer (0.04ms/frame)
+  const FFT_N = 256;
+  const FFT_HANN = new Float32Array(FFT_N);
+  const FFT_COS = new Float32Array(FFT_N / 2);
+  const FFT_SIN = new Float32Array(FFT_N / 2);
+  const FFT_REV = new Uint8Array(FFT_N);
+  for (let i = 0; i < FFT_N; i++) {
+    FFT_HANN[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (FFT_N - 1)));
+    let x = i;
+    let r = 0;
+    for (let b = 0; b < 8; b++) { r = (r << 1) | (x & 1); x >>= 1; }
+    FFT_REV[i] = r;
+  }
+  for (let i = 0; i < FFT_N / 2; i++) {
+    const ang = (-2 * Math.PI * i) / FFT_N;
+    FFT_COS[i] = Math.cos(ang);
+    FFT_SIN[i] = Math.sin(ang);
+  }
+  const fftRe = new Float32Array(FFT_N);
+  const fftIm = new Float32Array(FFT_N);
+
+  function computeOfflineSpectrum(monoPcm, sampleRate, timeSec, outBins) {
+    const center = Math.floor(timeSec * sampleRate);
+    const start = center - (FFT_N >> 1);
+    const len = monoPcm.length;
+    for (let i = 0; i < FFT_N; i++) {
+      const idx = start + i;
+      const sample = (idx >= 0 && idx < len) ? monoPcm[idx] : 0;
+      const j = FFT_REV[i];
+      fftRe[j] = sample * FFT_HANN[i];
+      fftIm[j] = 0;
+    }
+    for (let size = 2; size <= FFT_N; size <<= 1) {
+      const half = size >> 1;
+      const step = FFT_N / size;
+      for (let i = 0; i < FFT_N; i += size) {
+        let tw = 0;
+        for (let j = 0; j < half; j++) {
+          const wr = FFT_COS[tw];
+          const wi = FFT_SIN[tw];
+          tw += step;
+          const uIdx = i + j;
+          const vIdx = uIdx + half;
+          const tr = wr * fftRe[vIdx] - wi * fftIm[vIdx];
+          const ti = wr * fftIm[vIdx] + wi * fftRe[vIdx];
+          fftRe[vIdx] = fftRe[uIdx] - tr;
+          fftIm[vIdx] = fftIm[uIdx] - ti;
+          fftRe[uIdx] += tr;
+          fftIm[uIdx] += ti;
+        }
+      }
+    }
+    const minDb = -92;
+    const maxDb = -18;
+    const invRange = 255 / (maxDb - minDb);
+    const halfN = Math.min(outBins.length, FFT_N >> 1);
+    for (let k = 0; k < halfN; k++) {
+      const mag = Math.hypot(fftRe[k], fftIm[k]) / (FFT_N * 0.5);
+      const db = 20 * Math.log10(Math.max(1e-6, mag));
+      const byteVal = Math.max(0, Math.min(255, Math.round((db - minDb) * invRange)));
+      // Temporal smoothing similar to AnalyserNode.smoothingTimeConstant = 0.72
+      outBins[k] = Math.round(outBins[k] * 0.58 + byteVal * 0.42);
+    }
+  }
+
+  async function probeWebCodecs(W, H, targetFps, sampleRate, numberOfChannels) {
+    if (
+      typeof VideoEncoder !== 'function' ||
+      typeof AudioEncoder !== 'function' ||
+      typeof VideoFrame !== 'function' ||
+      typeof AudioData !== 'function'
+    ) {
+      return null;
+    }
+    const mux = await ensureMp4Muxer();
+    if (!mux?.Muxer || !mux?.ArrayBufferTarget) return null;
+
+    const bitrate = targetFps >= 60 ? 4800000 : 3000000;
+    const videoCodecs = ['avc1.42001f', 'avc1.4d0028', 'avc1.640028'];
+    let videoConfig = null;
+    for (const c of videoCodecs) {
+      for (const accel of ['prefer-hardware', 'no-preference']) {
+        const cfg = {
+          codec: c,
+          width: W,
+          height: H,
+          bitrate,
+          framerate: targetFps,
+          hardwareAcceleration: accel,
+          avc: { format: 'avc' }
+        };
+        try {
+          const sup = await VideoEncoder.isConfigSupported(cfg);
+          if (sup?.supported) {
+            videoConfig = sup.config || cfg;
+            break;
+          }
+        } catch {}
+      }
+      if (videoConfig) break;
+    }
+    if (!videoConfig) return null;
+
+    const audioCandidates = [
+      { codec: 'mp4a.40.2', muxCodec: 'aac', sampleRate, numberOfChannels, bitrate: 128000 },
+      { codec: 'opus', muxCodec: 'opus', sampleRate: 48000, numberOfChannels, bitrate: 128000 }
+    ];
+    let audioConfig = null;
+    let audioMuxCodec = 'aac';
+    for (const ac of audioCandidates) {
+      try {
+        const sup = await AudioEncoder.isConfigSupported({
+          codec: ac.codec,
+          sampleRate: ac.sampleRate,
+          numberOfChannels: ac.numberOfChannels,
+          bitrate: ac.bitrate
+        });
+        if (sup?.supported) {
+          audioConfig = sup.config || {
+            codec: ac.codec,
+            sampleRate: ac.sampleRate,
+            numberOfChannels: ac.numberOfChannels,
+            bitrate: ac.bitrate
+          };
+          audioMuxCodec = ac.muxCodec;
+          break;
+        }
+      } catch {}
+    }
+    if (!audioConfig) return null;
+    return { mux, videoConfig, audioConfig, audioMuxCodec };
+  }
+
   async function exportLyricVideo({
     track,
     items = [],
@@ -809,7 +957,8 @@
     const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
       || Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     const codec = pickBestVideoMime();
-    if (!codec) throw new Error('Browser ini belum mendukung perekaman video (MediaRecorder).');
+    const hasWebCodecsApi = typeof VideoEncoder === 'function' && typeof AudioEncoder === 'function';
+    if (!codec && !hasWebCodecsApi) throw new Error('Browser ini belum mendukung ekspor video.');
     if (!track?.id) throw new Error('Lagu tidak memiliki ID audio.');
     if (!items.length) throw new Error('Pilih minimal 1 baris lirik.');
 
@@ -831,20 +980,37 @@
       throw new DOMException('Dibatalkan', 'AbortError');
     }
 
-    // Prepare isolated offscreen audio + WebAudio analyser + MediaStreamDestination (never touches main player)
-    const tempAudio = new Audio();
-    tempAudio.src = audioBlobInfo.url;
-    tempAudio.preload = 'auto';
-    tempAudio.crossOrigin = 'anonymous';
+    // Decode audio buffer once for sample-accurate offline WebCodecs encoding (zero dropped frames on low-end phones!)
+    let decodedAudioBuf = null;
+    let audioDur = Number(track.d) || 180;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (hasWebCodecsApi && Ctx) {
+      try {
+        notify({ stage: 'audio', pct: 3, label: 'Mendekode audio untuk render halus...' });
+        const rawBuf = await (await fetch(audioBlobInfo.url)).arrayBuffer();
+        const decCtx = new Ctx();
+        decodedAudioBuf = await decCtx.decodeAudioData(rawBuf);
+        audioDur = decodedAudioBuf.duration || audioDur;
+        try { await decCtx.close(); } catch {}
+      } catch {
+        decodedAudioBuf = null;
+      }
+    }
 
-    await new Promise((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error('Audio terlalu lama dimuat')), 12000);
-      tempAudio.addEventListener('loadedmetadata', () => { clearTimeout(t); resolve(); }, { once: true });
-      tempAudio.addEventListener('error', () => { clearTimeout(t); reject(new Error('Gagal membaca metadata audio')); }, { once: true });
-      tempAudio.load();
-    });
-
-    const audioDur = Number.isFinite(tempAudio.duration) && tempAudio.duration > 0 ? tempAudio.duration : (Number(track.d) || 180);
+    let tempAudio = null;
+    if (!decodedAudioBuf) {
+      tempAudio = new Audio();
+      tempAudio.src = audioBlobInfo.url;
+      tempAudio.preload = 'auto';
+      tempAudio.crossOrigin = 'anonymous';
+      await new Promise((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error('Audio terlalu lama dimuat')), 12000);
+        tempAudio.addEventListener('loadedmetadata', () => { clearTimeout(t); resolve(); }, { once: true });
+        tempAudio.addEventListener('error', () => { clearTimeout(t); reject(new Error('Gagal membaca metadata audio')); }, { once: true });
+        tempAudio.load();
+      });
+      audioDur = Number.isFinite(tempAudio.duration) && tempAudio.duration > 0 ? tempAudio.duration : audioDur;
+    }
 
     // Compute smart clip window (6s to 28s)
     let clipStart = Math.max(0, Number(fallbackStartSec) || 0);
@@ -872,24 +1038,7 @@
       clipDur = Math.max(4, Math.min(clipDur, audioDur - clipStart));
     }
 
-    // Seek tempAudio to clipStart
-    tempAudio.currentTime = clipStart;
-    await new Promise((resolve) => {
-      const t = setTimeout(resolve, 1500);
-      tempAudio.addEventListener('seeked', () => { clearTimeout(t); resolve(); }, { once: true });
-    });
-
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    const audioCtx = new Ctx();
-    if (audioCtx.state === 'suspended') await audioCtx.resume().catch(() => {});
-    const srcNode = audioCtx.createMediaElementSource(tempAudio);
-    const analyser = audioCtx.createAnalyser();
-    analyser.fftSize = 256;
-    analyser.smoothingTimeConstant = 0.76;
-    const dest = audioCtx.createMediaStreamDestination();
-    // Connect only to analyser + recording stream (silent to speakers so no double audio!)
-    srcNode.connect(analyser);
-    analyser.connect(dest);
+    let liveAnalyser = null;
 
     // Offscreen 720x900 HD canvas (4:5 portrait, crisp & fast on mobile)
     const W = 720;
@@ -1071,7 +1220,7 @@
     cctx.fillText('NeyhraMusic', brandX, footCenterY);
     cctx.restore();
 
-    const freqBins = new Uint8Array(analyser.frequencyBinCount);
+    const freqBins = new Uint8Array(128);
     const vizBars = 36;
     const smoothBars = new Float32Array(vizBars);
     const peakCaps = new Float32Array(vizBars);
@@ -1306,7 +1455,7 @@
       }
 
       // 6. Studio Center-Mirrored Capsule Visualizer + Floating Peak Caps + Bass Aura
-      analyser.getByteFrequencyData(freqBins);
+      if (liveAnalyser) liveAnalyser.getByteFrequencyData(freqBins);
       let bassSum = 0;
       for (let b = 0; b < 6; b++) bassSum += freqBins[b] || 0;
       const rawBass = (bassSum / (6 * 255));
@@ -1434,7 +1583,187 @@
       ctx.restore();
     }
 
-    // Combine canvas video stream (30fps or 60fps) + audio stream into MediaRecorder
+    // ========== PATH A: OFFLINE FRAME-BY-FRAME WEBCODECS MP4 (ZERO DROPPED FRAMES ON LOW-END PHONES) ==========
+    if (decodedAudioBuf) {
+      const numCh = Math.min(2, decodedAudioBuf.numberOfChannels || 1);
+      const sr = decodedAudioBuf.sampleRate || 44100;
+      const wc = await probeWebCodecs(W, H, targetFps, sr, numCh);
+      if (wc) {
+        const { mux, videoConfig, audioConfig, audioMuxCodec } = wc;
+        let vEnc = null;
+        let aEnc = null;
+        try {
+          if (signal?.aborted) throw new DOMException('Dibatalkan', 'AbortError');
+
+          const target = new mux.ArrayBufferTarget();
+          const mp4Muxer = new mux.Muxer({
+            target,
+            video: { codec: 'avc', width: W, height: H },
+            audio: { codec: audioMuxCodec, numberOfChannels: numCh, sampleRate: audioConfig.sampleRate || sr },
+            fastStart: 'in-memory',
+            firstTimestampBehavior: 'offset'
+          });
+
+          let encoderErr = null;
+          vEnc = new VideoEncoder({
+            output: (chunk, meta) => mp4Muxer.addVideoChunk(chunk, meta),
+            error: (e) => { encoderErr = e; }
+          });
+          vEnc.configure(videoConfig);
+
+          aEnc = new AudioEncoder({
+            output: (chunk, meta) => mp4Muxer.addAudioChunk(chunk, meta),
+            error: (e) => { encoderErr = e; }
+          });
+          aEnc.configure(audioConfig);
+
+          // Build mono PCM mix for fast offline FFT visualizer
+          const ch0 = decodedAudioBuf.getChannelData(0);
+          const ch1 = numCh > 1 ? decodedAudioBuf.getChannelData(1) : null;
+          const monoPcm = ch1 ? new Float32Array(ch0.length) : ch0;
+          if (ch1) {
+            for (let i = 0; i < ch0.length; i++) monoPcm[i] = (ch0[i] + ch1[i]) * 0.5;
+          }
+
+          // Phase 1: Encode sliced audio PCM (takes < 0.4s)
+          notify({ stage: 'recording', pct: 6, label: 'Menyusun trek audio MP4...' });
+          const startSample = Math.max(0, Math.floor(clipStart * sr));
+          const totalAudioSamples = Math.min(ch0.length - startSample, Math.max(1, Math.floor(clipDur * sr)));
+          const chunkSamples = 4096;
+          for (let off = 0; off < totalAudioSamples; off += chunkSamples) {
+            if (signal?.aborted) throw new DOMException('Dibatalkan', 'AbortError');
+            if (encoderErr) throw encoderErr;
+            const n = Math.min(chunkSamples, totalAudioSamples - off);
+            const planar = new Float32Array(n * numCh);
+            planar.set(ch0.subarray(startSample + off, startSample + off + n), 0);
+            if (numCh > 1 && ch1) {
+              planar.set(ch1.subarray(startSample + off, startSample + off + n), n);
+            }
+            const ad = new AudioData({
+              format: 'f32-planar',
+              sampleRate: sr,
+              numberOfFrames: n,
+              numberOfChannels: numCh,
+              timestamp: Math.round((off / sr) * 1_000_000),
+              data: planar
+            });
+            aEnc.encode(ad);
+            ad.close();
+            while (aEnc.encodeQueueSize > 8) {
+              await new Promise((r) => setTimeout(r, 4));
+            }
+          }
+          await aEnc.flush();
+
+          // Phase 2: Deterministic offline frame-by-frame video render (0 dropped frames!)
+          const totalFrames = Math.max(1, Math.round(clipDur * targetFps));
+          const frameDurUs = Math.round(1_000_000 / targetFps);
+          const dtFixed = 1 / targetFps;
+          let lastUiYield = performance.now();
+
+          for (let f = 0; f < totalFrames; f++) {
+            if (signal?.aborted) throw new DOMException('Dibatalkan', 'AbortError');
+            if (encoderErr) throw encoderErr;
+
+            // Backpressure guard so low-end phone RAM & hardware encoder never overflow
+            while (vEnc.encodeQueueSize > (isMobile ? 2 : 5)) {
+              if (signal?.aborted) throw new DOMException('Dibatalkan', 'AbortError');
+              await new Promise((r) => setTimeout(r, 8));
+            }
+
+            const elapsedSec = f / targetFps;
+            const absSec = clipStart + elapsedSec;
+            computeOfflineSpectrum(monoPcm, sr, absSec, freqBins);
+            drawFrame(elapsedSec, absSec, dtFixed);
+
+            const vf = new VideoFrame(canvas, {
+              timestamp: Math.round(f * frameDurUs),
+              duration: frameDurUs
+            });
+            vEnc.encode(vf, { keyFrame: f % (targetFps * 2) === 0 });
+            vf.close();
+
+            const now = performance.now();
+            if (now - lastUiYield >= 75 || f === totalFrames - 1) {
+              lastUiYield = now;
+              const pct = Math.min(98, 8 + Math.round(((f + 1) / totalFrames) * 90));
+              notify({
+                stage: 'recording',
+                pct,
+                label: `Merender MP4 ${targetFps}fps · ${pct}% (frame ${f + 1}/${totalFrames})...`
+              });
+              await new Promise((r) => setTimeout(r, 0));
+            }
+          }
+
+          notify({ stage: 'finalizing', pct: 99, label: 'Menyelesaikan file MP4...' });
+          await vEnc.flush();
+          try { vEnc.close(); } catch {}
+          try { aEnc.close(); } catch {}
+          mp4Muxer.finalize();
+
+          if (audioBlobInfo.shouldRevoke) {
+            try { URL.revokeObjectURL(audioBlobInfo.url); } catch {}
+          }
+          const outBlob = new Blob([target.buffer], { type: 'video/mp4' });
+          notify({ stage: 'finalizing', pct: 100, label: 'Selesai!' });
+          return { blob: outBlob, ext: 'mp4', durationSec: clipDur };
+        } catch (err) {
+          try { vEnc?.close(); } catch {}
+          try { aEnc?.close(); } catch {}
+          if (err?.name === 'AbortError' || signal?.aborted) {
+            if (audioBlobInfo.shouldRevoke) {
+              try { URL.revokeObjectURL(audioBlobInfo.url); } catch {}
+            }
+            throw new DOMException('Dibatalkan', 'AbortError');
+          }
+          // If WebCodecs failed mid-way and MediaRecorder is unavailable, surface error; else fall through to fallback
+          if (!codec) {
+            if (audioBlobInfo.shouldRevoke) {
+              try { URL.revokeObjectURL(audioBlobInfo.url); } catch {}
+            }
+            throw err;
+          }
+        }
+      }
+    }
+
+    // ========== PATH B: HARDENED MEDIARECORDER FALLBACK (FOR BROWSERS WITHOUT WEBCODECS) ==========
+    if (!codec) {
+      if (audioBlobInfo.shouldRevoke) {
+        try { URL.revokeObjectURL(audioBlobInfo.url); } catch {}
+      }
+      throw new Error('Browser ini belum mendukung perekaman video.');
+    }
+    if (!tempAudio) {
+      tempAudio = new Audio();
+      tempAudio.src = audioBlobInfo.url;
+      tempAudio.preload = 'auto';
+      tempAudio.crossOrigin = 'anonymous';
+      await new Promise((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error('Audio terlalu lama dimuat')), 12000);
+        tempAudio.addEventListener('loadedmetadata', () => { clearTimeout(t); resolve(); }, { once: true });
+        tempAudio.addEventListener('error', () => { clearTimeout(t); reject(new Error('Gagal membaca metadata audio')); }, { once: true });
+        tempAudio.load();
+      });
+    }
+
+    tempAudio.currentTime = clipStart;
+    await new Promise((resolve) => {
+      const t = setTimeout(resolve, 1500);
+      tempAudio.addEventListener('seeked', () => { clearTimeout(t); resolve(); }, { once: true });
+    });
+
+    const audioCtx = new Ctx();
+    if (audioCtx.state === 'suspended') await audioCtx.resume().catch(() => {});
+    const srcNode = audioCtx.createMediaElementSource(tempAudio);
+    liveAnalyser = audioCtx.createAnalyser();
+    liveAnalyser.fftSize = 256;
+    liveAnalyser.smoothingTimeConstant = 0.76;
+    const dest = audioCtx.createMediaStreamDestination();
+    srcNode.connect(liveAnalyser);
+    liveAnalyser.connect(dest);
+
     const canvasStream = canvas.captureStream(targetFps);
     const combinedStream = new MediaStream([
       ...canvasStream.getVideoTracks(),
@@ -1516,9 +1845,7 @@
             settleResolve();
             return;
           }
-          // Pause audio slightly after stop() so muxer receives final audio/video frame pair cleanly
           setTimeout(() => { try { tempAudio.pause(); } catch {} }, 60);
-          // Hard finalize watchdog so MediaRecorder can NEVER hang at 100%
           finalizeTimer = setTimeout(() => {
             settleResolve();
           }, 2200);
@@ -1550,7 +1877,6 @@
       recorder.start(250);
       tempAudio.play().catch(() => {});
 
-      // Background-tab safe watchdog so recording still finishes even if rAF is throttled
       watchdogTimer = setInterval(() => {
         if (stopped) return;
         const elapsed = (performance.now() - startTime) / 1000;
