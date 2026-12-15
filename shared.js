@@ -7256,9 +7256,7 @@
     }
     if (!cardBackdrop || cardBackdrop.hidden) return;
     cardState.advSheetOpen = false;
-    $('#nmCardAdvPanel')?.classList.remove('is-sheet-open');
-    const advBd = $('#nmCardAdvBackdrop');
-    if (advBd) advBd.hidden = true;
+    document.body.classList.remove('card-studio-open');
     cardBackdrop.hidden = true;
   }
 
@@ -7270,101 +7268,143 @@
     cardBackdrop.hidden = true;
     cardBackdrop.innerHTML = `
       <div class="nm-card-dialog" id="nmCardDialog" role="dialog" aria-modal="true" aria-labelledby="nmCardTitle">
-        <div class="nm-card-head">
-          <div class="nm-card-head-text">
-            <h3 class="nm-card-title" id="nmCardTitle">Buat Kartu Lirik</h3>
-            <p class="nm-card-sub" id="nmCardSub">Pilih 1–10 baris lirik · Kartu PNG HD &amp; Video Lirik</p>
+        <header class="nm-card-head">
+          <div class="nm-card-head-left">
+            <button type="button" class="nm-card-close" id="nmCardCloseBtn" aria-label="Tutup editor ekspor">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path class="s" d="M15 18l-6-6 6-6"/></svg>
+            </button>
+            <div class="nm-card-head-text">
+              <h3 class="nm-card-title" id="nmCardTitle">Ekspor Lirik</h3>
+              <p class="nm-card-sub" id="nmCardSub">Pilih 1–10 baris lirik · PNG HD &amp; Video MP4</p>
+            </div>
           </div>
           <div class="nm-card-head-right">
+            <span class="nm-card-count" id="nmCardCount">0 / 10</span>
             <div class="nm-card-fps-group nm-card-mode-group" id="nmCardModeGroup" role="group" aria-label="Mode tampilan editor">
               <button type="button" class="nm-card-fps-btn" data-mode="simple" aria-pressed="true">Simple</button>
               <button type="button" class="nm-card-fps-btn" data-mode="advanced" aria-pressed="false">Advanced</button>
             </div>
-            <button type="button" class="nm-card-close" id="nmCardCloseBtn" aria-label="Tutup">&times;</button>
           </div>
-        </div>
-        <button type="button" class="nm-card-adv-trigger" id="nmCardAdvTrigger" hidden>
-          <span class="nm-card-adv-summary" id="nmCardAdvSummary">4:5 · Kartu · 3 baris · 60 FPS</span>
-          <span class="nm-card-adv-cta">Atur &#x203A;</span>
-        </button>
+        </header>
+
         <div class="nm-card-body">
-          <div class="nm-card-preview-col">
-            <canvas class="nm-card-canvas" id="nmLyricCardCanvas" width="1080" height="1350"></canvas>
-            <div class="nm-card-themes" id="nmCardThemes"></div>
-            <div class="nm-card-themes nm-card-styles" id="nmCardStyles"></div>
-          </div>
-          <div class="nm-card-lines-col">
-            <div class="nm-card-lines-head">
-              <span>Pilih Baris Lirik</span>
-              <span class="nm-card-count" id="nmCardCount">0 / 10</span>
+          <section class="nm-card-preview-col" aria-label="Pratinjau kartu lirik">
+            <div class="nm-card-stage">
+              <canvas class="nm-card-canvas" id="nmLyricCardCanvas" width="1080" height="1350"></canvas>
             </div>
-            <div class="nm-card-lines-list" id="nmCardLinesList"></div>
-          </div>
-          <div class="nm-card-adv-backdrop" id="nmCardAdvBackdrop" hidden></div>
-          <aside class="nm-card-adv-panel" id="nmCardAdvPanel" aria-label="Pengaturan lanjutan video">
-            <div class="nm-card-adv-handle" aria-hidden="true"></div>
-            <div class="nm-card-adv-head">
-              <span class="nm-card-adv-title">Pengaturan Lanjutan</span>
-              <button type="button" class="nm-card-adv-done" id="nmCardAdvDoneBtn">Selesai</button>
+            <div class="nm-card-spec-bar" id="nmCardSpecMeta">1080 × 1350 · 4:5 · Kartu · 60 FPS</div>
+          </section>
+
+          <section class="nm-card-inspector" aria-label="Pengaturan ekspor">
+            <div class="nm-card-studio-tabs" id="nmCardStudioTabs" role="tablist" aria-label="Bagian editor">
+              <button type="button" class="nm-card-stab" role="tab" data-stab="lyrics" aria-selected="true">Lirik</button>
+              <button type="button" class="nm-card-stab" role="tab" data-stab="style" aria-selected="false">Tampilan</button>
+              <button type="button" class="nm-card-stab" role="tab" data-stab="video" aria-selected="false">Video</button>
             </div>
-            <div class="nm-card-adv-grid">
-              <div class="nm-card-opt-item">
-                <span class="nm-card-opt-lbl">Rasio</span>
-                <div class="nm-card-fps-group" id="nmCardRatioGroup" role="group" aria-label="Rasio ukuran kartu dan video">
-                  <button type="button" class="nm-card-fps-btn" data-ratio="4:5" aria-pressed="true">4:5</button>
-                  <button type="button" class="nm-card-fps-btn" data-ratio="1:1" aria-pressed="false">1:1</button>
+
+            <div class="nm-card-stab-panels">
+              <div class="nm-card-stab-panel is-active" data-spanel="lyrics" role="tabpanel">
+                <div class="nm-card-panel-head">
+                  <span>Pilih Baris Lirik</span>
+                  <span class="nm-card-panel-hint">Ketuk untuk pilih (maks. 10)</span>
+                </div>
+                <div class="nm-card-lines-list" id="nmCardLinesList"></div>
+              </div>
+
+              <div class="nm-card-stab-panel" data-spanel="style" role="tabpanel">
+                <div class="nm-card-group">
+                  <div class="nm-card-group-title">Tema Warna</div>
+                  <div class="nm-card-themes" id="nmCardThemes"></div>
+                </div>
+                <div class="nm-card-group">
+                  <div class="nm-card-group-title">Gaya Kartu</div>
+                  <div class="nm-card-themes nm-card-styles" id="nmCardStyles"></div>
                 </div>
               </div>
-              <div class="nm-card-opt-item">
-                <span class="nm-card-opt-lbl">Gaya</span>
-                <div class="nm-card-fps-group" id="nmCardLayoutGroup" role="group" aria-label="Gaya tampilan lirik video">
-                  <button type="button" class="nm-card-fps-btn" data-layout="card" aria-pressed="true">Kartu</button>
-                  <button type="button" class="nm-card-fps-btn" data-layout="scroll" aria-pressed="false">Auto Scroll</button>
-                </div>
-              </div>
-              <div class="nm-card-opt-item">
-                <span class="nm-card-opt-lbl">Tampil / Layar</span>
-                <div class="nm-card-fps-group" id="nmCardPerViewGroup" role="group" aria-label="Jumlah baris tampil per layar">
-                  <button type="button" class="nm-card-fps-btn" data-pv="1" aria-pressed="false">1</button>
-                  <button type="button" class="nm-card-fps-btn" data-pv="2" aria-pressed="false">2</button>
-                  <button type="button" class="nm-card-fps-btn" data-pv="3" aria-pressed="true">3</button>
-                  <button type="button" class="nm-card-fps-btn" data-pv="4" aria-pressed="false">4</button>
-                  <button type="button" class="nm-card-fps-btn" data-pv="5" aria-pressed="false">5</button>
-                </div>
-              </div>
-              <div class="nm-card-opt-item">
-                <span class="nm-card-opt-lbl">Frame Rate</span>
-                <div class="nm-card-fps-group" id="nmCardFpsGroup" role="group" aria-label="Frame rate video">
-                  <button type="button" class="nm-card-fps-btn" data-fps="30" aria-pressed="false">30 FPS</button>
-                  <button type="button" class="nm-card-fps-btn" data-fps="60" aria-pressed="true">60 FPS</button>
-                </div>
-              </div>
-              <div class="nm-card-opt-item">
-                <span class="nm-card-opt-lbl">Fade In</span>
-                <div class="nm-card-fps-group nm-card-stepper" role="group" aria-label="Durasi Fade In">
-                  <button type="button" class="nm-card-step-btn" id="nmFadeInDec" aria-label="Kurangi Fade In">−</button>
-                  <span class="nm-card-step-val" id="nmFadeInVal">1.0s</span>
-                  <button type="button" class="nm-card-step-btn" id="nmFadeInInc" aria-label="Tambah Fade In">+</button>
-                </div>
-              </div>
-              <div class="nm-card-opt-item">
-                <span class="nm-card-opt-lbl">Fade Out</span>
-                <div class="nm-card-fps-group nm-card-stepper" role="group" aria-label="Durasi Fade Out">
-                  <button type="button" class="nm-card-step-btn" id="nmFadeOutDec" aria-label="Kurangi Fade Out">−</button>
-                  <span class="nm-card-step-val" id="nmFadeOutVal">1.5s</span>
-                  <button type="button" class="nm-card-step-btn" id="nmFadeOutInc" aria-label="Tambah Fade Out">+</button>
-                </div>
-              </div>
-              <div class="nm-card-opt-item">
-                <span class="nm-card-opt-lbl">Lirik Sekitar</span>
-                <div class="nm-card-fps-group" id="nmCardContextGroup" role="group" aria-label="Tampilkan lirik sebelum dan sesudah">
-                  <button type="button" class="nm-card-fps-btn" data-ctx="off" aria-pressed="true">Terpilih</button>
-                  <button type="button" class="nm-card-fps-btn" data-ctx="all" aria-pressed="false">Semua</button>
+
+              <div class="nm-card-stab-panel" data-spanel="video" role="tabpanel">
+                <div class="nm-card-adv-grid">
+                  <div class="nm-card-opt-item">
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Rasio</span>
+                      <span class="nm-card-opt-desc">Ukuran kanvas PNG &amp; MP4</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmCardRatioGroup" role="group" aria-label="Rasio ukuran kartu dan video">
+                      <button type="button" class="nm-card-fps-btn" data-ratio="4:5" aria-pressed="true">4:5</button>
+                      <button type="button" class="nm-card-fps-btn" data-ratio="1:1" aria-pressed="false">1:1</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item">
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Gaya Video</span>
+                      <span class="nm-card-opt-desc">Transisi baris saat diputar</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmCardLayoutGroup" role="group" aria-label="Gaya tampilan lirik video">
+                      <button type="button" class="nm-card-fps-btn" data-layout="card" aria-pressed="true">Kartu</button>
+                      <button type="button" class="nm-card-fps-btn" data-layout="scroll" aria-pressed="false">Auto Scroll</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item">
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Tampil / Layar</span>
+                      <span class="nm-card-opt-desc">Jumlah baris aktif sekaligus</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmCardPerViewGroup" role="group" aria-label="Jumlah baris tampil per layar">
+                      <button type="button" class="nm-card-fps-btn" data-pv="1" aria-pressed="false">1</button>
+                      <button type="button" class="nm-card-fps-btn" data-pv="2" aria-pressed="false">2</button>
+                      <button type="button" class="nm-card-fps-btn" data-pv="3" aria-pressed="true">3</button>
+                      <button type="button" class="nm-card-fps-btn" data-pv="4" aria-pressed="false">4</button>
+                      <button type="button" class="nm-card-fps-btn" data-pv="5" aria-pressed="false">5</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item">
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Frame Rate</span>
+                      <span class="nm-card-opt-desc">Kehalusan animasi video</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmCardFpsGroup" role="group" aria-label="Frame rate video">
+                      <button type="button" class="nm-card-fps-btn" data-fps="30" aria-pressed="false">30 FPS</button>
+                      <button type="button" class="nm-card-fps-btn" data-fps="60" aria-pressed="true">60 FPS</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item">
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Fade In</span>
+                      <span class="nm-card-opt-desc">Masuk di awal klip</span>
+                    </div>
+                    <div class="nm-card-fps-group nm-card-stepper" role="group" aria-label="Durasi Fade In">
+                      <button type="button" class="nm-card-step-btn" id="nmFadeInDec" aria-label="Kurangi Fade In">−</button>
+                      <span class="nm-card-step-val" id="nmFadeInVal">1.0s</span>
+                      <button type="button" class="nm-card-step-btn" id="nmFadeInInc" aria-label="Tambah Fade In">+</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item">
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Fade Out</span>
+                      <span class="nm-card-opt-desc">Keluar di akhir klip</span>
+                    </div>
+                    <div class="nm-card-fps-group nm-card-stepper" role="group" aria-label="Durasi Fade Out">
+                      <button type="button" class="nm-card-step-btn" id="nmFadeOutDec" aria-label="Kurangi Fade Out">−</button>
+                      <span class="nm-card-step-val" id="nmFadeOutVal">1.5s</span>
+                      <button type="button" class="nm-card-step-btn" id="nmFadeOutInc" aria-label="Tambah Fade Out">+</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item">
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Lirik Sekitar</span>
+                      <span class="nm-card-opt-desc">Baris sebelum &amp; sesudah pilihan</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmCardContextGroup" role="group" aria-label="Tampilkan lirik sebelum dan sesudah">
+                      <button type="button" class="nm-card-fps-btn" data-ctx="off" aria-pressed="true">Terpilih</button>
+                      <button type="button" class="nm-card-fps-btn" data-ctx="all" aria-pressed="false">Semua</button>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
-          </aside>
+          </section>
         </div>
+
         <div class="nm-card-vid-progress" id="nmCardVidProgress" hidden>
           <div class="nm-card-vid-row">
             <span id="nmCardVidLabel">Menyiapkan video...</span>
@@ -7372,13 +7412,15 @@
           </div>
           <div class="nm-card-vid-bar"><div class="nm-card-vid-fill" id="nmCardVidFill" style="width:0%"></div></div>
         </div>
-        <div class="nm-card-foot">
+
+        <footer class="nm-card-foot">
+          <div class="nm-card-foot-summary" id="nmCardAdvSummary">4:5 · Kartu · 3 baris · 60 FPS</div>
           <div class="nm-card-foot-actions">
-            <button type="button" class="nm-card-btn nm-card-btn--ghost" id="nmCardCopyBtn">Salin</button>
-            <button type="button" class="nm-card-btn nm-card-btn--ghost" id="nmCardDownloadBtn">PNG</button>
+            <button type="button" class="nm-card-btn nm-card-btn--ghost" id="nmCardCopyBtn">Salin Teks</button>
+            <button type="button" class="nm-card-btn nm-card-btn--ghost" id="nmCardDownloadBtn">Unduh PNG</button>
             <button type="button" class="nm-card-btn nm-card-btn--primary" id="nmCardVideoBtn">Ekspor Video</button>
           </div>
-        </div>
+        </footer>
       </div>`;
     document.body.appendChild(cardBackdrop);
 
@@ -7386,6 +7428,27 @@
       if (e.target === cardBackdrop) closeLyricCardModal();
     });
     $('#nmCardCloseBtn')?.addEventListener('click', closeLyricCardModal);
+
+    const setStudioTab = (tabName) => {
+      const target = ['lyrics', 'style', 'video'].includes(tabName) ? tabName : 'lyrics';
+      cardState.studioTab = target;
+      $('#nmCardStudioTabs')?.querySelectorAll('.nm-card-stab').forEach((btn) => {
+        btn.setAttribute('aria-selected', String(btn.dataset.stab === target));
+      });
+      cardBackdrop.querySelectorAll('.nm-card-stab-panel').forEach((panel) => {
+        panel.classList.toggle('is-active', panel.dataset.spanel === target);
+      });
+    };
+
+    $('#nmCardStudioTabs')?.querySelectorAll('.nm-card-stab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextTab = btn.dataset.stab;
+        setStudioTab(nextTab);
+        if (nextTab === 'video' && cardState.uiMode !== 'advanced') {
+          applyUiMode('advanced', false);
+        }
+      });
+    });
 
     $('#nmCardCopyBtn')?.addEventListener('click', async () => {
       const picked = getPickedCardLines();
@@ -7413,37 +7476,30 @@
     });
 
     const syncAdvSummary = () => {
-      const sumEl = $('#nmCardAdvSummary');
-      if (!sumEl) return;
       const g = cardState.videoLayout === 'scroll' ? 'Auto Scroll' : 'Kartu';
       const fi = cardState.fadeInSec > 0 ? `${cardState.fadeInSec.toFixed(1)}s` : 'Off';
       const fo = cardState.fadeOutSec > 0 ? `${cardState.fadeOutSec.toFixed(1)}s` : 'Off';
       const ctxTag = cardState.showSurrounding ? ' · Lirik Sekitar' : '';
-      sumEl.textContent = `${cardState.aspectRatio} · ${g} · ${cardState.linesPerView} baris · ${cardState.videoFps} FPS · Fade ${fi}/${fo}${ctxTag}`;
+      const dims = cardState.aspectRatio === '1:1' ? '1080 × 1080' : '1080 × 1350';
+      const sumText = `${cardState.aspectRatio} · ${g} · ${cardState.linesPerView} baris · ${cardState.videoFps} FPS · Fade ${fi}/${fo}${ctxTag}`;
+      const sumEl = $('#nmCardAdvSummary');
+      if (sumEl) sumEl.textContent = sumText;
+      const specEl = $('#nmCardSpecMeta');
+      if (specEl) specEl.textContent = `${dims} · ${cardState.aspectRatio} · ${g} · ${cardState.videoFps} FPS`;
     };
 
-    const setAdvSheetOpen = (open) => {
-      cardState.advSheetOpen = Boolean(open);
-      $('#nmCardAdvPanel')?.classList.toggle('is-sheet-open', cardState.advSheetOpen);
-      const bd = $('#nmCardAdvBackdrop');
-      if (bd) bd.hidden = !cardState.advSheetOpen;
-    };
-
-    const applyUiMode = (mode, openSheetOnMobile = false) => {
+    const applyUiMode = (mode, switchTab = true) => {
       const isAdv = mode === 'advanced';
       cardState.uiMode = isAdv ? 'advanced' : 'simple';
       $('#nmCardDialog')?.classList.toggle('is-advanced', isAdv);
-      const trig = $('#nmCardAdvTrigger');
-      if (trig) trig.hidden = !isAdv;
       $('#nmCardModeGroup')?.querySelectorAll('.nm-card-fps-btn').forEach((b) => {
         b.setAttribute('aria-pressed', String(b.dataset.mode === cardState.uiMode));
       });
-      syncAdvSummary();
-      if (!isAdv) {
-        setAdvSheetOpen(false);
-      } else if (openSheetOnMobile && window.matchMedia('(max-width: 860px)').matches) {
-        setAdvSheetOpen(true);
+      if (switchTab) {
+        if (isAdv) setStudioTab('video');
+        else if (cardState.studioTab === 'video') setStudioTab('lyrics');
       }
+      syncAdvSummary();
     };
 
     $('#nmCardModeGroup')?.querySelectorAll('.nm-card-fps-btn').forEach((btn) => {
@@ -7451,9 +7507,6 @@
         applyUiMode(btn.dataset.mode, true);
       });
     });
-    $('#nmCardAdvTrigger')?.addEventListener('click', () => setAdvSheetOpen(true));
-    $('#nmCardAdvDoneBtn')?.addEventListener('click', () => setAdvSheetOpen(false));
-    $('#nmCardAdvBackdrop')?.addEventListener('click', () => setAdvSheetOpen(false));
 
     $('#nmCardRatioGroup')?.querySelectorAll('.nm-card-fps-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -7816,6 +7869,7 @@
       });
     }
 
+    document.body.classList.add('card-studio-open');
     modal.hidden = false;
     await redrawLyricCard();
 
