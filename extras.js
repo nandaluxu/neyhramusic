@@ -785,44 +785,124 @@
     return { mime: '', ext: 'webm' };
   }
 
-  async function fetchSameOriginAudioBlobUrl(trackId) {
+  function raceWithTimeout(promise, ms, onTimeoutVal = null) {
+    return new Promise((resolve, reject) => {
+      let done = false;
+      const t = setTimeout(() => {
+        if (!done) { done = true; resolve(onTimeoutVal); }
+      }, ms);
+      Promise.resolve(promise).then(
+        (v) => { if (!done) { done = true; clearTimeout(t); resolve(v); } },
+        (e) => { if (!done) { done = true; clearTimeout(t); reject(e); } }
+      );
+    });
+  }
+
+  async function fetchChunkWithTimeout(url, timeoutMs, outerSignal) {
+    const ac = new AbortController();
+    const onOuterAbort = () => ac.abort();
+    if (outerSignal) {
+      if (outerSignal.aborted) throw new DOMException('Dibatalkan', 'AbortError');
+      outerSignal.addEventListener('abort', onOuterAbort, { once: true });
+    }
+    const timer = setTimeout(() => ac.abort(), timeoutMs);
+    try {
+      const r = await fetch(url, { credentials: 'same-origin', signal: ac.signal });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const part = await r.arrayBuffer();
+      return { r, part };
+    } catch (err) {
+      if (outerSignal?.aborted) throw new DOMException('Dibatalkan', 'AbortError');
+      if (err?.name === 'AbortError') throw new Error('Koneksi audio timeout');
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      if (outerSignal) outerSignal.removeEventListener('abort', onOuterAbort);
+    }
+  }
+
+  async function fetchSameOriginAudioBlobUrl(trackId, { signal = null, onProgress = null } = {}) {
     if (!trackId) throw new Error('ID lagu tidak ditemukan');
-    // 1. Check existing browser blob cache (offline or temp) -> 0ms
+    const checkAbort = () => {
+      if (signal?.aborted) throw new DOMException('Dibatalkan', 'AbortError');
+    };
+    const emit = (pct, label) => {
+      if (typeof onProgress === 'function') {
+        try { onProgress({ stage: 'audio', pct, label }); } catch {}
+      }
+    };
+
+    // 1. Check existing browser blob cache (offline or temp) -> 0ms (2.5s safety cap)
     if (window.NM_API?.getCachedAudioBlobUrl) {
-      const hit = await window.NM_API.getCachedAudioBlobUrl(trackId);
+      const hit = await raceWithTimeout(
+        window.NM_API.getCachedAudioBlobUrl(trackId).catch(() => null),
+        2500,
+        null
+      );
+      checkAbort();
       if (hit) return { url: hit, shouldRevoke: false };
     }
-    // 2. Try preloadTrackAudio (populates temp cache & returns blob URL)
+
+    // 2. Try quick preloadTrackAudio (capped at 9s so slow streams never freeze UI for 28s)
     if (window.NM_API?.preloadTrackAudio) {
-      const pre = await window.NM_API.preloadTrackAudio(trackId, { force: true, timeoutMs: 28000 }).catch(() => null);
+      emit(2, 'Mengambil audio dari cache/server...');
+      const pre = await raceWithTimeout(
+        window.NM_API.preloadTrackAudio(trackId, { force: true, timeoutMs: 8500 }).catch(() => null),
+        9000,
+        null
+      );
+      checkAbort();
       if (pre) return { url: pre, shouldRevoke: false };
     }
-    // 3. Fallback: same-origin 2MB chunked proxy (guaranteed CORS-free)
+
+    // 3. Fallback: same-origin 2MB chunked proxy with 12s per-chunk timeout, 1 retry & live progress
     const CHUNK_SIZE = 2 * 1024 * 1024;
     const chunks = [];
     let offset = 0;
     let totalBytes = 0;
     let mime = 'audio/mp4';
     for (let guard = 0; guard < 18; guard++) {
+      checkAbort();
       const end = totalBytes > 0 ? Math.min(offset + CHUNK_SIZE - 1, totalBytes - 1) : offset + CHUNK_SIZE - 1;
-      const r = await fetch(`/api/music/offline-chunk?id=${encodeURIComponent(trackId)}&start=${offset}&end=${end}`, {
-        credentials: 'same-origin'
-      });
-      if (!r.ok) throw new Error(`Gagal memuat audio untuk video (HTTP ${r.status})`);
+      const chunkUrl = `/api/music/offline-chunk?id=${encodeURIComponent(trackId)}&start=${offset}&end=${end}`;
+      let fetched = null;
+      let lastErr = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        checkAbort();
+        try {
+          fetched = await fetchChunkWithTimeout(chunkUrl, 12000, signal);
+          break;
+        } catch (err) {
+          if (err?.name === 'AbortError') throw err;
+          lastErr = err;
+          await new Promise((r) => setTimeout(r, 450));
+        }
+      }
+      if (!fetched) {
+        throw new Error(`Gagal memuat audio lagu (${lastErr?.message || 'timeout'}). Coba putar lagu dulu lalu ekspor lagi.`);
+      }
+      const { r, part } = fetched;
       const ct = (r.headers.get('content-type') || '').toLowerCase();
       if (ct && !ct.startsWith('text/') && !ct.startsWith('application/json')) {
         mime = ct.split(';')[0].trim();
       }
       const hdrTotal = Number(r.headers.get('x-total-bytes') || 0);
       if (hdrTotal > 0) totalBytes = hdrTotal;
-      const part = await r.arrayBuffer();
       if (!part || !part.byteLength) break;
       chunks.push(part);
       offset += part.byteLength;
+      if (totalBytes > 0) {
+        const mbDone = (offset / (1024 * 1024)).toFixed(1);
+        const mbTot = (totalBytes / (1024 * 1024)).toFixed(1);
+        const p = Math.min(5, Math.max(2, Math.round((offset / totalBytes) * 5)));
+        emit(p, `Mengunduh audio (${mbDone}/${mbTot} MB)...`);
+      } else {
+        emit(3, `Mengunduh audio (${(offset / (1024 * 1024)).toFixed(1)} MB)...`);
+      }
       if (totalBytes > 0 && offset >= totalBytes) break;
       if (part.byteLength < CHUNK_SIZE) break;
     }
-    if (!chunks.length) throw new Error('Audio lagu kosong');
+    if (!chunks.length) throw new Error('Audio lagu kosong atau tidak dapat diunduh.');
     const blob = new Blob(chunks, { type: mime });
     return { url: URL.createObjectURL(blob), shouldRevoke: true };
   }
@@ -1036,12 +1116,15 @@
     let videoConfig = null;
     for (const c of videoCodecs) {
       for (const accel of ['prefer-hardware', 'no-preference']) {
+        const isIOSProbe = /iPhone|iPad|iPod/i.test(navigator.userAgent || '')
+          || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
         const cfg = {
           codec: c,
           width: W,
           height: H,
           bitrate,
           framerate: targetFps,
+          latencyMode: isIOSProbe ? 'realtime' : 'quality',
           hardwareAcceleration: accel,
           avc: { format: 'avc' }
         };
@@ -1129,7 +1212,7 @@
 
     notify({ stage: 'audio', pct: 0, label: 'Menyiapkan audio lagu...' });
     const [audioBlobInfo, coverImg, brandIcon] = await Promise.all([
-      fetchSameOriginAudioBlobUrl(track.id),
+      fetchSameOriginAudioBlobUrl(track.id, { signal, onProgress: notify }),
       loadCoverImage(track.img || ''),
       loadBrandIcon()
     ]);
@@ -1144,15 +1227,20 @@
     let audioDur = Number(track.d) || 180;
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (hasWebCodecsApi && Ctx) {
+      let decCtx = null;
       try {
-        notify({ stage: 'audio', pct: 3, label: 'Mendekode audio untuk render halus...' });
-        const rawBuf = await (await fetch(audioBlobInfo.url)).arrayBuffer();
-        const decCtx = new Ctx();
-        decodedAudioBuf = await decCtx.decodeAudioData(rawBuf);
-        audioDur = decodedAudioBuf.duration || audioDur;
-        try { await decCtx.close(); } catch {}
-      } catch {
+        notify({ stage: 'audio', pct: 5, label: 'Mendekode audio untuk render halus...' });
+        const rawBuf = await (await fetch(audioBlobInfo.url, { signal })).arrayBuffer();
+        decCtx = new Ctx();
+        decodedAudioBuf = await raceWithTimeout(decCtx.decodeAudioData(rawBuf), 12000, null);
+        if (decodedAudioBuf) {
+          audioDur = decodedAudioBuf.duration || audioDur;
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError' || signal?.aborted) throw new DOMException('Dibatalkan', 'AbortError');
         decodedAudioBuf = null;
+      } finally {
+        try { if (decCtx) await decCtx.close(); } catch {}
       }
     }
 
@@ -1971,20 +2059,33 @@
           }
           await aEnc.flush();
 
-          // Phase 2: Deterministic offline frame-by-frame video render (0 dropped frames!)
+          // Phase 2: Deterministic offline frame-by-frame video render (0 dropped frames + iOS VideoToolbox anti-stall!)
+          const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent || '')
+            || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
           const totalFrames = Math.max(1, Math.round(clipDur * targetFps));
           const frameDurUs = Math.round(1_000_000 / targetFps);
           const dtFixed = 1 / targetFps;
+          const keyInterval = targetFps * 2;
+          const maxQueue = isIOS ? 4 : (isMobile ? 2 : 5);
           let lastUiYield = performance.now();
 
           for (let f = 0; f < totalFrames; f++) {
             if (signal?.aborted) throw new DOMException('Dibatalkan', 'AbortError');
             if (encoderErr) throw encoderErr;
+            if (vEnc.state !== 'configured') throw new Error('Encoder video berhenti mendadak.');
 
-            // Backpressure guard so low-end phone RAM & hardware encoder never overflow
-            while (vEnc.encodeQueueSize > (isMobile ? 2 : 5)) {
-              if (signal?.aborted) throw new DOMException('Dibatalkan', 'AbortError');
-              await new Promise((r) => setTimeout(r, 8));
+            // Bounded backpressure guard (never spins infinitely if WebKit encodeQueueSize stalls!)
+            if (vEnc.encodeQueueSize > maxQueue) {
+              const waitStart = performance.now();
+              while (vEnc.encodeQueueSize > maxQueue && vEnc.state === 'configured' && !encoderErr) {
+                if (signal?.aborted) throw new DOMException('Dibatalkan', 'AbortError');
+                if (performance.now() - waitStart > 1200) {
+                  // Force-drain VideoToolbox / hardware queue instead of hanging at 81-88%
+                  await raceWithTimeout(vEnc.flush().catch(() => {}), 2000, null);
+                  break;
+                }
+                await new Promise((r) => setTimeout(r, 10));
+              }
             }
 
             const elapsedSec = f / targetFps;
@@ -1996,8 +2097,14 @@
               timestamp: Math.round(f * frameDurUs),
               duration: frameDurUs
             });
-            vEnc.encode(vf, { keyFrame: f % (targetFps * 2) === 0 });
+            const isKey = f % keyInterval === 0;
+            vEnc.encode(vf, { keyFrame: isKey });
             vf.close();
+
+            // Periodic hardware session drain on iOS/mobile every 180 frames to prevent VideoToolbox memory stall
+            if ((isIOS || isMobile) && f > 0 && f % 180 === 0 && vEnc.state === 'configured') {
+              await raceWithTimeout(vEnc.flush().catch(() => {}), 2500, null);
+            }
 
             const now = performance.now();
             if (now - lastUiYield >= 75 || f === totalFrames - 1) {
@@ -2013,7 +2120,9 @@
           }
 
           notify({ stage: 'finalizing', pct: 99, label: 'Menyelesaikan file MP4...' });
-          await vEnc.flush();
+          if (vEnc.state === 'configured') {
+            await raceWithTimeout(vEnc.flush().catch(() => {}), 6000, null);
+          }
           try { vEnc.close(); } catch {}
           try { aEnc.close(); } catch {}
           mp4Muxer.finalize();
