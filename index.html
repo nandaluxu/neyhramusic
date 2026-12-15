@@ -587,6 +587,44 @@
           renderRecs();
           renderExtraShelves(cached.extraShelves || []);
           setLoading(false);
+          if (feed === 'home' && window.NM_API?.publicPlaylists) {
+            NM_API.publicPlaylists()
+              .then((res) => {
+                if (activeFeed !== 'home') return;
+                const freshList = Array.isArray(res?.playlists) ? res.playlists : [];
+                const freshCards = freshList.slice(0, 12).map((pl) => ({
+                  id: pl.id,
+                  kind: 'public-playlist',
+                  t: pl.name,
+                  d: `Oleh ${pl.ownerName} · ${pl.trackCount} lagu${pl.views ? ` · ${pl.views} dilihat` : ''}`,
+                  img: pl.previewImg ? (pl.previewImg.startsWith('data:') ? pl.previewImg : NM_API.hdThumb(pl.previewImg, 544)) : '',
+                  slotLabel: ''
+                }));
+                const otherShelves = (cached.extraShelves || []).filter((s) => s?.title !== 'Playlist Publik Pengguna');
+                const nextShelves = freshCards.length
+                  ? [
+                      {
+                        title: 'Playlist Publik Pengguna',
+                        sub: `${freshCards.length} playlist dibagikan oleh pengguna NeyhraMusic`,
+                        cards: freshCards,
+                        variant: { carousel: true, frameless: false }
+                      },
+                      ...otherShelves
+                    ]
+                  : otherShelves;
+                const nextRecs = (cached.recommendations || []).filter(
+                  (r) => r?.kind !== 'public-playlist' || freshList.some((p) => p.id === r.id)
+                );
+                cached.extraShelves = nextShelves;
+                cached.recommendations = nextRecs;
+                recommendations = nextRecs;
+                feedCache.home = cached;
+                writePersistedFeed('home', cached);
+                renderRecs();
+                renderExtraShelves(nextShelves);
+              })
+              .catch(() => {});
+          }
           return;
         }
 

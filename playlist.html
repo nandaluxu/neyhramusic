@@ -505,7 +505,7 @@
           el.hidden = !canEdit;
         });
         const delBtnSpan = plMoreMenu?.querySelector('[data-pl-act="delete"] span');
-        if (delBtnSpan) delBtnSpan.textContent = canModDelete ? 'Hapus playlist (Moderasi)' : 'Hapus playlist';
+        if (delBtnSpan) delBtnSpan.textContent = 'Hapus playlist';
         const privLabel = document.getElementById('plMenuPrivateLabel');
         if (privLabel) privLabel.textContent = pl.isPrivate ? 'Jadikan publik' : 'Jadikan privat';
 

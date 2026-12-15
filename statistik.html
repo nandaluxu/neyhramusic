@@ -65,28 +65,7 @@
             </div>
           </section>
 
-          <dialog class="nm-dialog" id="lbModDialog" aria-labelledby="lbModTitle">
-            <div class="dialog-head">
-              <h2 class="dialog-title" id="lbModTitle">Moderasi Profil Pengguna</h2>
-              <button type="button" class="icon-control" id="lbModClose" aria-label="Tutup dialog">
-                <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M6 6l12 12M18 6 6 18"/></svg>
-              </button>
-            </div>
-            <form id="lbModForm" novalidate>
-              <div class="form-field">
-                <label class="form-label" for="lbModNameInput">Nama tampilan</label>
-                <input class="form-input" id="lbModNameInput" type="text" maxlength="40" required>
-              </div>
-              <div class="form-field">
-                <label class="form-label" for="lbModPfpFile">Ganti foto profil (opsional)</label>
-                <input class="form-input" id="lbModPfpFile" type="file" accept="image/*">
-              </div>
-              <div class="dialog-actions">
-                <button type="button" class="btn btn-secondary" id="lbModRemovePfpBtn">Hapus Foto</button>
-                <button type="submit" class="btn btn-primary" id="lbModSaveBtn">Simpan</button>
-              </div>
-            </form>
-          </dialog>
+
         </div>
       </main>
     </div>
@@ -400,7 +379,7 @@
                   <article class="lb-podium-card lb-rank-${row.rank}${isMe ? ' is-me' : ''}">
                     <div class="lb-podium-top">
                       <span class="lb-crown">#${row.rank}</span>
-                      ${isMe ? '<span class="lb-me-tag">Kamu</span>' : isVerifiedMod ? `<button type="button" class="lb-mod-btn" data-mod-idx="${row.rank - 1}" title="Moderasi nama &amp; foto pengguna">Moderasi</button>` : ''}
+                      ${isMe ? '<span class="lb-me-tag">Kamu</span>' : ''}
                     </div>
                     <div class="lb-podium-identity">
                       <a class="lb-user-link" href="${profileHrefFor(row)}">
@@ -442,7 +421,7 @@
                             <span class="stats-row-sub">${row.topArtistName ? `Artis teratas: ${NM.esc(row.topArtistName)}` : `${row.uniqueArtists || 0} artis`}</span>
                           </span>
                         </a>
-                        ${!isMe && isVerifiedMod ? `<button type="button" class="lb-mod-btn" data-mod-idx="${row.rank - 1}" title="Moderasi nama &amp; foto pengguna">Moderasi</button>` : ''}
+
                         <span class="stats-row-metrics">
                           <strong>${NM.esc(metricFor(row))}</strong>
                           <span>${fmtDurationLong(row.totalSeconds)} · ${row.totalPlays || 0}x</span>
@@ -454,16 +433,6 @@
             : '';
 
           leaderboardRoot.innerHTML = podiumHtml + listHtml;
-          if (isVerifiedMod) {
-            leaderboardRoot.querySelectorAll('[data-mod-idx]').forEach((btn) => {
-              btn.addEventListener('click', (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                const row = list[Number(btn.dataset.modIdx)];
-                if (row) openLbModDialog(row);
-              });
-            });
-          }
         } catch (err) {
           leaderboardRoot.innerHTML = `
             <div class="state-box state-box--error">
@@ -474,88 +443,6 @@
           refreshBtn?.classList.remove('is-spinning');
         }
       }
-
-      /* Verified Creator Moderation Dialog on Leaderboard */
-      const lbModDialog = document.getElementById('lbModDialog');
-      const lbModForm = document.getElementById('lbModForm');
-      const lbModNameInput = document.getElementById('lbModNameInput');
-      const lbModPfpFile = document.getElementById('lbModPfpFile');
-      const lbModRemovePfpBtn = document.getElementById('lbModRemovePfpBtn');
-      const lbModSaveBtn = document.getElementById('lbModSaveBtn');
-      let modTargetRow = null;
-
-      function openLbModDialog(row) {
-        if (!lbModDialog || !row) return;
-        modTargetRow = row;
-        lbModNameInput.value = row.name || '';
-        if (lbModPfpFile) lbModPfpFile.value = '';
-        lbModDialog.showModal();
-        lbModNameInput.focus();
-      }
-
-      document.getElementById('lbModClose')?.addEventListener('click', () => lbModDialog?.close());
-      lbModDialog?.addEventListener('click', (e) => {
-        if (e.target === lbModDialog) lbModDialog.close();
-      });
-
-      lbModRemovePfpBtn?.addEventListener('click', async () => {
-        if (!modTargetRow) return;
-        const selfProf = NM.getProfile?.() || {};
-        lbModRemovePfpBtn.disabled = true;
-        try {
-          if (modTargetRow.avatar) NM_API.deleteMedia([modTargetRow.avatar]);
-          await NM_API.moderateUserProfile(
-            {
-              targetUid: modTargetRow.userKey && !String(modTargetRow.userKey).startsWith('acct:') ? modTargetRow.userKey : '',
-              targetAccountId: modTargetRow.accountId || '',
-              targetHandle: modTargetRow.name || '',
-              avatar: ''
-            },
-            { accountId: selfProf.accountId || '', handle: selfProf.handle || selfProf.name || '' }
-          );
-          lbModDialog.close();
-          NM.toast('Foto profil pengguna dihapus (Moderasi).');
-          loadLeaderboard(true);
-        } catch (err) {
-          NM.toast(err?.message || 'Gagal menghapus foto profil.');
-        } finally {
-          lbModRemovePfpBtn.disabled = false;
-        }
-      });
-
-      lbModForm?.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        if (!modTargetRow) return;
-        const nextName = (lbModNameInput.value || '').trim();
-        const file = lbModPfpFile?.files?.[0] || null;
-        if (!nextName && !file) return;
-        const selfProf = NM.getProfile?.() || {};
-        if (lbModSaveBtn) lbModSaveBtn.disabled = true;
-        try {
-          const payload = {
-            targetUid: modTargetRow.userKey && !String(modTargetRow.userKey).startsWith('acct:') ? modTargetRow.userKey : '',
-            targetAccountId: modTargetRow.accountId || '',
-            targetHandle: modTargetRow.name || ''
-          };
-          if (nextName) payload.name = nextName;
-          if (file) {
-            const dataUrl = await NM.resizeImageFile(file, 360, 360, 0.85);
-            const uploaded = await NM_API.uploadMedia({ dataUrl, oldUrl: modTargetRow.avatar || '', kind: 'pfp' });
-            payload.avatar = uploaded.url;
-          }
-          await NM_API.moderateUserProfile(payload, {
-            accountId: selfProf.accountId || '',
-            handle: selfProf.handle || selfProf.name || ''
-          });
-          lbModDialog.close();
-          NM.toast('Profil pengguna diperbarui (Moderasi).');
-          loadLeaderboard(true);
-        } catch (err) {
-          NM.toast(err?.message || 'Gagal memoderasi profil.');
-        } finally {
-          if (lbModSaveBtn) lbModSaveBtn.disabled = false;
-        }
-      });
 
       tabs.forEach((btn) => btn.addEventListener('click', () => setTab(btn.dataset.tab)));
       sortPills.forEach((pill) => {

@@ -371,7 +371,7 @@
         if (isViewingOther) {
           if (!isViewerVerifiedMod() || !remoteProfileData) return;
           const dlgTitle = document.getElementById('profEditDialogTitle');
-          if (dlgTitle) dlgTitle.textContent = 'Moderasi Profil Pengguna';
+          if (dlgTitle) dlgTitle.textContent = 'Edit Profil';
           editNameInput.value = remoteProfileData.name || '';
           editDialog.showModal();
           editNameInput.focus();
@@ -425,7 +425,7 @@
               pfpImg.hidden = false;
               pfpInitial.hidden = true;
             }
-            NM.toast('Foto profil pengguna diperbarui (Moderasi).');
+            NM.toast('Foto profil diperbarui.');
           } else {
             const oldUrl = NM.getProfile().avatar || '';
             const uploaded = await NM_API.uploadMedia({ dataUrl, oldUrl, kind: 'pfp' });
@@ -459,7 +459,7 @@
             pfpInitial.hidden = false;
             pfpInitial.textContent = ((remoteProfileData?.name || 'N')[0] || 'N').toUpperCase();
             editDialog.close();
-            NM.toast('Foto profil pengguna dihapus (Moderasi).');
+            NM.toast('Foto profil dihapus.');
           } catch (err) {
             NM.toast(err.message || 'Gagal menghapus foto profil pengguna.');
           }
@@ -499,9 +499,9 @@
               }
             }
             editDialog.close();
-            NM.toast('Nama pengguna diperbarui (Moderasi).');
+            NM.toast('Profil disimpan.');
           } catch (err) {
-            NM.toast(err.message || 'Gagal memoderasi nama pengguna.');
+            NM.toast(err.message || 'Gagal memperbarui profil.');
           }
           return;
         }
@@ -520,10 +520,10 @@
         const canMod = isViewerVerifiedMod();
         pfpEditBtn.hidden = !canMod;
         editBtn.hidden = !canMod;
-        if (canMod) editBtn.textContent = 'Moderasi Profil';
+        if (canMod) editBtn.textContent = 'Edit Profil';
         namePencil.hidden = !canMod;
         nameEl.classList.toggle('is-editable', canMod);
-        if (canMod) nameEl.title = 'Klik untuk memoderasi nama pengguna';
+        if (canMod) nameEl.title = 'Klik untuk ubah nama profil';
         else nameEl.removeAttribute('title');
         topArtistsSec.hidden = true;
         topTracksSec.hidden = true;

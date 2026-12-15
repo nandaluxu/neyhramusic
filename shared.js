@@ -385,10 +385,27 @@
     return [];
   }
 
+  function invalidateHomePublicCache() {
+    try {
+      if (window.__nmHomeFeedCache) delete window.__nmHomeFeedCache.home;
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('nm-home-cache-v1:')) {
+          const bag = JSON.parse(localStorage.getItem(k) || '{}') || {};
+          if (bag.home) {
+            delete bag.home;
+            localStorage.setItem(k, JSON.stringify(bag));
+          }
+        }
+      }
+    } catch (e) {}
+  }
+
   function saveStoredPlaylists(list) {
     try {
       localStorage.setItem(PL_KEY, JSON.stringify(list));
     } catch (e) {}
+    invalidateHomePublicCache();
     syncPublicPlaylistsToServer(list);
     scheduleCloudSync();
   }
@@ -7283,15 +7300,22 @@
     return idxs.map((i) => cardState.lines[i]).filter(Boolean);
   }
 
+  function getPickedCardItems() {
+    return Array.from(cardState.selected)
+      .sort((a, b) => a - b)
+      .map((i) => cardState.items[i])
+      .filter(Boolean);
+  }
+
   async function redrawLyricCard() {
     const ext = window.NM_EXTRAS;
     const canvas = $('#nmLyricCardCanvas');
     if (!ext || !canvas) return;
-    const picked = getPickedCardLines();
+    const pickedItems = getPickedCardItems();
     const countEl = $('#nmCardCount');
-    if (countEl) countEl.textContent = `${picked.length} / 10`;
+    if (countEl) countEl.textContent = `${pickedItems.length} / 10`;
     canvas.classList.toggle('is-square', cardState.aspectRatio === '1:1');
-    const previewLines = (picked.length ? picked : [cardState.lines[0] || '']).slice(0, cardState.linesPerView);
+    const previewLines = (pickedItems.length ? pickedItems : [cardState.items[0] || { text: cardState.lines[0] || '' }]).slice(0, cardState.linesPerView);
     await ext.renderLyricCardCanvas(canvas, {
       track: cardState.track,
       lines: previewLines,
@@ -7320,15 +7344,19 @@
     const rawObjs = (F.lyrics.lines || [])
       .map((l, idx, arr) => {
         const hasW = isWordSynced && Array.isArray(l?.words) && l.words.length >= 1;
+        const hasBgW = isWordSynced && Array.isArray(l?.bgWords) && l.bgWords.length >= 1;
         const wordsJoined = hasW ? l.words.map((w) => String(w?.text ?? '')).join('').trim() : '';
-        const text = (wordsJoined || String(l?.text || '')).trim();
+        const bgWordsJoined = hasBgW ? l.bgWords.map((w) => String(w?.text ?? '')).join('').trim() : '';
+        const bgTextRaw = (bgWordsJoined || String(l?.bgText || '')).trim();
+        const mainText = (wordsJoined || String(l?.text || '')).trim();
+        const text = mainText || bgTextRaw;
         if (!text || text === '♪' || text === '...') return null;
+        const bgText = mainText && bgTextRaw && bgTextRaw !== mainText ? bgTextRaw : '';
         const rawMs = l?.timeMs ?? l?.startTimeMs ?? l?.ms;
         const startSec = Number.isFinite(Number(rawMs)) ? Number(rawMs) / 1000 : NaN;
         const nextL = arr[idx + 1];
         const nextMs = nextL?.timeMs ?? nextL?.startTimeMs ?? nextL?.ms;
-        const endRaw = (Number(l?.endMs) > Number(rawMs || 0) ? l.endMs : null) ?? l?.endTimeMs ?? nextMs;
-        const endSec = Number.isFinite(Number(endRaw)) ? Number(endRaw) / 1000 : (Number.isFinite(startSec) ? startSec + 3.2 : NaN);
+        let endRaw = (Number(l?.endMs) > Number(rawMs || 0) ? Number(l.endMs) : null) ?? (Number(l?.endTimeMs) > 0 ? Number(l.endTimeMs) : null) ?? (Number(nextMs) > 0 ? Number(nextMs) : null);
         const words = hasW
           ? l.words.map((w) => ({
               text: String(w?.text ?? ''),
@@ -7336,7 +7364,23 @@
               endSec: Number(w?.endMs || w?.startMs || 0) / 1000
             }))
           : null;
-        return { origIdx: idx, text, startSec, endSec, words };
+        const bgWords = bgText && hasBgW
+          ? l.bgWords.map((w) => ({
+              text: String(w?.text ?? ''),
+              startSec: Number(w?.startMs || 0) / 1000,
+              endSec: Number(w?.endMs || w?.startMs || 0) / 1000
+            }))
+          : null;
+        if (words?.length) {
+          const lastWEndMs = words[words.length - 1].endSec * 1000;
+          if (!endRaw || lastWEndMs > endRaw) endRaw = lastWEndMs;
+        }
+        if (bgWords?.length) {
+          const lastBgEndMs = bgWords[bgWords.length - 1].endSec * 1000;
+          if (!endRaw || lastBgEndMs > endRaw) endRaw = lastBgEndMs;
+        }
+        const endSec = Number.isFinite(Number(endRaw)) ? Number(endRaw) / 1000 : (Number.isFinite(startSec) ? startSec + 3.2 : NaN);
+        return { origIdx: idx, text, bgText, startSec, endSec, words, bgWords };
       })
       .filter(Boolean);
     const rawLines = rawObjs.map((o) => o.text);
@@ -7427,7 +7471,7 @@
         return `
         <button type="button" class="nm-card-line-opt" data-line-idx="${i}" aria-pressed="${cardState.selected.has(i)}">
           <span class="nm-card-line-num">${esc(tsLabel)}</span>
-          <span class="nm-card-line-txt">${esc(obj.text)}</span>
+          <span class="nm-card-line-txt">${esc(obj.text)}${obj.bgText ? `<span class="nm-card-line-bg">${esc(obj.bgText)}</span>` : ''}</span>
         </button>`;
       }).join('');
       listEl.querySelectorAll('.nm-card-line-opt').forEach((btn) => {

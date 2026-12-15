@@ -245,14 +245,14 @@ api.post('/presence/heartbeat', asyncHandler(async (req, res) => {
 api.get('/playlists/public', asyncHandler(async (req, res) => {
   const q = String(req.query.q || '').trim();
   const playlists = await listPublicPlaylists(q);
-  setEdgeCache(res, 30, 120);
+  res.setHeader('Cache-Control', 'no-store');
   res.json({ success: true, playlists });
 }));
 
 api.get('/playlists/public/:id', asyncHandler(async (req, res) => {
   const playlist = await getPublicPlaylist(req.params.id);
   if (!playlist) throw new HttpError('Playlist publik tidak ditemukan', 404);
-  setEdgeCache(res, 30, 120);
+  res.setHeader('Cache-Control', 'no-store');
   res.json({ success: true, playlist });
 }));
 

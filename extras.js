@@ -566,31 +566,81 @@
       ctx.restore();
     }
 
-    const chosen = (Array.isArray(lines) ? lines : []).map((l) => String(l || '').trim()).filter(Boolean).slice(0, 5);
+    const chosen = (Array.isArray(lines) ? lines : [])
+      .map((l) => {
+        if (l && typeof l === 'object') {
+          const text = String(l.text || '').trim();
+          const bgText = String(l.bgText || '').trim();
+          return text ? { text, bgText: bgText && bgText !== text ? bgText : '' } : null;
+        }
+        const text = String(l || '').trim();
+        return text ? { text, bgText: '' } : null;
+      })
+      .filter(Boolean)
+      .slice(0, 5);
     const bodyMaxW = cardW - innerPad * 2;
+    const bodyTop = divY + (isSq ? 34 : 44);
+    const bodyBottom = cardY + cardH - (isSq ? 102 : 120);
+    const availH = Math.max(160, bodyBottom - bodyTop);
+
     const baseSz = chosen.length <= 2 ? (isSq ? 52 : 58) : chosen.length <= 3 ? (isSq ? 45 : 50) : (isSq ? 38 : 43);
-    const fontSize = Math.round(baseSz * st.fontScale);
-    const lineH = Math.round(fontSize * 1.34);
-    ctx.font = st.lyricFont(fontSize);
-    ctx.fillStyle = th.text;
+    let fontSize = Math.round(baseSz * st.fontScale);
+    let lineH = Math.round(fontSize * 1.34);
+    let bgFontSize = Math.max(18, Math.round(fontSize * 0.66));
+    let bgLineH = Math.round(bgFontSize * 1.32);
+    let bgTopGap = Math.round(fontSize * 0.14);
+    let blockGap = Math.round(fontSize * 0.42);
+    let wrappedBlocks = [];
+    let totalH = 0;
+
+    // Auto-shrink font smoothly until EVERY selected line + background vocal fits cleanly without clipping
+    for (let attempt = 0; attempt < 8; attempt++) {
+      lineH = Math.round(fontSize * 1.34);
+      bgFontSize = Math.max(16, Math.round(fontSize * 0.66));
+      bgLineH = Math.round(bgFontSize * 1.32);
+      bgTopGap = Math.round(fontSize * 0.14);
+      blockGap = Math.round(fontSize * 0.40);
+      wrappedBlocks = chosen.map((item) => {
+        ctx.font = st.lyricFont(fontSize);
+        const mainLines = wrapCanvasText(ctx, item.text, bodyMaxW);
+        let bgLines = [];
+        if (item.bgText) {
+          ctx.font = st.metaFont(bgFontSize);
+          bgLines = wrapCanvasText(ctx, item.bgText, bodyMaxW);
+        }
+        return { mainLines, bgLines };
+      });
+      totalH = wrappedBlocks.reduce((acc, b, idx) => {
+        const mh = b.mainLines.length * lineH;
+        const bh = b.bgLines.length ? (bgTopGap + b.bgLines.length * bgLineH) : 0;
+        return acc + mh + bh + (idx < wrappedBlocks.length - 1 ? blockGap : 0);
+      }, 0);
+      if (totalH <= availH || fontSize <= 24) break;
+      fontSize = Math.max(24, Math.floor(fontSize * 0.90));
+    }
+
     ctx.textAlign = st.align === 'center' ? 'center' : 'left';
     ctx.textBaseline = 'top';
-
-    const wrappedBlocks = chosen.map((l) => wrapCanvasText(ctx, l, bodyMaxW));
-    const totalLines = wrappedBlocks.reduce((acc, b) => acc + b.length, 0);
-    const blockGap = Math.round(fontSize * 0.42);
-    const totalH = totalLines * lineH + Math.max(0, wrappedBlocks.length - 1) * blockGap;
-
-    const bodyTop = divY + (isSq ? 38 : 48);
-    const bodyBottom = cardY + cardH - (isSq ? 104 : 124);
-    let curY = Math.max(bodyTop, bodyTop + ((bodyBottom - bodyTop) - totalH) / 2);
+    let curY = Math.max(bodyTop, bodyTop + (availH - totalH) / 2);
     const drawX = st.align === 'center' ? (cardX + cardW / 2) : headX;
 
     for (const block of wrappedBlocks) {
-      for (const ln of block) {
-        if (curY + lineH > bodyBottom + 20) break;
+      ctx.font = st.lyricFont(fontSize);
+      ctx.fillStyle = th.text;
+      for (const ln of block.mainLines) {
+        if (curY + lineH > bodyBottom + 12) break;
         ctx.fillText(ln, drawX, curY);
         curY += lineH;
+      }
+      if (block.bgLines.length) {
+        curY += bgTopGap;
+        ctx.font = st.metaFont(bgFontSize);
+        ctx.fillStyle = th.muted;
+        for (const bln of block.bgLines) {
+          if (curY + bgLineH > bodyBottom + 12) break;
+          ctx.fillText(bln, drawX, curY);
+          curY += bgLineH;
+        }
       }
       curY += blockGap;
     }
@@ -1268,14 +1318,18 @@
       const offsetSec = (Number(lyricOffsetMs) || 0) / 1000;
       const firstItem = items[0];
       const firstWordStart = Array.isArray(firstItem.words) && firstItem.words.length ? Number(firstItem.words[0].startSec) : NaN;
-      const firstStart = (Number.isFinite(firstWordStart) ? firstWordStart : (Number(firstItem.startSec) || 0)) - offsetSec;
+      const firstBgStart = Array.isArray(firstItem.bgWords) && firstItem.bgWords.length ? Number(firstItem.bgWords[0].startSec) : NaN;
+      const rawFirst = [firstWordStart, firstBgStart, Number(firstItem.startSec)].filter((v) => Number.isFinite(v) && v >= 0);
+      const firstStart = (rawFirst.length ? Math.min(...rawFirst) : 0) - offsetSec;
       const lastItem = items[items.length - 1];
       const lastWordEnd = Array.isArray(lastItem.words) && lastItem.words.length ? Number(lastItem.words[lastItem.words.length - 1].endSec) : NaN;
-      const lastEnd = (Number.isFinite(lastWordEnd) && lastWordEnd > (firstStart + offsetSec)
-        ? lastWordEnd
-        : (Number.isFinite(lastItem.endSec) && lastItem.endSec > lastItem.startSec
-          ? lastItem.endSec
-          : (Number(lastItem.startSec) || (firstStart + offsetSec)) + 3.2)) - offsetSec;
+      const lastBgEnd = Array.isArray(lastItem.bgWords) && lastItem.bgWords.length ? Number(lastItem.bgWords[lastItem.bgWords.length - 1].endSec) : NaN;
+      const endCandidates = [
+        lastWordEnd,
+        lastBgEnd,
+        (Number.isFinite(lastItem.endSec) && lastItem.endSec > (Number(lastItem.startSec) || 0)) ? Number(lastItem.endSec) : NaN
+      ].filter((v) => Number.isFinite(v) && v > (firstStart + offsetSec));
+      const lastEnd = (endCandidates.length ? Math.max(...endCandidates) : ((Number(lastItem.startSec) || (firstStart + offsetSec)) + 3.2)) - offsetSec;
       clipStart = Math.max(0, firstStart - 0.35);
       clipDur = Math.max(6, Math.min(60, (lastEnd - clipStart) + 1.5));
     } else {
@@ -1309,27 +1363,88 @@
     const textMaxW = cardW - innerPad * 2 - 6;
     const visibleSlots = Math.min(perView, Math.max(1, items.length));
     const baseVidSz = visibleSlots <= 1 ? (isSq ? 34 : 38) : visibleSlots === 2 ? (isSq ? 30 : 34) : visibleSlots === 3 ? (isSq ? 27 : 30) : visibleSlots === 4 ? (isSq ? 23 : 26) : (isSq ? 20 : 23);
-    const fontSize = Math.round(baseVidSz * st.fontScale);
-    const lineH = Math.round(fontSize * 1.38);
-    const blockGap = Math.round(fontSize * (isSq ? 0.50 : 0.60));
-    const lyricFontStr = st.lyricFont(fontSize);
+    const estBodyH = Math.max(120, (cardY + cardH - (isSq ? 138 : 154)) - (cardY + (isSq ? 34 : 42) + (isSq ? 66 : 76) + (isSq ? 18 : 24) + (isSq ? 24 : 30)));
+
+    let fontSize = Math.round(baseVidSz * st.fontScale);
+    let lineH = Math.round(fontSize * 1.38);
+    let bgFontSize = Math.max(14, Math.round(fontSize * 0.68));
+    let bgLineH = Math.round(bgFontSize * 1.34);
+    let bgTopGap = Math.round(fontSize * 0.16);
+    let blockGap = Math.round(fontSize * (isSq ? 0.50 : 0.60));
+    let lyricFontStr = st.lyricFont(fontSize);
+    let bgLyricFontStr = st.metaFont(bgFontSize);
 
     const animMode = ['wipe', 'fade', 'slide', 'classic'].includes(lyricAnim) ? lyricAnim : 'wipe';
     const textDimColor = hexToRgba(th.text, animMode === 'classic' ? 0.38 : 0.28);
     const textFullColor = hexToRgba(th.text, 1);
+    const bgDimColor = hexToRgba(th.text, 0.28);
+    const bgFullColor = hexToRgba(th.text, 0.80);
     const wipeGlowColor = isLight ? 'rgba(22,21,19,0.20)' : hexToRgba(th.text, 0.36);
 
-    ctx.font = lyricFontStr;
-    const wrappedItems = items.map((it, idx) => {
+    const preTimedList = items.map((it, idx) => {
       const timedWords = buildTimedWords(it, idx, items.length, clipStart, clipDur, hasTiming);
-      const wordRows = wrapTimedWords(ctx, timedWords, textMaxW);
       const lineStartSec = timedWords.length
         ? timedWords[0].startSec
         : (Number.isFinite(it.startSec) ? Number(it.startSec) : clipStart + (idx / Math.max(1, items.length)) * clipDur);
+      const lineEndSec = timedWords.length
+        ? timedWords[timedWords.length - 1].endSec
+        : (Number.isFinite(it.endSec) && it.endSec > lineStartSec ? Number(it.endSec) : lineStartSec + 3.0);
+      let bgTimedWords = [];
+      if (it.bgText) {
+        bgTimedWords = buildTimedWords(
+          { text: it.bgText, words: it.bgWords, startSec: lineStartSec, endSec: Math.max(lineEndSec, Number(it.endSec) || lineEndSec) },
+          idx,
+          items.length,
+          clipStart,
+          clipDur,
+          hasTiming
+        );
+      }
+      return { timedWords, bgTimedWords, lineStartSec };
+    });
+
+    // Auto-shrink font slightly in 'card' mode if any page (with background vocals) would overflow the frame
+    let preWrapped = [];
+    for (let attempt = 0; attempt < 6; attempt++) {
+      lineH = Math.round(fontSize * 1.38);
+      bgFontSize = Math.max(13, Math.round(fontSize * 0.68));
+      bgLineH = Math.round(bgFontSize * 1.34);
+      bgTopGap = Math.round(fontSize * 0.16);
+      blockGap = Math.round(fontSize * (isSq ? 0.46 : 0.56));
+      lyricFontStr = st.lyricFont(fontSize);
+      bgLyricFontStr = st.metaFont(bgFontSize);
+      preWrapped = preTimedList.map((pt) => {
+        ctx.font = lyricFontStr;
+        const wordRows = wrapTimedWords(ctx, pt.timedWords, textMaxW);
+        let bgWordRows = [];
+        if (pt.bgTimedWords.length) {
+          ctx.font = bgLyricFontStr;
+          bgWordRows = wrapTimedWords(ctx, pt.bgTimedWords, textMaxW);
+        }
+        const mainH = Math.max(1, wordRows.length) * lineH;
+        const bgH = bgWordRows.length ? (bgTopGap + bgWordRows.length * bgLineH) : 0;
+        return { wordRows, bgWordRows, blockH: mainH + bgH };
+      });
+      if (layoutMode === 'scroll' || fontSize <= 16) break;
+      let maxPageH = 0;
+      for (let p = 0; p < preWrapped.length; p += perView) {
+        const end = Math.min(preWrapped.length, p + perView);
+        let ph = 0;
+        for (let j = p; j < end; j++) ph += preWrapped[j].blockH;
+        ph += Math.max(0, (end - p) - 1) * blockGap;
+        if (ph > maxPageH) maxPageH = ph;
+      }
+      if (maxPageH <= estBodyH - 4) break;
+      fontSize = Math.max(16, Math.floor(fontSize * 0.90));
+    }
+
+    const wrappedItems = items.map((it, idx) => {
+      const { timedWords, bgTimedWords, lineStartSec } = preTimedList[idx];
+      const { wordRows, bgWordRows, blockH } = preWrapped[idx];
       // Pre-bake depth-of-field blurred lyric sprites once on GPU (0ms blur cost per frame!)
       const padBlur = 14;
       const spriteW = Math.ceil(textMaxW + padBlur * 2 + 12);
-      const spriteH = Math.ceil(Math.max(1, wordRows.length) * lineH + padBlur * 2 + 8);
+      const spriteH = Math.ceil(Math.max(lineH, blockH) + padBlur * 2 + 10);
       let blurSprites = null;
       if (lyricBlur && wordRows.length) {
         const sharpC = document.createElement('canvas');
@@ -1348,6 +1463,20 @@
           }
           sy += lineH;
         }
+        if (bgWordRows.length) {
+          sy += bgTopGap + (bgFontSize - fontSize) * 0.35;
+          sctx.font = bgLyricFontStr;
+          sctx.fillStyle = hexToRgba(th.text, 0.72);
+          for (let r = 0; r < bgWordRows.length; r++) {
+            const rowToks = bgWordRows[r];
+            const rowW = rowToks.length ? (rowToks[rowToks.length - 1].x + rowToks[rowToks.length - 1].drawW) : 0;
+            const rowOffX = st.align === 'center' ? Math.max(0, (textMaxW - rowW) * 0.5) : 0;
+            for (let k = 0; k < rowToks.length; k++) {
+              sctx.fillText(rowToks[k].drawText, padBlur + rowOffX + rowToks[k].x, sy);
+            }
+            sy += bgLineH;
+          }
+        }
         blurSprites = {
           pad: padBlur,
           1: createGpuBlurCanvas(sharpC, spriteW, spriteH, 1.8),
@@ -1359,7 +1488,10 @@
         ...it,
         lineStartSec,
         timedWords,
+        bgTimedWords,
         wordRows,
+        bgWordRows,
+        blockH,
         blurSprites,
         wrapped: wordRows.length ? wordRows : wrapCanvasText(ctx, it.text, textMaxW)
       };
@@ -1369,7 +1501,7 @@
     let stackCursor = 0;
     for (let i = 0; i < wrappedItems.length; i++) {
       const it = wrappedItems[i];
-      const h = Math.max(1, it.wordRows.length) * lineH;
+      const h = it.blockH || Math.max(1, it.wordRows.length) * lineH;
       it.stackY = stackCursor;
       it.blockH = h;
       it.centerY = stackCursor + h * 0.5;
@@ -1755,6 +1887,68 @@
             }
           }
           rowY += lineH;
+        }
+        if (it.bgWordRows && it.bgWordRows.length) {
+          rowY += bgTopGap + (bgFontSize - fontSize) * 0.35;
+          ctx.font = bgLyricFontStr;
+          for (let r = 0; r < it.bgWordRows.length; r++) {
+            const rowTokens = it.bgWordRows[r];
+            const rowW = rowTokens.length ? (rowTokens[rowTokens.length - 1].x + rowTokens[rowTokens.length - 1].drawW) : 0;
+            const rowOffX = st.align === 'center' ? Math.max(0, (textMaxW - rowW) * 0.5) : 0;
+            if (!isActive) {
+              ctx.globalAlpha = (isPast ? 0.38 : 0.24) * extraAlpha;
+              ctx.fillStyle = th.text;
+              for (let k = 0; k < rowTokens.length; k++) {
+                const tok = rowTokens[k];
+                ctx.fillText(tok.drawText, headX + rowOffX + tok.x, rowY);
+              }
+            } else {
+              for (let k = 0; k < rowTokens.length; k++) {
+                const tok = rowTokens[k];
+                const ws = tok.startSec;
+                const we = Math.max(tok.endSec, ws + 0.06);
+                const isUpcoming = absAudioSec < ws;
+                const isDone = absAudioSec >= we;
+                const wp = isUpcoming ? 0 : (isDone ? 1 : Math.max(0, Math.min(1, (absAudioSec - ws) / (we - ws))));
+                const wx = headX + rowOffX + lineDx + tok.x;
+                ctx.save();
+                if (animMode === 'wipe') {
+                  if (isUpcoming) {
+                    ctx.globalAlpha = extraAlpha;
+                    ctx.fillStyle = bgDimColor;
+                    ctx.fillText(tok.drawText, wx, rowY);
+                  } else if (isDone) {
+                    ctx.globalAlpha = extraAlpha;
+                    ctx.fillStyle = bgFullColor;
+                    ctx.fillText(tok.drawText, wx, rowY);
+                  } else {
+                    const gradW = Math.max(10, tok.drawW);
+                    const wGrad = ctx.createLinearGradient(wx, 0, wx + gradW, 0);
+                    const s0 = Math.max(0, wp - 0.08);
+                    const s1 = Math.min(1, wp + 0.08);
+                    wGrad.addColorStop(0, bgFullColor);
+                    if (s0 > 0) wGrad.addColorStop(s0, bgFullColor);
+                    if (s1 < 1) wGrad.addColorStop(s1, bgDimColor);
+                    wGrad.addColorStop(1, bgDimColor);
+                    ctx.globalAlpha = extraAlpha;
+                    if (!isMobile) {
+                      ctx.shadowColor = wipeGlowColor;
+                      ctx.shadowBlur = 7;
+                    }
+                    ctx.fillStyle = wGrad;
+                    ctx.fillText(tok.drawText, wx, rowY - 1.2 * Math.sin(wp * Math.PI));
+                  }
+                } else {
+                  const eased = isUpcoming ? 0 : (isDone ? 1 : wp);
+                  ctx.globalAlpha = (0.28 + 0.52 * eased) * extraAlpha;
+                  ctx.fillStyle = th.text;
+                  ctx.fillText(tok.drawText, wx, rowY);
+                }
+                ctx.restore();
+              }
+            }
+            rowY += bgLineH;
+          }
         }
         ctx.restore();
       };
