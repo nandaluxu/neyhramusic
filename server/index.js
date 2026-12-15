@@ -42,8 +42,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
 const PORT = Number(process.env.PORT) || 3000;
 
-const cache = new TtlCache(800);
-const TTL_MS = 5 * 60 * 1000;
+const cache = new TtlCache(4000);
+const TTL_MS = 15 * 60 * 1000;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const SEVEN_DAYS_SEC = 7 * 24 * 3600;
 const VPS_API_BASE = (process.env.MUSIC_API_BASE || 'https://api.neyhraplayground.my.id').replace(/\/+$/, '');
@@ -82,36 +82,59 @@ function vpsCacheTouch(key, ttlSeconds = SEVEN_DAYS_SEC) {
   }).catch(() => {});
 }
 
-function setEdgeCache(res, sMaxAge, swr = sMaxAge * 4) {
-  res.setHeader('Cache-Control', `public, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}`);
+function setEdgeCache(res, sMaxAge, swr = sMaxAge * 4, browserMaxAge = Math.min(300, Math.floor(sMaxAge / 3))) {
+  const bAge = Math.max(0, Math.floor(Number(browserMaxAge) || 0));
+  res.setHeader('Cache-Control', `public, max-age=${bAge}, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}`);
+  res.setHeader('CDN-Cache-Control', `public, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}`);
+  res.setHeader('Vercel-CDN-Cache-Control', `public, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}`);
 }
 
-function cachedFn(keyFn, resolver, ttl = TTL_MS, vpsTtlSec = 0) {
+function cachedFn(keyFn, resolver, ttl = TTL_MS, vpsTtlSec = 0, redisTtlSec = 0) {
   return async (...args) => {
     const key = keyFn(...args);
     return cache.getOrSet(key, ttl, async () => {
+      if (redisTtlSec > 0) {
+        const rHit = await redisGetJson(`nm:api:${key}`, 1000);
+        if (rHit !== undefined) return rHit;
+      }
       if (vpsTtlSec > 0) {
         const vpsHit = await vpsCacheGet(key);
-        if (vpsHit !== undefined) return vpsHit;
+        if (vpsHit !== undefined) {
+          if (redisTtlSec > 0) redisSetJson(`nm:api:${key}`, vpsHit, redisTtlSec);
+          return vpsHit;
+        }
       }
       const value = await resolver(...args);
+      if (redisTtlSec > 0) redisSetJson(`nm:api:${key}`, value, redisTtlSec);
       if (vpsTtlSec > 0) vpsCacheSet(key, value, vpsTtlSec);
       return value;
     });
   };
 }
 
-const cachedHome = cachedFn(() => 'mhome', () => music.musicHome(), 10 * 60 * 1000, 900);
-const cachedExplore = cachedFn(() => 'mexplore', () => music.musicExplore(), 10 * 60 * 1000, 900);
-const cachedCharts = cachedFn(() => 'mcharts', () => music.musicCharts(), 15 * 60 * 1000, 1800);
-const cachedMoods = cachedFn(() => 'mmoods', () => music.musicMoods(), 30 * 60 * 1000, 3600);
-const cachedMood = cachedFn((b, p) => `mmood|${b}|${p}`, (b, p) => music.musicMoodPlaylists(b, p), 15 * 60 * 1000, 1800);
-const cachedSearch = cachedFn((q, f, t) => `msearch|${q}|${f}|${t || ''}`, (q, f, t) => music.musicSearch(q, f, 1, t), 180000);
-const cachedSuggestions = cachedFn((q) => `msugg|${q}`, (q) => music.musicSuggestions(q));
-const cachedArtist = cachedFn((id) => `martist|${id}`, (id) => music.musicArtist(id), 30 * 60 * 1000, 6 * 3600);
-const cachedAlbum = cachedFn((id, t) => `malbum|${id}|${t || ''}`, (id, t) => music.musicAlbum(id, 1, t), 30 * 60 * 1000, 6 * 3600);
-const cachedPlaylist = cachedFn((id, t) => `mplaylist|${id}|${t || ''}`, (id, t) => music.musicPlaylist(id, 1, t), 15 * 60 * 1000, 3600);
-const cachedSong = cachedFn((id, ly) => `msong|${id}|${ly}`, (id, ly) => music.musicSong(id, ly), 30 * 60 * 1000, 24 * 3600);
+const cachedHome = cachedFn(() => 'mhome', () => music.musicHome(), 30 * 60 * 1000, 2 * 3600, 3600);
+const cachedExplore = cachedFn(() => 'mexplore', () => music.musicExplore(), 30 * 60 * 1000, 2 * 3600, 3600);
+const cachedCharts = cachedFn(() => 'mcharts', () => music.musicCharts(), 60 * 60 * 1000, 4 * 3600, 2 * 3600);
+const cachedMoods = cachedFn(() => 'mmoods', () => music.musicMoods(), 6 * 3600 * 1000, 24 * 3600, 12 * 3600);
+const cachedMood = cachedFn((b, p) => `mmood|${b}|${p}`, (b, p) => music.musicMoodPlaylists(b, p), 60 * 60 * 1000, 6 * 3600, 3 * 3600);
+const cachedSearch = cachedFn(
+  (q, f, t) => `msearch|${String(q || '').trim().toLowerCase()}|${f}|${t || ''}`,
+  (q, f, t) => music.musicSearch(q, f, 1, t),
+  15 * 60 * 1000,
+  0,
+  1800
+);
+const cachedSuggestions = cachedFn(
+  (q) => `msugg|${String(q || '').trim().toLowerCase()}`,
+  (q) => music.musicSuggestions(q),
+  30 * 60 * 1000,
+  0,
+  3600
+);
+const cachedArtist = cachedFn((id) => `martist|${id}`, (id) => music.musicArtist(id), 2 * 3600 * 1000, 12 * 3600, 6 * 3600);
+const cachedAlbum = cachedFn((id, t) => `malbum|${id}|${t || ''}`, (id, t) => music.musicAlbum(id, 1, t), 4 * 3600 * 1000, 24 * 3600, 12 * 3600);
+const cachedPlaylist = cachedFn((id, t) => `mplaylist|${id}|${t || ''}`, (id, t) => music.musicPlaylist(id, 1, t), 60 * 60 * 1000, 4 * 3600, 2 * 3600);
+const cachedSong = cachedFn((id, ly) => `msong|${id}|${ly}`, (id, ly) => music.musicSong(id, ly), 6 * 3600 * 1000, 48 * 3600, 24 * 3600);
 const lyricsInFlight = new Map();
 async function resolveLyricsCached({ id, title, artist, album, duration, source = 'auto', refresh = false }) {
   const src = normalizeLyricsSource(source);
@@ -133,15 +156,22 @@ async function resolveLyricsCached({ id, title, artist, album, duration, source 
 
   const job = (async () => {
     if (!refresh) {
+      const rHit = await redisGetJson(`nm:lyr:${key}`, 1000);
+      if (rHit && Array.isArray(rHit.lines) && rHit.lines.length > 0) {
+        cache.set(key, rHit, SEVEN_DAYS_MS);
+        return rHit;
+      }
       const vpsHit = await vpsCacheGet(key);
       if (vpsHit && Array.isArray(vpsHit.lines) && vpsHit.lines.length > 0) {
         cache.set(key, vpsHit, SEVEN_DAYS_MS);
+        redisSetJson(`nm:lyr:${key}`, vpsHit, 24 * 3600);
         return vpsHit;
       }
     }
     const result = await getSyncedLyrics({ id, title, artist, album, duration, source: src });
     if (result?.lines?.length > 0) {
       cache.set(key, result, SEVEN_DAYS_MS);
+      redisSetJson(`nm:lyr:${key}`, result, 24 * 3600);
       vpsCacheSet(key, result, SEVEN_DAYS_SEC);
     } else {
       // Cache empty results only briefly (60s) in L1 so transient LRCLIB/YT hiccups never poison cache for 7 days
@@ -177,15 +207,22 @@ async function resolveChordsCached({ title, artist, refresh = false }) {
 
   const job = (async () => {
     if (!refresh) {
+      const rHit = await redisGetJson(`nm:ch:${key}`, 1000);
+      if (rHit && rHit.content) {
+        cache.set(key, rHit, SEVEN_DAYS_MS);
+        return rHit;
+      }
       const vpsHit = await vpsCacheGet(key);
       if (vpsHit && vpsHit.content) {
         cache.set(key, vpsHit, SEVEN_DAYS_MS);
+        redisSetJson(`nm:ch:${key}`, vpsHit, 24 * 3600);
         return vpsHit;
       }
     }
     const result = await getSongChords({ title, artist });
     if (result?.content) {
       cache.set(key, result, SEVEN_DAYS_MS);
+      redisSetJson(`nm:ch:${key}`, result, 24 * 3600);
       vpsCacheSet(key, result, SEVEN_DAYS_SEC);
     } else {
       cache.set(key, { ...result, _emptyFresh: true }, 60 * 1000);
@@ -391,7 +428,7 @@ api.post('/playlists/public/:id/view', asyncHandler(async (req, res) => {
 api.get('/users/:handle', asyncHandler(async (req, res) => {
   const data = await getPublicProfile(req.params.handle);
   if (!data) throw new HttpError('Profil pengguna tidak ditemukan', 404);
-  setEdgeCache(res, 30, 120);
+  setEdgeCache(res, 60, 300, 20);
   res.json({ success: true, ...data });
 }));
 
@@ -589,29 +626,29 @@ api.post('/admin/users/moderate', asyncHandler(async (req, res) => {
 }));
 
 api.get('/music/home', asyncHandler(async (req, res) => {
-  setEdgeCache(res, 300, 3600);
+  setEdgeCache(res, 1800, 86400, 300);
   res.json({ success: true, ...(await cachedHome()) });
 }));
 
 api.get('/music/explore', asyncHandler(async (req, res) => {
-  setEdgeCache(res, 300, 3600);
+  setEdgeCache(res, 1800, 86400, 300);
   res.json({ success: true, ...(await cachedExplore()) });
 }));
 
 api.get('/music/charts', asyncHandler(async (req, res) => {
-  setEdgeCache(res, 600, 3600);
+  setEdgeCache(res, 3600, 86400, 600);
   res.json({ success: true, ...(await cachedCharts()) });
 }));
 
 api.get('/music/moods', asyncHandler(async (req, res) => {
-  setEdgeCache(res, 1800, 86400);
+  setEdgeCache(res, 21600, 604800, 3600);
   res.json({ success: true, ...(await cachedMoods()) });
 }));
 
 api.get('/music/mood', asyncHandler(async (req, res) => {
   const browseId = requireQuery(req.query.browseId, 'browseId');
   const params = requireQuery(req.query.params, 'params');
-  setEdgeCache(res, 600, 3600);
+  setEdgeCache(res, 3600, 86400, 600);
   res.json({ success: true, ...(await cachedMood(browseId, params)) });
 }));
 
@@ -622,13 +659,13 @@ api.get('/music/search', asyncHandler(async (req, res) => {
   const data = token
     ? await music.musicSearch(q, filter, 1, token)
     : await cachedSearch(q, filter, '');
-  if (!token) setEdgeCache(res, 180, 1800);
+  if (!token) setEdgeCache(res, 900, 7200, 180);
   res.json({ success: true, ...data });
 }));
 
 api.get('/music/suggestions', asyncHandler(async (req, res) => {
   const q = requireQuery(req.query.q || req.query.query, 'q');
-  setEdgeCache(res, 300, 1800);
+  setEdgeCache(res, 1800, 14400, 300);
   res.json({ success: true, ...(await cachedSuggestions(q)) });
 }));
 
@@ -701,9 +738,16 @@ api.get('/stats/leaderboard', asyncHandler(async (req, res) => {
   const sort = String(req.query.sort || 'time').toLowerCase();
   const limit = Number(req.query.limit) || 25;
   const fresh = String(req.query.fresh || '') === '1';
-  const leaderboard = await getListeningLeaderboard({ sort, limit });
-  if (fresh) res.setHeader('Cache-Control', 'no-store');
-  else setEdgeCache(res, 10, 30);
+  const lbKey = `mlb|${sort}|${limit}`;
+  let leaderboard;
+  if (fresh) {
+    leaderboard = await getListeningLeaderboard({ sort, limit });
+    cache.set(lbKey, leaderboard, 30 * 1000);
+    res.setHeader('Cache-Control', 'no-store');
+  } else {
+    leaderboard = await cache.getOrSet(lbKey, 30 * 1000, () => getListeningLeaderboard({ sort, limit }));
+    setEdgeCache(res, 45, 120, 15);
+  }
   res.json({ success: true, sort, leaderboard });
 }));
 
@@ -712,7 +756,7 @@ api.get('/music/song', asyncHandler(async (req, res) => {
   if (!id) throw new HttpError('ID lagu tidak valid', 400);
   const withLyrics = !['false', '0', 'no'].includes(String(req.query.lyrics ?? 'true').toLowerCase());
   const song = await cachedSong(id, withLyrics);
-  setEdgeCache(res, 1800, 86400);
+  setEdgeCache(res, 21600, 604800, 3600);
   res.json({ success: true, song });
 }));
 
@@ -967,6 +1011,11 @@ api.post('/music/for-you', asyncHandler(async (req, res) => {
   const cacheKey = `mforyou2|${seedIds.join(',')}|${topArtists.join(',')}`;
   const hit = cache.get(cacheKey);
   if (hit) return res.json({ success: true, ...hit });
+  const rFyHit = await redisGetJson(`nm:fy:${cacheKey}`, 1000);
+  if (rFyHit) {
+    cache.set(cacheKey, rFyHit, 30 * 60 * 1000);
+    return res.json({ success: true, ...rFyHit });
+  }
 
   const jobs = [];
   for (const sid of seedIds) {
@@ -1051,7 +1100,8 @@ api.post('/music/for-you', asyncHandler(async (req, res) => {
     collections: collections.slice(0, 12),
     artistShowcase
   };
-  cache.set(cacheKey, payload, 15 * 60 * 1000);
+  cache.set(cacheKey, payload, 30 * 60 * 1000);
+  redisSetJson(`nm:fy:${cacheKey}`, payload, 45 * 60);
   res.json({ success: true, ...payload });
 }));
 
@@ -1072,7 +1122,7 @@ api.post('/music/import-playlist', asyncHandler(async (req, res) => {
 api.get('/music/artist', asyncHandler(async (req, res) => {
   const id = requireQuery(req.query.id, 'id');
   const artist = await cachedArtist(id);
-  setEdgeCache(res, 1800, 86400);
+  setEdgeCache(res, 7200, 172800, 900);
   res.json({ success: true, artist });
 }));
 
@@ -1080,7 +1130,7 @@ api.get('/music/album', asyncHandler(async (req, res) => {
   const id = requireQuery(req.query.id, 'id');
   const token = req.query.continuation ? String(req.query.continuation) : '';
   const album = token ? await music.musicAlbum(id, 1, token) : await cachedAlbum(id, '');
-  if (!token) setEdgeCache(res, 1800, 86400);
+  if (!token) setEdgeCache(res, 14400, 604800, 1800);
   res.json({ success: true, album });
 }));
 
@@ -1088,16 +1138,17 @@ api.get('/music/playlist', asyncHandler(async (req, res) => {
   const id = requireQuery(req.query.id, 'id');
   const token = req.query.continuation ? String(req.query.continuation) : '';
   const playlist = token ? await music.musicPlaylist(id, 1, token) : await cachedPlaylist(id, '');
-  if (!token) setEdgeCache(res, 900, 43200);
+  if (!token) setEdgeCache(res, 3600, 86400, 600);
   res.json({ success: true, playlist });
 }));
 
 const MUSIC_API_BASE = (process.env.MUSIC_API_BASE || 'https://api.neyhraplayground.my.id').replace(/\/+$/, '');
 const MUSIC_API_KEY = String(process.env.MUSIC_API_KEY || '').trim();
 
-const AUDIO_EXT_L1_MS = 45 * 60 * 1000;
-const AUDIO_RES_L1_MS = 30 * 60 * 1000;
-const AUDIO_RES_L2_SEC = 25 * 60;
+const AUDIO_EXT_L1_MS = 60 * 60 * 1000;
+const AUDIO_EXT_L2_SEC = 50 * 60;
+const AUDIO_RES_L1_MS = 45 * 60 * 1000;
+const AUDIO_RES_L2_SEC = 40 * 60;
 const audioInFlight = new Map();
 let vpsAudioDownUntil = 0;
 
@@ -1127,10 +1178,12 @@ async function resolveExternalAudio(id, refresh = false) {
     throw new HttpError('VPS music API sedang gangguan sementara (circuit breaker aktif)', 502);
   }
   const cacheKey = `mext|${id}`;
+  const redisKey = `nm:audio:ext:${id}`;
   const flightKey = `ext|${id}`;
 
   if (refresh) {
     cache.delete(cacheKey);
+    redisDel(redisKey);
   } else {
     const hit = cache.get(cacheKey);
     if (hit) return hit;
@@ -1138,6 +1191,13 @@ async function resolveExternalAudio(id, refresh = false) {
   }
 
   const job = (async () => {
+    if (!refresh) {
+      const rHit = await redisGetJson(redisKey, 900);
+      if (rHit && rHit.streamUrl) {
+        cache.set(cacheKey, rHit, AUDIO_EXT_L1_MS);
+        return rHit;
+      }
+    }
     let track;
     try {
       track = await fetchExternalAudioOnce(id, refresh);
@@ -1152,6 +1212,7 @@ async function resolveExternalAudio(id, refresh = false) {
       }
     }
     cache.set(cacheKey, track, AUDIO_EXT_L1_MS);
+    redisSetJson(redisKey, track, AUDIO_EXT_L2_SEC);
     return track;
   })().finally(() => {
     if (audioInFlight.get(flightKey) === job) audioInFlight.delete(flightKey);

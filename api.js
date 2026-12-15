@@ -90,8 +90,8 @@
   }
 
   /* ---------- Client Audio Stream URL + Browser Audio File Cache (RAM Blob + Cache API) ---------- */
-  const AUDIO_CACHE_TTL_MS = 45 * 60 * 1000; // VPS signed URL valid 2 jam & dilayani dari disk cache
-  const AUDIO_MEM_MAX = 80;
+  const AUDIO_CACHE_TTL_MS = 60 * 60 * 1000; // VPS signed URL valid 2 jam & dilayani dari disk cache
+  const AUDIO_MEM_MAX = 150;
   const AUDIO_BLOB_CACHE_NAME = 'neyhra-audio-v1';
   const OFFLINE_AUDIO_CACHE_NAME = 'neyhra-offline-v1';
   const OFFLINE_COVER_CACHE_NAME = 'neyhra-offline-covers-v1';
@@ -757,22 +757,22 @@
     mapTrack,
     mapCollectionCard,
     health: () => request('/api/health', {}, { timeoutMs: 5000 }),
-    home: () => withClientCache(sessionStorage, 'nm-ss:home', 5 * 60 * 1000, () => request('/api/music/home')),
-    explore: () => withClientCache(sessionStorage, 'nm-ss:explore', 5 * 60 * 1000, () => request('/api/music/explore')),
-    charts: () => withClientCache(sessionStorage, 'nm-ss:charts', 10 * 60 * 1000, () => request('/api/music/charts')),
-    moods: () => withClientCache(sessionStorage, 'nm-ss:moods', 15 * 60 * 1000, () => request('/api/music/moods')),
+    home: () => withClientCache(sessionStorage, 'nm-ss:home', 15 * 60 * 1000, () => request('/api/music/home')),
+    explore: () => withClientCache(sessionStorage, 'nm-ss:explore', 15 * 60 * 1000, () => request('/api/music/explore')),
+    charts: () => withClientCache(sessionStorage, 'nm-ss:charts', 30 * 60 * 1000, () => request('/api/music/charts')),
+    moods: () => withClientCache(sessionStorage, 'nm-ss:moods', 60 * 60 * 1000, () => request('/api/music/moods')),
     mood: (browseId, params) =>
-      withClientCache(sessionStorage, `nm-ss:mood:${browseId}:${params}`, 10 * 60 * 1000, () =>
+      withClientCache(sessionStorage, `nm-ss:mood:${browseId}:${params}`, 30 * 60 * 1000, () =>
         request('/api/music/mood', { browseId, params })
       ),
     search: (q, filter = 'songs') => {
       const norm = String(q || '').trim().toLowerCase();
-      return withClientCache(sessionStorage, `nm-ss:search:${filter}:${norm}`, 3 * 60 * 1000, () =>
+      return withClientCache(sessionStorage, `nm-ss:search:${filter}:${norm}`, 10 * 60 * 1000, () =>
         request('/api/music/search', { q, filter })
       );
     },
     suggestions: (q) =>
-      withClientCache(sessionStorage, `nm-ss:sugg:${q.toLowerCase()}`, 5 * 60 * 1000, () =>
+      withClientCache(sessionStorage, `nm-ss:sugg:${q.toLowerCase()}`, 15 * 60 * 1000, () =>
         request('/api/music/suggestions', { q }, { timeoutMs: 5000 })
       ),
     song: (id, lyrics = true) =>
@@ -819,7 +819,7 @@
       const p = request('/api/music/lyrics', params, { timeoutMs: 18000 })
         .then((data) => {
           if (data?.lyrics?.lines?.length > 0) {
-            if (lyricsMemCache.size >= 40) {
+            if (lyricsMemCache.size >= 80) {
               const firstKey = lyricsMemCache.keys().next().value;
               if (firstKey) lyricsMemCache.delete(firstKey);
             }
@@ -935,8 +935,12 @@
       request(`/api/stats/user/${encodeURIComponent(String(identifier || '').trim())}`, {}, { timeoutMs: 12000 }),
     statsLeaderboard: (sort = 'time', limit = 25, fresh = false) =>
       request('/api/stats/leaderboard', fresh ? { sort, limit, fresh: '1' } : { sort, limit }, { timeoutMs: 12000 }),
-        forYou: (seedIds, topArtists, artistIds = {}) =>
-      postJson('/api/music/for-you', { seedIds, topArtists, artistIds }, { timeoutMs: 18000 }),
+    forYou: (seedIds, topArtists, artistIds = {}) => {
+      const ck = `nm-ss:fy:${hashStr(JSON.stringify([seedIds || [], topArtists || []]))}`;
+      return withClientCache(sessionStorage, ck, 15 * 60 * 1000, () =>
+        postJson('/api/music/for-you', { seedIds, topArtists, artistIds }, { timeoutMs: 18000 })
+      );
+    },
     importPlaylist: ({ url = '', text = '', rawTracks = null, offset = 0, limit = 25, retryMode = false } = {}) =>
       postJson('/api/music/import-playlist', { url, text, rawTracks, offset, limit, retryMode }, { timeoutMs: 35000 }),
     publicPlaylists: (q = '') => request('/api/playlists/public', q ? { q } : {}, { timeoutMs: 10000 }),
@@ -983,11 +987,11 @@
     deleteMedia: (urls) =>
       postJson('/api/media/delete', { urls: Array.isArray(urls) ? urls : [urls] }, { timeoutMs: 10000 }).catch(() => ({ success: false })),
     artist: (id) =>
-      withClientCache(sessionStorage, `nm-ss:artist:${id}`, 30 * 60 * 1000, () => request('/api/music/artist', { id })),
+      withClientCache(sessionStorage, `nm-ss:artist:${id}`, 60 * 60 * 1000, () => request('/api/music/artist', { id })),
     album: (id) =>
-      withClientCache(sessionStorage, `nm-ss:album:${id}`, 30 * 60 * 1000, () => request('/api/music/album', { id })),
+      withClientCache(localStorage, `nm-c7:album:${id}`, 12 * 3600 * 1000, () => request('/api/music/album', { id })),
     playlist: (id) =>
-      withClientCache(sessionStorage, `nm-ss:playlist:${id}`, 15 * 60 * 1000, () => request('/api/music/playlist', { id })),
+      withClientCache(sessionStorage, `nm-ss:playlist:${id}`, 30 * 60 * 1000, () => request('/api/music/playlist', { id })),
     getAudioUrl,
     peekAudioUrl,
     prefetchAudioUrl,
