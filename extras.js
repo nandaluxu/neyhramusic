@@ -697,6 +697,24 @@
     const peakCaps = new Float32Array(vizBars);
     let smoothBass = 0;
 
+    // Build randomized / organic per-bar frequency mapping so bars bounce independently (non-symmetric)
+    const activeBinSpan = Math.max(vizBars, Math.floor(freqBins.length * 0.62));
+    const binPool = Array.from({ length: vizBars }, (_, idx) =>
+      Math.min(freqBins.length - 1, Math.floor((idx / vizBars) * activeBinSpan))
+    );
+    for (let i = binPool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = binPool[i];
+      binPool[i] = binPool[j];
+      binPool[j] = tmp;
+    }
+    const barProfiles = binPool.map((binIdx) => ({
+      binIdx,
+      gain: 0.72 + Math.random() * 0.56,
+      speed: 3.4 + Math.random() * 5.2,
+      phase: Math.random() * Math.PI * 2
+    }));
+
     function drawFrame(elapsedSec, absAudioSec, dtSec = 1 / 60) {
       const dtScale = Math.max(0.25, Math.min(3, dtSec * 60));
       const prog = Math.max(0, Math.min(1, elapsedSec / clipDur));
@@ -926,22 +944,19 @@
       ctx.fillStyle = th.border;
       ctx.fillRect(headX, vizMidY, vizW, 1);
 
-      const riseAlpha = 1 - Math.pow(1 - 0.44, dtScale);
-      const fallAlpha = 1 - Math.pow(1 - 0.14, dtScale);
-      const capGravity = 0.012 * dtScale;
+      const riseAlpha = 1 - Math.pow(1 - 0.48, dtScale);
+      const fallAlpha = 1 - Math.pow(1 - 0.16, dtScale);
+      const capGravity = 0.013 * dtScale;
 
       for (let i = 0; i < vizBars; i++) {
-        const normDist = Math.abs(i - halfCenter) / halfCenter; // 0 at center, 1 at edges
-        // Logarithmic-ish frequency mapping from center (bass/mids) to wings (highs)
-        const freqPos = Math.pow(normDist, 1.35) * (freqBins.length * 0.62);
-        const b0 = Math.min(freqBins.length - 1, Math.floor(freqPos));
+        const prof = barProfiles[i];
+        const b0 = prof.binIdx;
         const b1 = Math.min(freqBins.length - 1, b0 + 1);
-        const frac = freqPos - b0;
-        const rawVal = ((freqBins[b0] * (1 - frac) + freqBins[b1] * frac) / 255);
-
-        // Bell-curve envelope + gentle breathing floor so wings stay graceful
-        const envelope = 0.50 + 0.50 * Math.cos(normDist * Math.PI * 0.46);
-        const targetVal = Math.min(1, Math.pow(rawVal, 1.08) * envelope * 1.15);
+        const rawVal = ((freqBins[b0] * 0.72 + freqBins[b1] * 0.28) / 255);
+        // Organic reactive variation per bar so adjacent bars dance unpredictably with the beat
+        const wave = 0.5 + 0.5 * Math.sin(elapsedSec * prof.speed + prof.phase);
+        const beatMix = rawVal * 0.76 + smoothBass * 0.24 * wave;
+        const targetVal = Math.min(1, Math.pow(beatMix, 1.02) * prof.gain + (smoothBass > 0.05 ? 0.04 * wave : 0));
 
         const cur = smoothBars[i];
         const next = targetVal > cur
@@ -1042,35 +1057,83 @@
     return new Promise((resolve, reject) => {
       let rafId = 0;
       let stopped = false;
+      let settled = false;
+      let finalizeTimer = 0;
+      let watchdogTimer = 0;
+
+      const clearTimers = () => {
+        if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+        if (finalizeTimer) { clearTimeout(finalizeTimer); finalizeTimer = 0; }
+        if (watchdogTimer) { clearInterval(watchdogTimer); watchdogTimer = 0; }
+      };
+
+      const settleResolve = () => {
+        if (settled) return;
+        settled = true;
+        clearTimers();
+        const outBlob = new Blob(recordedChunks, { type: codec.mime || 'video/webm' });
+        cleanup();
+        if (!outBlob.size) {
+          reject(new Error('Hasil video kosong, coba ulangi atau ganti ke mode 30 FPS.'));
+          return;
+        }
+        resolve({ blob: outBlob, ext: codec.ext, durationSec: clipDur });
+      };
+
+      const settleReject = (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimers();
+        cleanup();
+        reject(err);
+      };
 
       const finishStop = (aborted = false) => {
         if (stopped) return;
         stopped = true;
-        if (rafId) cancelAnimationFrame(rafId);
-        try { tempAudio.pause(); } catch {}
-        if (recorder.state !== 'inactive') {
-          try { recorder.stop(); } catch {}
-        }
+        if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+        if (watchdogTimer) { clearInterval(watchdogTimer); watchdogTimer = 0; }
+
         if (aborted) {
-          cleanup();
-          reject(new DOMException('Dibatalkan', 'AbortError'));
+          if (recorder.state !== 'inactive') {
+            try { recorder.stop(); } catch {}
+          }
+          settleReject(new DOMException('Dibatalkan', 'AbortError'));
+          return;
+        }
+
+        notify({ stage: 'finalizing', pct: 100, label: 'Menyelesaikan file video...' });
+
+        if (recorder.state !== 'inactive') {
+          try { recorder.requestData(); } catch {}
+          try { recorder.stop(); } catch {
+            settleResolve();
+            return;
+          }
+          // Pause audio slightly after stop() so muxer receives final audio/video frame pair cleanly
+          setTimeout(() => { try { tempAudio.pause(); } catch {} }, 60);
+          // Hard finalize watchdog so MediaRecorder can NEVER hang at 100%
+          finalizeTimer = setTimeout(() => {
+            settleResolve();
+          }, 2200);
+        } else {
+          try { tempAudio.pause(); } catch {}
+          settleResolve();
         }
       };
 
       if (signal) {
         signal.addEventListener('abort', () => finishStop(true), { once: true });
       }
+      tempAudio.addEventListener('ended', () => finishStop(false), { once: true });
 
       recorder.onstop = () => {
         if (signal?.aborted) return;
-        const outBlob = new Blob(recordedChunks, { type: codec.mime || 'video/webm' });
-        cleanup();
-        resolve({ blob: outBlob, ext: codec.ext, durationSec: clipDur });
+        settleResolve();
       };
 
       recorder.onerror = () => {
-        cleanup();
-        reject(new Error('Perekaman video gagal di browser ini.'));
+        settleReject(new Error('Perekaman video gagal di browser ini.'));
       };
 
       const startTime = performance.now();
@@ -1080,6 +1143,15 @@
       drawFrame(0, clipStart, 1 / targetFps);
       recorder.start(250);
       tempAudio.play().catch(() => {});
+
+      // Background-tab safe watchdog so recording still finishes even if rAF is throttled
+      watchdogTimer = setInterval(() => {
+        if (stopped) return;
+        const elapsed = (performance.now() - startTime) / 1000;
+        if (elapsed >= clipDur + 0.15 || tempAudio.ended) {
+          finishStop(false);
+        }
+      }, 300);
 
       const loop = (now) => {
         if (stopped) return;
@@ -1103,7 +1175,6 @@
           });
         }
         if (elapsed >= clipDur || tempAudio.ended) {
-          notify({ stage: 'finalizing', pct: 100, label: 'Menyelesaikan file video...' });
           finishStop(false);
           return;
         }
