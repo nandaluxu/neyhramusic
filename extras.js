@@ -273,7 +273,7 @@
     const H = 1350;
     canvas.width = W;
     canvas.height = H;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true }) || canvas.getContext('2d');
     const th = CARD_THEMES.find((x) => x.id === themeId) || CARD_THEMES[0];
 
     // Background gradient
@@ -479,7 +479,148 @@
   }
 
 
-  /* ==================== 3. SYNCED LYRIC VIDEO EXPORTER (720x900 30FPS + AUDIO + VISUALIZER) ==================== */
+  /* ==================== 2.5 WEBGPU/WEBGL (OPENGL ES) GPU BLUR ENGINE ==================== */
+  function createGpuBlurCanvas(sourceCanvasOrImg, outW, outH, radiusPx, { saturate = 1.0, brightness = 1.0 } = {}) {
+    const out = document.createElement('canvas');
+    out.width = outW;
+    out.height = outH;
+
+    // Try WebGL (OpenGL ES 2.0) hardware-accelerated 2-pass separable Gaussian blur
+    try {
+      const glCanvas = document.createElement('canvas');
+      glCanvas.width = outW;
+      glCanvas.height = outH;
+      const gl = glCanvas.getContext('webgl', { premultipliedAlpha: true, antialias: false, preserveDrawingBuffer: true })
+        || glCanvas.getContext('experimental-webgl', { premultipliedAlpha: true, antialias: false, preserveDrawingBuffer: true });
+      if (gl) {
+        const vsSrc = `
+          attribute vec2 a_pos;
+          varying vec2 v_uv;
+          void main() {
+            v_uv = a_pos * 0.5 + 0.5;
+            gl_Position = vec4(a_pos, 0.0, 1.0);
+          }`;
+        const fsSrc = `
+          precision mediump float;
+          uniform sampler2D u_tex;
+          uniform vec2 u_dir;
+          uniform float u_sat;
+          uniform float u_bri;
+          uniform float u_flipY;
+          varying vec2 v_uv;
+          void main() {
+            vec2 uv = vec2(v_uv.x, u_flipY > 0.5 ? (1.0 - v_uv.y) : v_uv.y);
+            vec4 sum = texture2D(u_tex, uv) * 0.2270270270;
+            sum += texture2D(u_tex, uv + u_dir * 1.3846153846) * 0.3162162162;
+            sum += texture2D(u_tex, uv - u_dir * 1.3846153846) * 0.3162162162;
+            sum += texture2D(u_tex, uv + u_dir * 3.2307692308) * 0.0702702703;
+            sum += texture2D(u_tex, uv - u_dir * 3.2307692308) * 0.0702702703;
+            vec3 rgb = sum.rgb;
+            if (u_sat != 1.0) {
+              float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+              rgb = mix(vec3(luma), rgb, u_sat);
+            }
+            rgb *= u_bri;
+            gl_FragColor = vec4(rgb, sum.a);
+          }`;
+
+        const compile = (type, src) => {
+          const sh = gl.createShader(type);
+          gl.shaderSource(sh, src);
+          gl.compileShader(sh);
+          if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error('shader');
+          return sh;
+        };
+        const prog = gl.createProgram();
+        gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsSrc));
+        gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSrc));
+        gl.linkProgram(prog);
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('link');
+        gl.useProgram(prog);
+
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+        const posLoc = gl.getAttribLocation(prog, 'a_pos');
+        gl.enableVertexAttribArray(posLoc);
+        gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+        const makeTex = (src) => {
+          const tex = gl.createTexture();
+          gl.bindTexture(gl.TEXTURE_2D, tex);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+          if (src) {
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+          } else {
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, outW, outH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+          }
+          return tex;
+        };
+
+        const srcTex = makeTex(sourceCanvasOrImg);
+        const texA = makeTex(null);
+        const texB = makeTex(null);
+        const fboA = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fboA);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texA, 0);
+        const fboB = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fboB);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texB, 0);
+
+        const uDir = gl.getUniformLocation(prog, 'u_dir');
+        const uSat = gl.getUniformLocation(prog, 'u_sat');
+        const uBri = gl.getUniformLocation(prog, 'u_bri');
+        const uFlip = gl.getUniformLocation(prog, 'u_flipY');
+        gl.viewport(0, 0, outW, outH);
+
+        const passes = radiusPx >= 10 ? 3 : (radiusPx >= 3 ? 2 : 1);
+        const stepScale = Math.max(0.6, radiusPx / (passes * 2.4));
+        let readTex = srcTex;
+
+        for (let p = 0; p < passes; p++) {
+          const r = stepScale * (p + 1);
+          // Horizontal pass -> fboA
+          gl.bindFramebuffer(gl.FRAMEBUFFER, fboA);
+          gl.bindTexture(gl.TEXTURE_2D, readTex);
+          gl.uniform2f(uDir, r / outW, 0);
+          gl.uniform1f(uSat, 1.0);
+          gl.uniform1f(uBri, 1.0);
+          gl.uniform1f(uFlip, p === 0 ? 1.0 : 0.0);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+          // Vertical pass -> fboB (or screen on last pass)
+          const isLast = p === passes - 1;
+          gl.bindFramebuffer(gl.FRAMEBUFFER, isLast ? null : fboB);
+          gl.bindTexture(gl.TEXTURE_2D, texA);
+          gl.uniform2f(uDir, 0, r / outH);
+          gl.uniform1f(uSat, isLast ? saturate : 1.0);
+          gl.uniform1f(uBri, isLast ? brightness : 1.0);
+          gl.uniform1f(uFlip, 0.0);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+          readTex = texB;
+        }
+
+        const octx = out.getContext('2d');
+        octx.drawImage(glCanvas, 0, 0, outW, outH);
+        try { gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch {}
+        return out;
+      }
+    } catch {}
+
+    // Fast Canvas 2D fallback (works even without WebGL)
+    const octx = out.getContext('2d');
+    try {
+      octx.filter = `blur(${radiusPx}px) saturate(${saturate}) brightness(${brightness})`;
+    } catch {}
+    octx.drawImage(sourceCanvasOrImg, 0, 0, outW, outH);
+    return out;
+  }
+
+  /* ==================== 3. SYNCED LYRIC VIDEO EXPORTER (720x900 30/60FPS + GPU BLUR + AUDIO) ==================== */
   function pickBestVideoMime() {
     if (typeof MediaRecorder === 'undefined') return null;
     const candidates = [
@@ -656,6 +797,7 @@
     items = [],
     themeId = 'obsidian',
     lyricAnim = 'wipe',
+    lyricBlur = true,
     wordSynced = false,
     fps = 60,
     synced = false,
@@ -664,6 +806,8 @@
     onProgress = null
   }) {
     const targetFps = Number(fps) >= 50 ? 60 : 30;
+    const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
+      || Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     const codec = pickBestVideoMime();
     if (!codec) throw new Error('Browser ini belum mendukung perekaman video (MediaRecorder).');
     if (!track?.id) throw new Error('Lagu tidak memiliki ID audio.');
@@ -780,14 +924,152 @@
       const lineStartSec = timedWords.length
         ? timedWords[0].startSec
         : (Number.isFinite(it.startSec) ? Number(it.startSec) : clipStart + (idx / Math.max(1, items.length)) * clipDur);
+      // Pre-bake depth-of-field blurred lyric sprites once on GPU (0ms blur cost per frame!)
+      const padBlur = 14;
+      const spriteW = Math.ceil(textMaxW + padBlur * 2 + 12);
+      const spriteH = Math.ceil(Math.max(1, wordRows.length) * lineH + padBlur * 2 + 8);
+      let blurSprites = null;
+      if (lyricBlur && wordRows.length) {
+        const sharpC = document.createElement('canvas');
+        sharpC.width = spriteW;
+        sharpC.height = spriteH;
+        const sctx = sharpC.getContext('2d');
+        sctx.font = `700 ${fontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+        sctx.fillStyle = th.text;
+        let sy = padBlur + fontSize;
+        for (let r = 0; r < wordRows.length; r++) {
+          const rowToks = wordRows[r];
+          for (let k = 0; k < rowToks.length; k++) {
+            sctx.fillText(rowToks[k].drawText, padBlur + rowToks[k].x, sy);
+          }
+          sy += lineH;
+        }
+        blurSprites = {
+          pad: padBlur,
+          1: createGpuBlurCanvas(sharpC, spriteW, spriteH, 1.8),
+          2: createGpuBlurCanvas(sharpC, spriteW, spriteH, 3.1),
+          3: createGpuBlurCanvas(sharpC, spriteW, spriteH, 4.4)
+        };
+      }
       return {
         ...it,
         lineStartSec,
         timedWords,
         wordRows,
+        blurSprites,
         wrapped: wordRows.length ? wordRows : wrapCanvasText(ctx, it.text, textMaxW)
       };
     });
+
+    // Pre-bake GPU blurred album cover backdrop once via WebGL (OpenGL ES) so 60fps mobile stays silky
+    let prebakedBlurBg = null;
+    if (th.useBlur && coverImg) {
+      prebakedBlurBg = createGpuBlurCanvas(coverImg, 240, 300, 14, { saturate: 1.42, brightness: 0.54 });
+    }
+
+    // Pre-bake static frosted card chrome (shadow + glass fill + specular rim + header divider + quote + footer logo)
+    const headX = cardX + 44;
+    const headY = cardY + 42;
+    const covSize = 76;
+    const divY = headY + covSize + 24;
+    const chromeCanvas = document.createElement('canvas');
+    chromeCanvas.width = W;
+    chromeCanvas.height = H;
+    const cctx = chromeCanvas.getContext('2d');
+    cctx.save();
+    cctx.shadowColor = isLight ? 'rgba(22,21,19,0.12)' : 'rgba(0,0,0,0.46)';
+    cctx.shadowBlur = 42;
+    cctx.shadowOffsetY = 18;
+    roundRectPath(cctx, cardX, cardY, cardW, cardH, 34);
+    cctx.fillStyle = th.card;
+    cctx.fill();
+    cctx.restore();
+
+    cctx.save();
+    roundRectPath(cctx, cardX, cardY, cardW, cardH, 34);
+    cctx.lineWidth = 1.5;
+    cctx.strokeStyle = th.border;
+    cctx.stroke();
+    const topRimC = cctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY);
+    topRimC.addColorStop(0, 'rgba(255,255,255,0)');
+    topRimC.addColorStop(0.5, isLight ? 'rgba(255,255,255,0.72)' : 'rgba(255,255,255,0.26)');
+    topRimC.addColorStop(1, 'rgba(255,255,255,0)');
+    cctx.fillStyle = topRimC;
+    cctx.fillRect(cardX + 36, cardY + 1, cardW - 72, 1.5);
+    cctx.restore();
+
+    // Header text + cover image baked into chrome
+    cctx.save();
+    roundRectPath(cctx, headX, headY, covSize, covSize, 16);
+    cctx.clip();
+    if (coverImg) {
+      const s = Math.max(covSize / coverImg.width, covSize / coverImg.height);
+      const dw = coverImg.width * s;
+      const dh = coverImg.height * s;
+      cctx.drawImage(coverImg, headX + (covSize - dw) / 2, headY + (covSize - dh) / 2, dw, dh);
+    } else {
+      cctx.fillStyle = isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.12)';
+      cctx.fillRect(headX, headY, covSize, covSize);
+    }
+    cctx.restore();
+    cctx.save();
+    roundRectPath(cctx, headX, headY, covSize, covSize, 16);
+    cctx.lineWidth = 1;
+    cctx.strokeStyle = isLight ? 'rgba(22,21,19,0.12)' : 'rgba(255,255,255,0.22)';
+    cctx.stroke();
+    cctx.restore();
+
+    const metaX = headX + covSize + 20;
+    const metaMaxW = cardW - 88 - covSize - 20;
+    cctx.fillStyle = th.muted;
+    cctx.font = '700 11px "Plus Jakarta Sans", system-ui, sans-serif';
+    cctx.fillText('LYRICS · NEYHRAMUSIC', metaX + 13, headY + 13);
+    cctx.fillStyle = th.text;
+    cctx.font = '800 24px "Plus Jakarta Sans", system-ui, sans-serif';
+    const titleLineBaked = wrapCanvasText(cctx, track.t || 'Tanpa Judul', metaMaxW)[0] || '';
+    cctx.fillText(titleLineBaked, metaX, headY + 42);
+    cctx.fillStyle = th.muted;
+    cctx.font = '500 17px "Plus Jakarta Sans", system-ui, sans-serif';
+    const artistLineBaked = wrapCanvasText(cctx, track.a || 'NeyhraMusic', metaMaxW)[0] || '';
+    cctx.fillText(artistLineBaked, metaX, headY + 66);
+
+    const hDivC = cctx.createLinearGradient(headX, divY, headX + cardW - 88, divY);
+    hDivC.addColorStop(0, th.border);
+    hDivC.addColorStop(0.72, th.border);
+    hDivC.addColorStop(1, 'rgba(255,255,255,0)');
+    cctx.fillStyle = hDivC;
+    cctx.fillRect(headX, divY, cardW - 88, 1);
+
+    cctx.save();
+    cctx.fillStyle = hexToRgba(th.text, isLight ? 0.055 : 0.065);
+    cctx.font = '800 116px Georgia, serif';
+    cctx.fillText('“', headX - 8, divY + 86);
+    cctx.restore();
+
+    // Footer web icon + brand baked into chrome
+    const footCenterY = cardY + cardH - 32;
+    const icoSize = 26;
+    let brandX = headX;
+    if (brandIcon) {
+      cctx.save();
+      roundRectPath(cctx, headX, footCenterY - icoSize / 2, icoSize, icoSize, 7);
+      cctx.clip();
+      cctx.drawImage(brandIcon, headX, footCenterY - icoSize / 2, icoSize, icoSize);
+      cctx.restore();
+      cctx.save();
+      roundRectPath(cctx, headX, footCenterY - icoSize / 2, icoSize, icoSize, 7);
+      cctx.lineWidth = 1;
+      cctx.strokeStyle = th.border;
+      cctx.stroke();
+      cctx.restore();
+      brandX = headX + icoSize + 10;
+    }
+    cctx.save();
+    cctx.textBaseline = 'middle';
+    cctx.fillStyle = th.text;
+    cctx.font = '800 16px "Plus Jakarta Sans", system-ui, sans-serif';
+    cctx.fillText('NeyhraMusic', brandX, footCenterY);
+    cctx.restore();
 
     const freqBins = new Uint8Array(analyser.frequencyBinCount);
     const vizBars = 36;
@@ -818,28 +1100,25 @@
       const prog = Math.max(0, Math.min(1, elapsedSec / clipDur));
       const breathe = Math.sin(elapsedSec * 0.7) * 0.035;
 
-      // 1. Background
-      const grad = ctx.createLinearGradient(0, 0, W, H);
-      grad.addColorStop(0, th.bg1);
-      grad.addColorStop(1, th.bg2);
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, W, H);
-
-      if (th.useBlur && coverImg) {
-        ctx.save();
-        ctx.filter = 'blur(46px) saturate(1.4) brightness(0.52)';
-        const scale = Math.max(W / coverImg.width, H / coverImg.height) * (1.18 + breathe + smoothBass * 0.03);
-        const dw = coverImg.width * scale;
-        const dh = coverImg.height * scale;
-        ctx.drawImage(coverImg, (W - dw) / 2, (H - dh) / 2, dw, dh);
-        ctx.restore();
+      // 1. Fast GPU-prebaked Background (0ms filter cost per frame!)
+      if (prebakedBlurBg) {
+        const scale = Math.max(W / prebakedBlurBg.width, H / prebakedBlurBg.height) * (1.14 + breathe + smoothBass * 0.035);
+        const dw = prebakedBlurBg.width * scale;
+        const dh = prebakedBlurBg.height * scale;
+        ctx.drawImage(prebakedBlurBg, (W - dw) / 2, (H - dh) / 2, dw, dh);
         const vig = ctx.createLinearGradient(0, 0, 0, H);
-        vig.addColorStop(0, 'rgba(8,8,10,0.30)');
-        vig.addColorStop(0.55, 'rgba(8,8,10,0.46)');
-        vig.addColorStop(1, 'rgba(8,8,10,0.74)');
+        vig.addColorStop(0, 'rgba(8,8,10,0.28)');
+        vig.addColorStop(0.55, 'rgba(8,8,10,0.44)');
+        vig.addColorStop(1, 'rgba(8,8,10,0.72)');
         ctx.fillStyle = vig;
         ctx.fillRect(0, 0, W, H);
       } else {
+        const grad = ctx.createLinearGradient(0, 0, W, H);
+        grad.addColorStop(0, th.bg1);
+        grad.addColorStop(1, th.bg2);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, W, H);
+
         // Dual drifting ambient glow orbs
         const orbX = W * (0.26 + 0.14 * Math.sin(elapsedSec * 0.45));
         const orbY = H * (0.20 + 0.08 * Math.cos(elapsedSec * 0.38));
@@ -858,105 +1137,22 @@
         ctx.fillRect(0, 0, W, H);
       }
 
-      // 2. Frosted main card with soft depth shadow & specular top rim
-      ctx.save();
-      ctx.shadowColor = isLight ? 'rgba(22,21,19,0.12)' : 'rgba(0,0,0,0.46)';
-      ctx.shadowBlur = 42;
-      ctx.shadowOffsetY = 18;
-      roundRectPath(ctx, cardX, cardY, cardW, cardH, 34);
-      ctx.fillStyle = th.card;
-      ctx.fill();
-      ctx.restore();
-
-      ctx.save();
-      roundRectPath(ctx, cardX, cardY, cardW, cardH, 34);
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = th.border;
-      ctx.stroke();
-      const topRim = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY);
-      topRim.addColorStop(0, 'rgba(255,255,255,0)');
-      topRim.addColorStop(0.5, isLight ? 'rgba(255,255,255,0.72)' : 'rgba(255,255,255,0.26)');
-      topRim.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = topRim;
-      ctx.fillRect(cardX + 36, cardY + 1, cardW - 72, 1.5);
-      ctx.restore();
-
-      // 3. Header: cover (with subtle bass halo) + title + artist + live pill
-      const headX = cardX + 44;
-      const headY = cardY + 42;
-      const covSize = 76;
-      ctx.save();
-      ctx.shadowColor = !isLight && smoothBass > 0.1
-        ? hexToRgba(th.accent, 0.16 + smoothBass * 0.24)
-        : (isLight ? 'rgba(22,21,19,0.16)' : 'rgba(0,0,0,0.42)');
-      ctx.shadowBlur = 18 + smoothBass * 14;
-      ctx.shadowOffsetY = 6;
-      roundRectPath(ctx, headX, headY, covSize, covSize, 16);
-      ctx.fillStyle = isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.10)';
-      ctx.fill();
-      ctx.restore();
-
-      ctx.save();
-      roundRectPath(ctx, headX, headY, covSize, covSize, 16);
-      ctx.clip();
-      if (coverImg) {
-        const s = Math.max(covSize / coverImg.width, covSize / coverImg.height);
-        const dw = coverImg.width * s;
-        const dh = coverImg.height * s;
-        ctx.drawImage(coverImg, headX + (covSize - dw) / 2, headY + (covSize - dh) / 2, dw, dh);
-      } else {
-        ctx.fillStyle = isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.12)';
-        ctx.fillRect(headX, headY, covSize, covSize);
+      // 2. Blit pre-baked frosted card + cover + header + footer icon (0ms shadowBlur cost!)
+      if (!isLight && smoothBass > 0.12) {
+        const halo = ctx.createRadialGradient(headX + covSize / 2, headY + covSize / 2, 10, headX + covSize / 2, headY + covSize / 2, 68 + smoothBass * 28);
+        halo.addColorStop(0, hexToRgba(th.accent, smoothBass * 0.28));
+        halo.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = halo;
+        ctx.fillRect(headX - 36, headY - 36, covSize + 72, covSize + 72);
       }
-      ctx.restore();
+      ctx.drawImage(chromeCanvas, 0, 0);
 
-      ctx.save();
-      roundRectPath(ctx, headX, headY, covSize, covSize, 16);
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = isLight ? 'rgba(22,21,19,0.12)' : 'rgba(255,255,255,0.22)';
-      ctx.stroke();
-      ctx.restore();
-
-      const metaX = headX + covSize + 20;
-      const metaMaxW = cardW - 88 - covSize - 20;
-
-      // Subtle Swiss micro-label "LYRICS" with pulsing dot
-      ctx.save();
+      // Pulsing live dot next to LYRICS · NEYHRAMUSIC
       const pulse = 0.55 + 0.45 * Math.sin(elapsedSec * 4.5);
       ctx.fillStyle = hexToRgba(th.accent, pulse);
       ctx.beginPath();
       ctx.arc(metaX + 4, headY + 9, 3.2, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = th.muted;
-      ctx.font = '700 11px "Plus Jakarta Sans", system-ui, sans-serif';
-      ctx.fillText('LYRICS · NEYHRAMUSIC', metaX + 13, headY + 13);
-      ctx.restore();
-
-      ctx.fillStyle = th.text;
-      ctx.font = '800 24px "Plus Jakarta Sans", system-ui, sans-serif';
-      const titleLine = wrapCanvasText(ctx, track.t || 'Tanpa Judul', metaMaxW)[0] || '';
-      ctx.fillText(titleLine, metaX, headY + 42);
-
-      ctx.fillStyle = th.muted;
-      ctx.font = '500 17px "Plus Jakarta Sans", system-ui, sans-serif';
-      const artistLine = wrapCanvasText(ctx, track.a || 'NeyhraMusic', metaMaxW)[0] || '';
-      ctx.fillText(artistLine, metaX, headY + 66);
-
-      // Gradient divider
-      const divY = headY + covSize + 24;
-      const hDiv = ctx.createLinearGradient(headX, divY, headX + cardW - 88, divY);
-      hDiv.addColorStop(0, th.border);
-      hDiv.addColorStop(0.72, th.border);
-      hDiv.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = hDiv;
-      ctx.fillRect(headX, divY, cardW - 88, 1);
-
-      // Subtle decorative editorial quotation mark
-      ctx.save();
-      ctx.fillStyle = hexToRgba(th.text, isLight ? 0.055 : 0.065);
-      ctx.font = '800 116px Georgia, serif';
-      ctx.fillText('“', headX - 8, divY + 86);
-      ctx.restore();
 
       // 4. Determine active lyric index
       let activeIdx = 0;
@@ -1001,11 +1197,37 @@
           ctx.globalAlpha = 1;
         }
 
+        const dist = Math.abs(i - activeIdx);
+        if (!isActive && it.blurSprites) {
+          // Depth-of-field blurred lyric sprite (matches web player .has-lyric-blur, 0ms per-frame blur cost!)
+          const blurTier = Math.min(3, Math.max(1, dist));
+          const sp = it.blurSprites[blurTier];
+          if (sp && curY <= bodyBottom + 16) {
+            ctx.globalAlpha = isPast ? (animMode === 'fade' ? 0.46 : 0.52) : (dist === 1 ? 0.42 : 0.30);
+            ctx.drawImage(sp, headX - it.blurSprites.pad, curY - fontSize - it.blurSprites.pad);
+          }
+          curY += it.wordRows.length * lineH;
+          ctx.restore();
+          curY += blockGap;
+          continue;
+        }
+
+        // Smooth camera-focus pull when a line just becomes active
+        if (isActive && it.blurSprites && lineEnter < 0.92) {
+          const spNear = it.blurSprites[1];
+          if (spNear && curY <= bodyBottom + 16) {
+            ctx.save();
+            ctx.globalAlpha = (1 - lineEnter) * 0.45;
+            ctx.drawImage(spNear, headX + lineDx - it.blurSprites.pad, curY - fontSize - it.blurSprites.pad);
+            ctx.restore();
+          }
+        }
+
         for (let r = 0; r < it.wordRows.length; r++) {
           const rowTokens = it.wordRows[r];
           if (curY <= bodyBottom + 16) {
             if (!isActive) {
-              // Past or upcoming line
+              // Past or upcoming line (when lyricBlur is off)
               ctx.globalAlpha = isPast ? (animMode === 'fade' ? 0.45 : 0.50) : (animMode === 'fade' ? 0.28 : 0.34);
               ctx.fillStyle = th.text;
               for (let k = 0; k < rowTokens.length; k++) {
@@ -1152,7 +1374,7 @@
         barGrad.addColorStop(1, hexToRgba(th.text, isLight ? 0.55 : 0.42));
         ctx.fillStyle = barGrad;
         ctx.globalAlpha = 0.36 + next * 0.64;
-        if (!isLight && next > 0.48) {
+        if (!isLight && !isMobile && next > 0.48) {
           ctx.shadowColor = hexToRgba(th.accent, 0.45);
           ctx.shadowBlur = 8;
         } else {
@@ -1201,31 +1423,9 @@
       ctx.fill();
       ctx.restore();
 
-      // Subtle footer brand row with real web icon (/assets/logo.png)
-      const footCenterY = cardY + cardH - 32;
-      const icoSize = 26;
-      let brandX = headX;
-      if (brandIcon) {
-        ctx.save();
-        roundRectPath(ctx, headX, footCenterY - icoSize / 2, icoSize, icoSize, 7);
-        ctx.clip();
-        ctx.drawImage(brandIcon, headX, footCenterY - icoSize / 2, icoSize, icoSize);
-        ctx.restore();
-        ctx.save();
-        roundRectPath(ctx, headX, footCenterY - icoSize / 2, icoSize, icoSize, 7);
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = th.border;
-        ctx.stroke();
-        ctx.restore();
-        brandX = headX + icoSize + 10;
-      }
-
+      // Live clip timestamp on right (left web icon + NeyhraMusic already baked into chromeCanvas)
       ctx.save();
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = th.text;
-      ctx.font = '800 16px "Plus Jakarta Sans", system-ui, sans-serif';
-      ctx.fillText('NeyhraMusic', brandX, footCenterY);
-
       ctx.textAlign = 'right';
       ctx.fillStyle = th.muted;
       ctx.font = '500 14px "Plus Jakarta Sans", system-ui, sans-serif';

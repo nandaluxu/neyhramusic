@@ -6948,6 +6948,7 @@
           items: pickedItems,
           themeId: cardState.themeId,
           lyricAnim: P.lyricAnim || 'wipe',
+          lyricBlur: P.lyricBlur !== false,
           wordSynced: cardState.wordSynced,
           fps: cardState.videoFps,
           synced: cardState.synced,
