@@ -931,6 +931,8 @@
     statsMe: (authHeaders = {}) =>
       fetch('/api/stats/me', { headers: { ...authHeaders } })
         .then((r) => r.json()),
+    statsUser: (identifier) =>
+      request(`/api/stats/user/${encodeURIComponent(String(identifier || '').trim())}`, {}, { timeoutMs: 12000 }),
     statsLeaderboard: (sort = 'time', limit = 25, fresh = false) =>
       request('/api/stats/leaderboard', fresh ? { sort, limit, fresh: '1' } : { sort, limit }, { timeoutMs: 12000 }),
         forYou: (seedIds, topArtists, artistIds = {}) =>

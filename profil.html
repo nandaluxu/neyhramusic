@@ -79,12 +79,24 @@
             <a class="btn btn-secondary" href="/terbaru">Riwayat Terbaru</a>
           </div>
 
+          <!-- PUBLIC LISTENING STATS (VISIBLE FOR OTHER USERS UNLESS DISABLED IN SETTINGS) -->
+          <section class="content-section" id="profPublicStatsSec" hidden>
+            <div class="section-header">
+              <div>
+                <h2 class="section-title" id="profPublicStatsTitle">Statistik Mendengarkan</h2>
+                <p class="section-sub" id="profPublicStatsSub">Ringkasan aktivitas dengar</p>
+              </div>
+              <a class="shelf-more-link" href="/statistik">Papan Peringkat</a>
+            </div>
+            <div id="profPublicStatsBody"></div>
+          </section>
+
           <!-- TOP ARTISTS THIS MONTH -->
           <section class="content-section" id="profTopArtistsSec" hidden>
             <div class="section-header">
               <div>
-                <h2 class="section-title">Artis teratas bulan ini</h2>
-                <p class="section-sub">Hanya terlihat oleh kamu</p>
+                <h2 class="section-title" id="profTopArtistsTitle">Artis teratas bulan ini</h2>
+                <p class="section-sub" id="profTopArtistsSub">Hanya terlihat oleh kamu</p>
               </div>
               <a class="shelf-more-link" href="/artis">Lihat semua</a>
             </div>
@@ -95,8 +107,8 @@
           <section class="content-section" id="profTopTracksSec" hidden>
             <div class="section-header">
               <div>
-                <h2 class="section-title">Lagu teratas bulan ini</h2>
-                <p class="section-sub">Hanya terlihat oleh kamu</p>
+                <h2 class="section-title" id="profTopTracksTitle">Lagu teratas bulan ini</h2>
+                <p class="section-sub" id="profTopTracksSub">Hanya terlihat oleh kamu</p>
               </div>
               <a class="shelf-more-link" href="/terbaru">Lihat riwayat</a>
             </div>
@@ -168,9 +180,16 @@
       const accountIdBtn = document.getElementById('profAccountIdBtn');
       const accountIdVal = document.getElementById('profAccountIdVal');
       const editBtn = document.getElementById('profEditBtn');
+      const publicStatsSec = document.getElementById('profPublicStatsSec');
+      const publicStatsSub = document.getElementById('profPublicStatsSub');
+      const publicStatsBody = document.getElementById('profPublicStatsBody');
       const topArtistsSec = document.getElementById('profTopArtistsSec');
+      const topArtistsTitle = document.getElementById('profTopArtistsTitle');
+      const topArtistsSub = document.getElementById('profTopArtistsSub');
       const topArtistsGrid = document.getElementById('profTopArtistsGrid');
       const topTracksSec = document.getElementById('profTopTracksSec');
+      const topTracksTitle = document.getElementById('profTopTracksTitle');
+      const topTracksSub = document.getElementById('profTopTracksSub');
       const topTracksList = document.getElementById('profTopTracksList');
       const pubPlGrid = document.getElementById('profPublicPlaylists');
       const pubPlSub = document.getElementById('profPubPlSub');
@@ -213,7 +232,8 @@
           accountId: prof.accountId || '',
           name: prof.name,
           avatar: prof.avatar || '',
-          following: NM.getFollowedArtists()
+          following: NM.getFollowedArtists(),
+          publicStats: NM.getPrefs ? (NM.getPrefs().publicStats !== false) : true
         })
           .then((res) => {
             if (res?.profile && typeof res.profile.verified === 'boolean') {
@@ -527,6 +547,102 @@
         else nameEl.removeAttribute('title');
         topArtistsSec.hidden = true;
         topTracksSec.hidden = true;
+        if (publicStatsSec) publicStatsSec.hidden = true;
+
+        function fmtListenDur(sec) {
+          const s = Math.max(0, Math.round(Number(sec) || 0));
+          const h = Math.floor(s / 3600);
+          const m = Math.floor((s % 3600) / 60);
+          if (h > 0) return `${h} jam ${m} mnt`;
+          if (m > 0) return `${m} mnt`;
+          return `${s} dtk`;
+        }
+
+        async function loadRemoteUserStats(identifier, displayName) {
+          if (!publicStatsSec || !publicStatsBody || !window.NM_API?.statsUser) return;
+          try {
+            const stRes = await NM_API.statsUser(identifier);
+            if (!stRes) return;
+            publicStatsSec.hidden = false;
+            if (stRes.hidden) {
+              if (publicStatsSub) publicStatsSub.textContent = 'Privasi diaktifkan oleh pengguna';
+              publicStatsBody.innerHTML = `<div class="state-box"><div class="state-title">Statistik disembunyikan</div><p class="state-desc">${NM.esc(displayName)} memilih untuk menyembunyikan statistik mendengarkan di Pengaturan.</p></div>`;
+              return;
+            }
+            const st = stRes.stats;
+            if (!st || ((Number(st.totalSeconds) || 0) <= 0 && (Number(st.totalPlays) || 0) <= 0)) {
+              if (publicStatsSub) publicStatsSub.textContent = 'Belum ada aktivitas mendengarkan tercatat';
+              publicStatsBody.innerHTML = `<div class="state-box"><div class="state-title">Belum ada statistik</div><p class="state-desc">${NM.esc(displayName)} belum memiliki riwayat dengar yang tercatat.</p></div>`;
+              return;
+            }
+            const personaText = st.persona?.title ? `${st.persona.title}${st.persona.desc ? ` · ${st.persona.desc}` : ''}` : 'Ringkasan aktivitas dengar';
+            if (publicStatsSub) publicStatsSub.textContent = personaText;
+            const rankVal = st.myRank ? `#${st.myRank}` : '—';
+            const streakVal = st.streak?.currentDays > 0
+              ? `${st.streak.currentDays} hari`
+              : (st.streak?.longestDays > 0 ? `${st.streak.longestDays} hari (rekor)` : '0 hari');
+            const badgesHtml = Array.isArray(st.badges) && st.badges.length
+              ? `<div class="prof-stats-badges">${st.badges.slice(0, 6).map((b) => `<span class="prof-stat-badge" title="${NM.esc(b.desc || '')}">${NM.esc(b.name)}</span>`).join('')}</div>`
+              : '';
+            publicStatsBody.innerHTML = `
+              <div class="prof-stats-bento">
+                <div class="prof-stat-card">
+                  <span class="prof-stat-lbl">Waktu Dengar</span>
+                  <strong class="prof-stat-val">${NM.esc(fmtListenDur(st.totalSeconds))}</strong>
+                  <span class="prof-stat-meta">${Number(st.uniqueArtists) || 0} artis unik</span>
+                </div>
+                <div class="prof-stat-card">
+                  <span class="prof-stat-lbl">Total Putaran</span>
+                  <strong class="prof-stat-val">${(Number(st.totalPlays) || 0).toLocaleString('id-ID')}x</strong>
+                  <span class="prof-stat-meta">${Number(st.uniqueTracks) || 0} lagu berbeda</span>
+                </div>
+                <div class="prof-stat-card">
+                  <span class="prof-stat-lbl">Streak Dengar</span>
+                  <strong class="prof-stat-val">${NM.esc(streakVal)}</strong>
+                  <span class="prof-stat-meta">Terpanjang ${Number(st.streak?.longestDays) || 0} hari</span>
+                </div>
+                <div class="prof-stat-card">
+                  <span class="prof-stat-lbl">Peringkat Global</span>
+                  <strong class="prof-stat-val">${NM.esc(rankVal)}</strong>
+                  <span class="prof-stat-meta">${NM.esc(st.persona?.title || 'Pendengar')}</span>
+                </div>
+              </div>${badgesHtml}`;
+
+            if (Array.isArray(st.topArtists) && st.topArtists.length) {
+              topArtistsSec.hidden = false;
+              if (topArtistsTitle) topArtistsTitle.textContent = 'Artis Teratas';
+              if (topArtistsSub) topArtistsSub.textContent = `Berdasarkan statistik dengar ${displayName}`;
+              renderArtistCards(
+                topArtistsGrid,
+                st.topArtists.slice(0, 6).map((a) => ({
+                  id: a.artistId || '',
+                  name: a.name,
+                  img: a.img || '',
+                  sub: `${fmtListenDur(a.seconds)} · ${a.plays || 0}x`
+                }))
+              );
+            }
+            if (Array.isArray(st.topTracks) && st.topTracks.length) {
+              topTracks = st.topTracks.slice(0, 8).map((tr) => ({
+                id: tr.id || '',
+                t: tr.title || '',
+                a: tr.artist || '',
+                artistId: tr.artistId || '',
+                img: tr.img || '',
+                d: Number(tr.duration) || 0
+              })).filter((tr) => tr.t);
+              if (topTracks.length) {
+                topTracksSec.hidden = false;
+                if (topTracksTitle) topTracksTitle.textContent = 'Lagu Teratas';
+                if (topTracksSub) topTracksSub.textContent = `Paling sering diputar oleh ${displayName}`;
+                topTracksList.innerHTML = topTracks.map((tr, i) => NM.trackRow(tr, i)).join('');
+                NM.hydrateMediaSlots(topTracksList);
+              }
+            }
+          } catch (e) {
+            publicStatsSec.hidden = true;
+          }
+        }
 
         try {
           const res = await NM_API.publicProfile(handle);
@@ -556,6 +672,7 @@
           } else {
             renderArtistCards(followGrid, fol.map((f) => ({ id: f.id, name: f.name, img: f.img, sub: 'Mengikuti' })));
           }
+          loadRemoteUserStats(p.accountId || p.handle || handle, p.name || handle);
         } catch (err) {
           nameText.textContent = handle;
           statsEl.textContent = 'Profil tidak ditemukan';
@@ -582,6 +699,11 @@
         } else {
           isViewingOther = false;
           remoteProfileData = null;
+          if (publicStatsSec) publicStatsSec.hidden = true;
+          if (topArtistsTitle) topArtistsTitle.textContent = 'Artis teratas bulan ini';
+          if (topArtistsSub) topArtistsSub.textContent = 'Hanya terlihat oleh kamu';
+          if (topTracksTitle) topTracksTitle.textContent = 'Lagu teratas bulan ini';
+          if (topTracksSub) topTracksSub.textContent = 'Hanya terlihat oleh kamu';
           pfpEditBtn.hidden = false;
           editBtn.hidden = false;
           editBtn.textContent = 'Edit Profil';

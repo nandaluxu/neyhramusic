@@ -372,7 +372,7 @@ async function enrichDocsWithLatestProfiles(db, docs = []) {
   });
 }
 
-export async function syncUserProfileInStats({ userKey = '', uid = '', accountId = '', handle = '', name = '', avatar, verified } = {}) {
+export async function syncUserProfileInStats({ userKey = '', uid = '', accountId = '', handle = '', name = '', avatar, verified, publicStats } = {}) {
   const cleanUid = String(userKey || uid || '').trim();
   const cleanAid = String(accountId || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
   const cleanName = String(name || '').trim().slice(0, 60);
@@ -385,6 +385,7 @@ export async function syncUserProfileInStats({ userKey = '', uid = '', accountId
   if (cleanAid) setFields.accountId = cleanAid;
   if (typeof avatar === 'string') setFields.avatar = avatar.slice(0, 250000);
   if (typeof verified === 'boolean') setFields.verified = verified;
+  if (typeof publicStats === 'boolean') setFields.publicStats = publicStats;
 
   const targetKeys = new Set();
   if (cleanUid) targetKeys.add(cleanUid);
@@ -532,4 +533,123 @@ export async function getListeningLeaderboard({ sort = 'time', limit = 25 } = {}
       topTrackTitle: topTrack?.title || ''
     };
   });
+}
+
+export async function getPublicUserListeningStats(rawIdentifier = '') {
+  const raw = String(rawIdentifier || '').trim();
+  if (!raw) return null;
+  const cleanHandle = raw.toLowerCase().replace(/[^a-z0-9_.-]/g, '').slice(0, 60);
+  const cleanAid = raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  const db = isMongoConfigured() ? await getDb().catch(() => null) : null;
+
+  let pub = null;
+  let userDoc = null;
+  let doc = null;
+
+  if (db) {
+    const pubOr = [];
+    if (cleanHandle) pubOr.push({ _id: cleanHandle }, { handle: cleanHandle });
+    if (cleanAid.length === 6) pubOr.push({ accountId: cleanAid });
+    pubOr.push({ uid: raw });
+    pub = await db.collection('public_profiles').findOne({ $or: pubOr }, { sort: { updatedAt: -1 } }).catch(() => null);
+
+    const uidCandidate = String(pub?.uid || raw || '').trim();
+    const aidCandidate = String(pub?.accountId || (cleanAid.length === 6 ? cleanAid : '')).trim().toUpperCase();
+
+    const userOr = [];
+    if (uidCandidate) userOr.push({ _id: uidCandidate }, { uid: uidCandidate });
+    if (aidCandidate) userOr.push({ accountId: aidCandidate });
+    if (userOr.length) {
+      userDoc = await db.collection('users').findOne({ $or: userOr }).catch(() => null);
+    }
+
+    const statsOr = [];
+    const resolvedUid = String(pub?.uid || userDoc?.uid || userDoc?._id || '').trim();
+    const resolvedAid = String(pub?.accountId || userDoc?.accountId || (cleanAid.length === 6 ? cleanAid : '')).trim().toUpperCase();
+    if (resolvedUid) statsOr.push({ _id: resolvedUid }, { userKey: resolvedUid });
+    if (resolvedAid) statsOr.push({ _id: `acct:${resolvedAid}` }, { accountId: resolvedAid });
+    if (cleanHandle) statsOr.push({ handle: cleanHandle });
+    if (pub?.handle) statsOr.push({ handle: String(pub.handle).toLowerCase() });
+    if (statsOr.length) {
+      doc = await db.collection(COLLECTION).findOne({ $or: statsOr }, { sort: { totalSeconds: -1 } }).catch(() => null);
+    }
+  } else {
+    for (const d of memoryStore.values()) {
+      const dHandle = String(d.handle || '').toLowerCase();
+      const dAid = String(d.accountId || '').toUpperCase();
+      if (d._id === raw || d.userKey === raw || (cleanAid.length === 6 && dAid === cleanAid) || (cleanHandle && dHandle === cleanHandle)) {
+        doc = d;
+        break;
+      }
+    }
+  }
+
+  if (!doc && !pub && !userDoc) return null;
+
+  if (doc && db) {
+    const [enriched] = await enrichDocsWithLatestProfiles(db, [doc]);
+    if (enriched) doc = enriched;
+  }
+
+  const isHidden = pub?.publicStats === false || doc?.publicStats === false;
+  const userInfo = {
+    name: doc?.name || pub?.name || userDoc?.name || raw,
+    handle: doc?.handle || pub?.handle || cleanHandle,
+    accountId: doc?.accountId || pub?.accountId || userDoc?.accountId || '',
+    avatar: doc?.avatar || pub?.avatar || userDoc?.avatar || '',
+    verified: Boolean(doc?.verified || pub?.verified)
+  };
+
+  if (isHidden) {
+    return { hidden: true, user: userInfo, stats: null };
+  }
+
+  let myRank = null;
+  const totalSec = Number(doc?.totalSeconds) || 0;
+  if (doc && totalSec > 0) {
+    if (db) {
+      const ahead = await db.collection(COLLECTION).countDocuments({ totalSeconds: { $gt: totalSec } }).catch(() => 0);
+      myRank = ahead + 1;
+    } else {
+      let ahead = 0;
+      for (const other of memoryStore.values()) {
+        if ((Number(other.totalSeconds) || 0) > totalSec) ahead++;
+      }
+      myRank = ahead + 1;
+    }
+  }
+
+  const baseDoc = doc || createEmptyDoc({ userKey: userInfo.handle || raw, ...userInfo });
+  const topArtists = Object.values(baseDoc.artists || {})
+    .sort((a, b) => (Number(b.seconds) || 0) - (Number(a.seconds) || 0))
+    .slice(0, 8);
+  const topTracks = Object.values(baseDoc.tracks || {})
+    .sort((a, b) => (Number(b.plays) || 0) - (Number(a.plays) || 0) || (Number(b.seconds) || 0) - (Number(a.seconds) || 0))
+    .slice(0, 10);
+
+  const { dateKey: today } = getWibDateAndHour();
+  const isStreakActive = baseDoc.streak?.lastDate === today || baseDoc.streak?.lastDate === prevDateKey(today);
+
+  return {
+    hidden: false,
+    user: userInfo,
+    stats: {
+      user: userInfo,
+      totalSeconds: Number(baseDoc.totalSeconds) || 0,
+      totalPlays: Number(baseDoc.totalPlays) || 0,
+      uniqueArtists: Object.keys(baseDoc.artists || {}).length,
+      uniqueTracks: Object.keys(baseDoc.tracks || {}).length,
+      streak: {
+        currentDays: isStreakActive ? Number(baseDoc.streak?.currentDays) || 0 : 0,
+        longestDays: Number(baseDoc.streak?.longestDays) || 0,
+        lastDate: baseDoc.streak?.lastDate || ''
+      },
+      last7Days: buildLast7Days(baseDoc.dailySeconds),
+      persona: computePersona(baseDoc.hourlySeconds),
+      badges: computeBadges(baseDoc),
+      topArtists,
+      topTracks,
+      myRank
+    }
+  };
 }

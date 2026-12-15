@@ -1233,6 +1233,10 @@
     linesPerView = 3,
     fadeInSec = 1.0,
     fadeOutSec = 1.5,
+    showSurrounding = false,
+    allItems = null,
+    selStartIdx = 0,
+    selEndIdx = 0,
     wordSynced = false,
     fps = 60,
     synced = false,
@@ -1381,11 +1385,25 @@
     const bgFullColor = hexToRgba(th.text, 0.80);
     const wipeGlowColor = isLight ? 'rgba(22,21,19,0.20)' : hexToRgba(th.text, 0.36);
 
-    const preTimedList = items.map((it, idx) => {
-      const timedWords = buildTimedWords(it, idx, items.length, clipStart, clipDur, hasTiming);
+    const useSurrounding = Boolean(showSurrounding && Array.isArray(allItems) && allItems.length > items.length);
+    const renderItems = useSurrounding ? allItems : items;
+    const activeStartIdx = useSurrounding ? Math.max(0, Math.min(renderItems.length - 1, Number(selStartIdx) || 0)) : 0;
+    const activeEndIdx = useSurrounding ? Math.max(activeStartIdx, Math.min(renderItems.length - 1, Number(selEndIdx) || activeStartIdx)) : Math.max(0, items.length - 1);
+    const selectedSpanCount = Math.max(1, activeEndIdx - activeStartIdx + 1);
+
+    const preTimedList = renderItems.map((it, idx) => {
+      const relIdx = useSurrounding ? (idx - activeStartIdx) : idx;
+      let timedWords;
+      if (hasTiming || !useSurrounding) {
+        timedWords = buildTimedWords(it, Math.max(0, relIdx), selectedSpanCount, clipStart, clipDur, hasTiming);
+      } else {
+        const fakeStart = clipStart + (relIdx / selectedSpanCount) * clipDur;
+        const fakeEnd = fakeStart + (clipDur / selectedSpanCount);
+        timedWords = buildTimedWords({ ...it, startSec: fakeStart, endSec: fakeEnd }, 0, 1, fakeStart, Math.max(0.5, fakeEnd - fakeStart), true);
+      }
       const lineStartSec = timedWords.length
         ? timedWords[0].startSec
-        : (Number.isFinite(it.startSec) ? Number(it.startSec) : clipStart + (idx / Math.max(1, items.length)) * clipDur);
+        : (Number.isFinite(it.startSec) ? Number(it.startSec) : clipStart + (relIdx / selectedSpanCount) * clipDur);
       const lineEndSec = timedWords.length
         ? timedWords[timedWords.length - 1].endSec
         : (Number.isFinite(it.endSec) && it.endSec > lineStartSec ? Number(it.endSec) : lineStartSec + 3.0);
@@ -1393,8 +1411,8 @@
       if (it.bgText) {
         bgTimedWords = buildTimedWords(
           { text: it.bgText, words: it.bgWords, startSec: lineStartSec, endSec: Math.max(lineEndSec, Number(it.endSec) || lineEndSec) },
-          idx,
-          items.length,
+          Math.max(0, relIdx),
+          selectedSpanCount,
           clipStart,
           clipDur,
           hasTiming
@@ -1427,8 +1445,10 @@
       });
       if (layoutMode === 'scroll' || fontSize <= 16) break;
       let maxPageH = 0;
-      for (let p = 0; p < preWrapped.length; p += perView) {
-        const end = Math.min(preWrapped.length, p + perView);
+      const measureStart = useSurrounding ? Math.max(0, activeStartIdx - perView) : 0;
+      const measureEnd = useSurrounding ? Math.min(preWrapped.length, activeEndIdx + perView + 1) : preWrapped.length;
+      for (let p = measureStart; p < measureEnd; p += perView) {
+        const end = Math.min(measureEnd, p + perView);
         let ph = 0;
         for (let j = p; j < end; j++) ph += preWrapped[j].blockH;
         ph += Math.max(0, (end - p) - 1) * blockGap;
@@ -1438,7 +1458,7 @@
       fontSize = Math.max(16, Math.floor(fontSize * 0.90));
     }
 
-    const wrappedItems = items.map((it, idx) => {
+    const wrappedItems = renderItems.map((it, idx) => {
       const { timedWords, bgTimedWords, lineStartSec } = preTimedList[idx];
       const { wordRows, bgWordRows, blockH } = preWrapped[idx];
       // Pre-bake depth-of-field blurred lyric sprites once on GPU (0ms blur cost per frame!)
@@ -1446,7 +1466,8 @@
       const spriteW = Math.ceil(textMaxW + padBlur * 2 + 12);
       const spriteH = Math.ceil(Math.max(lineH, blockH) + padBlur * 2 + 10);
       let blurSprites = null;
-      if (lyricBlur && wordRows.length) {
+      const nearClipWindow = !useSurrounding || (idx >= activeStartIdx - 6 && idx <= activeEndIdx + 6);
+      if (lyricBlur && wordRows.length && nearClipWindow) {
         const sharpC = document.createElement('canvas');
         sharpC.width = spriteW;
         sharpC.height = spriteH;
@@ -1507,7 +1528,7 @@
       it.centerY = stackCursor + h * 0.5;
       stackCursor += h + blockGap;
     }
-    let smoothCameraY = wrappedItems.length ? wrappedItems[0].centerY : 0;
+    let smoothCameraY = wrappedItems[activeStartIdx]?.centerY ?? (wrappedItems.length ? wrappedItems[0].centerY : 0);
 
     // Pre-bake GPU blurred album cover backdrop once via WebGL (OpenGL ES) so 60fps mobile stays silky
     let prebakedBlurBg = null;
@@ -1746,16 +1767,16 @@
       ctx.arc(metaX + 4, headY + 8, 3.2, 0, Math.PI * 2);
       ctx.fill();
 
-      // 4. Determine active lyric index
-      let activeIdx = 0;
+      // 4. Determine active lyric index (strictly bounded to selected lines even when surrounding lyrics are visible)
+      let activeIdx = activeStartIdx;
       if (hasTiming) {
-        for (let i = 0; i < wrappedItems.length; i++) {
+        for (let i = activeStartIdx; i <= activeEndIdx; i++) {
           if (absAudioSec >= (Number(wrappedItems[i].lineStartSec) || 0) - 0.08) {
             activeIdx = i;
           }
         }
       } else {
-        activeIdx = Math.min(wrappedItems.length - 1, Math.floor(prog * wrappedItems.length));
+        activeIdx = Math.min(activeEndIdx, activeStartIdx + Math.floor(prog * selectedSpanCount));
       }
 
       // 5. Draw lyrics — supports 'scroll' (centered Auto Scroll) and 'card' (paged fixed block per `perView`)
@@ -1965,7 +1986,8 @@
         ctx.clip();
 
         // Visible span controlled by perView (1-5): keep up to perView lines neatly framed around active line
-        const maxRadius = perView === 1 ? 0.75 : (perView === 2 ? 1.15 : (perView === 3 ? 1.5 : (perView === 4 ? 2.1 : 2.55)));
+        const baseRadius = perView === 1 ? 0.75 : (perView === 2 ? 1.15 : (perView === 3 ? 1.5 : (perView === 4 ? 2.1 : 2.55)));
+        const maxRadius = useSurrounding ? Math.max(baseRadius, 4.5) : baseRadius;
         const fadeMargin = 54;
 
         for (let i = 0; i < wrappedItems.length; i++) {
@@ -1990,10 +2012,18 @@
         }
         ctx.restore();
       } else {
-        // Paged Card Mode: shows `perView` lines per page, centered vertically, auto-switching pages for > perView lines
-        const pageIdx = Math.floor(activeIdx / perView);
-        const pageStart = pageIdx * perView;
-        const pageEnd = Math.min(wrappedItems.length, pageStart + perView);
+        // Paged Card Mode (or centered context window when surrounding lyrics are enabled)
+        let pageStart;
+        let pageEnd;
+        if (useSurrounding) {
+          const half = Math.floor((perView - 1) / 2);
+          pageStart = Math.max(0, Math.min(Math.max(0, wrappedItems.length - perView), activeIdx - half));
+          pageEnd = Math.min(wrappedItems.length, pageStart + perView);
+        } else {
+          const pageIdx = Math.floor(activeIdx / perView);
+          pageStart = pageIdx * perView;
+          pageEnd = Math.min(wrappedItems.length, pageStart + perView);
+        }
         let pageTotalH = 0;
         for (let i = pageStart; i < pageEnd; i++) {
           pageTotalH += wrappedItems[i].blockH;

@@ -9,7 +9,7 @@ import { Readable } from 'node:stream';
 import { TtlCache } from './lib/cache.js';
 import { HttpError, extractVideoId } from './lib/http.js';
 import { mountAuthRoutes, getSessionUser, refreshSessionCookie } from './lib/auth.js';
-import { recordListeningHeartbeat, getUserListeningStats, getListeningLeaderboard, syncUserProfileInStats } from './lib/stats.js';
+import { recordListeningHeartbeat, getUserListeningStats, getPublicUserListeningStats, getListeningLeaderboard, syncUserProfileInStats } from './lib/stats.js';
 import { recordPresenceHeartbeat, redisGetJson, redisSetJson, redisDel } from './lib/redis.js';
 import {
   listPublicPlaylists,
@@ -424,7 +424,8 @@ api.post('/users/profile', asyncHandler(async (req, res) => {
       handle: profile.handle || '',
       name: profile.name,
       avatar: typeof body.avatar === 'string' ? profile.avatar : undefined,
-      verified
+      verified,
+      publicStats: typeof body.publicStats === 'boolean' ? body.publicStats : undefined
     }),
     syncOwnerProfileInPublicPlaylists({
       accountId: profile.accountId || '',
@@ -685,6 +686,15 @@ api.get('/stats/me', asyncHandler(async (req, res) => {
   const stats = await getUserListeningStats(user);
   res.setHeader('Cache-Control', 'no-store');
   res.json({ success: true, stats });
+}));
+
+api.get('/stats/user/:identifier', asyncHandler(async (req, res) => {
+  const result = await getPublicUserListeningStats(req.params.identifier);
+  if (!result) {
+    return res.status(404).json({ success: false, error: 'Statistik pengguna tidak ditemukan.' });
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, ...result });
 }));
 
 api.get('/stats/leaderboard', asyncHandler(async (req, res) => {

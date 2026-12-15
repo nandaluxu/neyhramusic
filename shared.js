@@ -30,6 +30,7 @@
     next: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="f" d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>',
     shuffle: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>',
     repeat: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="m17 2 4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3"/></svg>',
+    repeatOne: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="m17 2 4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3"/><path class="s" d="M11 10.6 12.6 9.5v5.2"/></svg>',
     vol: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="f" d="M3 9v6h4l5 5V4L7 9z"/><path class="s" d="M16 8.5a5 5 0 0 1 0 7"/></svg>',
     volMute: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="f" d="M3 9v6h4l5 5V4L7 9z"/><path class="s" d="M16 9l5 6M21 9l-5 6"/></svg>',
     photo: '<svg aria-hidden="true" viewBox="0 0 24 24"><rect class="s" x="3" y="4" width="18" height="16" rx="2"/><circle class="s" cx="9" cy="10" r="1.5"/><path class="s" d="m21 16-5-5-6 6-2-2-5 5"/></svg>',
@@ -339,7 +340,8 @@
     chordsEnabled: false,
     chordInstrument: 'guitar',
     chordTranspose: 0,
-    audioFade: true
+    audioFade: true,
+    publicStats: true
   };
   try {
     Object.assign(P, JSON.parse(localStorage.getItem(PREF_KEY) || '{}'));
@@ -820,7 +822,7 @@
     vol: P.defaultVol ?? 75,
     muted: false,
     shuffle: false,
-    repeat: false,
+    repeat: 'off',
     liked: {},
     likedItems: {},
     following: {},
@@ -832,6 +834,7 @@
   try {
     const saved = JSON.parse(sessionStorage.getItem(KEY) || '{}');
     Object.assign(S, saved);
+    S.repeat = S.repeat === 'one' || S.repeat === true ? 'one' : (S.repeat === 'all' ? 'all' : 'off');
     if (typeof S.following === 'boolean') S.following = { default: S.following };
     if (!S.following || typeof S.following !== 'object') S.following = {};
     if (!S.likedItems || typeof S.likedItems !== 'object') S.likedItems = {};
@@ -4920,10 +4923,33 @@
       fLike.setAttribute('aria-label', isLiked ? 'Hapus suka lagu ini' : 'Sukai lagu ini');
     }
 
-    $('#nmShuf').setAttribute('aria-pressed', String(S.shuffle));
-    $('#nmRep').setAttribute('aria-pressed', String(S.repeat));
-    $('#nmFullShuffle')?.setAttribute('aria-pressed', String(S.shuffle));
-    $('#nmFullUtilRepeat')?.setAttribute('aria-pressed', String(S.repeat));
+    const repMode = S.repeat === 'one' || S.repeat === true ? 'one' : (S.repeat === 'all' ? 'all' : 'off');
+    const repActive = repMode !== 'off';
+    const repSvg = repMode === 'one' ? I.repeatOne : I.repeat;
+    const repLabel = repMode === 'one' ? 'Ulangi 1 lagu' : (repMode === 'all' ? 'Ulangi playlist' : 'Pengulangan mati');
+    const shufLabel = S.shuffle ? 'Antrean diacak · klik untuk acak lagi' : 'Acak antrean';
+
+    const shufBtn = $('#nmShuf');
+    const fShufBtn = $('#nmFullShuffle');
+    [shufBtn, fShufBtn].forEach((b) => {
+      if (!b) return;
+      b.setAttribute('aria-pressed', String(Boolean(S.shuffle)));
+      b.setAttribute('aria-label', shufLabel);
+      b.title = shufLabel;
+    });
+
+    const repBtn = $('#nmRep');
+    const fRepBtn = $('#nmFullUtilRepeat');
+    [repBtn, fRepBtn].forEach((b) => {
+      if (!b) return;
+      if (b.dataset.repeatMode !== repMode) {
+        b.innerHTML = repSvg;
+        b.dataset.repeatMode = repMode;
+      }
+      b.setAttribute('aria-pressed', String(repActive));
+      b.setAttribute('aria-label', repLabel);
+      b.title = repLabel;
+    });
 
     const effectiveVol = S.muted ? 0 : S.vol;
     if (volEl) {
@@ -5012,8 +5038,9 @@
       if (!t) return;
       S.pos += 1;
       if (t.d && S.pos >= t.d) {
-        if (S.repeat) S.pos = 0;
-        else go(1);
+        if (S.repeat === 'one') S.pos = 0;
+        else if (S.repeat === 'all' || S.i < S.queue.length - 1) go(1);
+        else { S.playing = false; paint(); }
       }
       tick();
       save();
@@ -5588,15 +5615,19 @@
       toast('Timer tidur selesai · pemutaran dijeda');
       return;
     }
-    if (S.repeat) {
+    const repMode = S.repeat === 'one' || S.repeat === true ? 'one' : (S.repeat === 'all' ? 'all' : 'off');
+    if (repMode === 'one') {
       audio.currentTime = 0;
       S.pos = 0;
       audio.play().catch(() => {});
-    } else if (P.autoplayNext) {
+    } else if (repMode === 'all') {
+      go(1);
+    } else if (P.autoplayNext && S.i < S.queue.length - 1) {
       go(1);
     } else {
       S.playing = false;
       paint();
+      save();
     }
   });
 
@@ -5660,11 +5691,43 @@
     paint();
   });
 
+  function shuffleQueueNow() {
+    if (!S.queue.length || S.queue.length < 2) {
+      toast('Minimal 2 lagu di antrean untuk mengacak.');
+      return;
+    }
+    const hasCurrent = S.i >= 0 && S.i < S.queue.length;
+    const currentTrack = hasCurrent ? S.queue[S.i] : null;
+    const others = hasCurrent ? S.queue.filter((_, idx) => idx !== S.i) : [...S.queue];
+    const prevOrder = others.map((tr) => tr?.id || tr?.t || '').join('|');
+    for (let attempt = 0; attempt < 4; attempt++) {
+      for (let i = others.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [others[i], others[j]] = [others[j], others[i]];
+      }
+      if (others.length < 2 || others.map((tr) => tr?.id || tr?.t || '').join('|') !== prevOrder) break;
+    }
+    const wasShuffled = Boolean(S.shuffle);
+    S.queue = currentTrack ? [currentTrack, ...others] : others;
+    S.i = currentTrack ? 0 : -1;
+    S.shuffle = true;
+    renderQueueDrawer();
+    paint();
+    save();
+    ['#nmShuf', '#nmFullShuffle'].forEach((sel) => {
+      const el = $(sel);
+      if (!el) return;
+      el.classList.remove('is-shuffled-pop');
+      void el.offsetWidth;
+      el.classList.add('is-shuffled-pop');
+      setTimeout(() => el.classList.remove('is-shuffled-pop'), 360);
+    });
+    toast(wasShuffled ? 'Antrean diacak ulang' : 'Antrean diacak');
+  }
+
   function go(dir) {
     if (!S.queue.length) return;
-    S.i = S.shuffle
-      ? Math.floor(Math.random() * S.queue.length)
-      : (S.i + dir + S.queue.length) % S.queue.length;
+    S.i = (S.i + dir + S.queue.length) % S.queue.length;
     S.pos = 0;
     loadedTrackId = null;
     paint();
@@ -5878,6 +5941,7 @@
         const nextTrack = q[nextIdx];
         S.queue = [...q];
         S.i = nextIdx;
+        S.shuffle = false;
         S.pos = 0;
         if (sourceName) S.sourceName = sourceName;
         if (!nextTrack?.id || loadedTrackId !== nextTrack.id) {
@@ -6622,14 +6686,21 @@
     save();
   });
   $('#nmShuf').addEventListener('click', () => {
-    S.shuffle = !S.shuffle;
-    paint();
-    save();
+    shuffleQueueNow();
   });
   $('#nmRep').addEventListener('click', () => {
-    S.repeat = !S.repeat;
+    const curMode = S.repeat === 'one' || S.repeat === true ? 'one' : (S.repeat === 'all' ? 'all' : 'off');
+    const nextMode = curMode === 'off' ? 'all' : (curMode === 'all' ? 'one' : 'off');
+    S.repeat = nextMode;
     paint();
     save();
+    toast(
+      nextMode === 'all'
+        ? 'Ulangi playlist aktif'
+        : nextMode === 'one'
+          ? 'Ulangi 1 lagu aktif'
+          : 'Pengulangan dimatikan'
+    );
   });
   $('#nmHeart').addEventListener('click', (e) => {
     const t = cur();
@@ -6947,7 +7018,7 @@
   // --- Shareable Lyric Card Modal (PNG 1080x1350) ---
   const fullCardBtn = $('#nmFullCardBtn');
   let cardBackdrop = null;
-  const cardState = { selected: new Set(), lines: [], items: [], synced: false, wordSynced: false, uiMode: 'simple', advSheetOpen: false, videoFps: 60, videoLayout: 'card', linesPerView: 3, aspectRatio: '4:5', styleId: 'glass', fadeInSec: 1.0, fadeOutSec: 1.5, themeId: 'obsidian', track: null, videoAbort: null };
+  const cardState = { selected: new Set(), lines: [], items: [], synced: false, wordSynced: false, uiMode: 'simple', advSheetOpen: false, videoFps: 60, videoLayout: 'card', linesPerView: 3, aspectRatio: '4:5', styleId: 'glass', fadeInSec: 1.0, fadeOutSec: 1.5, showSurrounding: false, themeId: 'obsidian', track: null, videoAbort: null };
 
   function closeLyricCardModal() {
     if (cardState.videoAbort) {
@@ -7055,6 +7126,13 @@
                   <button type="button" class="nm-card-step-btn" id="nmFadeOutInc" aria-label="Tambah Fade Out">+</button>
                 </div>
               </div>
+              <div class="nm-card-opt-item">
+                <span class="nm-card-opt-lbl">Lirik Sekitar</span>
+                <div class="nm-card-fps-group" id="nmCardContextGroup" role="group" aria-label="Tampilkan lirik sebelum dan sesudah">
+                  <button type="button" class="nm-card-fps-btn" data-ctx="off" aria-pressed="true">Terpilih</button>
+                  <button type="button" class="nm-card-fps-btn" data-ctx="all" aria-pressed="false">Semua</button>
+                </div>
+              </div>
             </div>
           </aside>
         </div>
@@ -7111,7 +7189,8 @@
       const g = cardState.videoLayout === 'scroll' ? 'Auto Scroll' : 'Kartu';
       const fi = cardState.fadeInSec > 0 ? `${cardState.fadeInSec.toFixed(1)}s` : 'Off';
       const fo = cardState.fadeOutSec > 0 ? `${cardState.fadeOutSec.toFixed(1)}s` : 'Off';
-      sumEl.textContent = `${cardState.aspectRatio} · ${g} · ${cardState.linesPerView} baris · ${cardState.videoFps} FPS · Fade ${fi}/${fo}`;
+      const ctxTag = cardState.showSurrounding ? ' · Lirik Sekitar' : '';
+      sumEl.textContent = `${cardState.aspectRatio} · ${g} · ${cardState.linesPerView} baris · ${cardState.videoFps} FPS · Fade ${fi}/${fo}${ctxTag}`;
     };
 
     const setAdvSheetOpen = (open) => {
@@ -7193,6 +7272,17 @@
       });
     });
 
+    $('#nmCardContextGroup')?.querySelectorAll('.nm-card-fps-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const showAll = btn.dataset.ctx === 'all';
+        cardState.showSurrounding = showAll;
+        $('#nmCardContextGroup')?.querySelectorAll('.nm-card-fps-btn').forEach((b) => {
+          b.setAttribute('aria-pressed', String((b.dataset.ctx === 'all') === showAll));
+        });
+        syncAdvSummary();
+      });
+    });
+
     const updateFadeLabels = () => {
       const inEl = $('#nmFadeInVal');
       const outEl = $('#nmFadeOutVal');
@@ -7260,6 +7350,10 @@
           linesPerView: cardState.linesPerView,
           fadeInSec: cardState.fadeInSec,
           fadeOutSec: cardState.fadeOutSec,
+          showSurrounding: Boolean(cardState.showSurrounding),
+          allItems: cardState.showSurrounding ? cardState.items : null,
+          selStartIdx: idxs[0],
+          selEndIdx: idxs[idxs.length - 1],
           wordSynced: cardState.wordSynced,
           fps: cardState.videoFps,
           synced: cardState.synced,

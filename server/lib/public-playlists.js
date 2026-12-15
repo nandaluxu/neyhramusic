@@ -388,6 +388,7 @@ export async function upsertPublicProfile(payload = {}) {
   if (!handle) return null;
 
   const isCreator = isCreatorAccount({ handle, uid, accountId });
+  const hasPublicStats = typeof payload.publicStats === 'boolean';
   const profile = {
     handle,
     uid,
@@ -397,6 +398,7 @@ export async function upsertPublicProfile(payload = {}) {
     bio: String(payload.bio || (isCreator ? 'Kreator & kurator NeyhraMusic' : 'Pendengar NeyhraMusic')).slice(0, 160),
     verified: isCreator,
     following: Array.isArray(payload.following) ? payload.following.slice(0, 40) : [],
+    ...(hasPublicStats ? { publicStats: payload.publicStats } : {}),
     updatedAt: Date.now()
   };
 
@@ -432,6 +434,7 @@ export async function upsertPublicProfile(payload = {}) {
               avatar: profile.avatar,
               bio: profile.bio,
               verified: profile.verified,
+              ...(hasPublicStats ? { publicStats: profile.publicStats } : {}),
               updatedAt: profile.updatedAt
             }
           }
@@ -453,11 +456,12 @@ export async function upsertPublicProfile(payload = {}) {
         avatar: profile.avatar,
         bio: profile.bio,
         verified: profile.verified,
+        ...(hasPublicStats ? { publicStats: profile.publicStats } : {}),
         updatedAt: profile.updatedAt
       };
     }
   }
-  map[handle] = profile;
+  map[handle] = { publicStats: map[handle]?.publicStats !== false, ...profile };
   if (creatorAlias) {
     map.neyhra = {
       ...defaultNeyhraProfile(),
@@ -523,7 +527,7 @@ export async function getPublicProfile(rawHandle) {
   );
 
   return {
-    profile: { ...prof, verified: isVer },
+    profile: { ...prof, verified: isVer, publicStats: prof.publicStats !== false },
     playlists
   };
 }

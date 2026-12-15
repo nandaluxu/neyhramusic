@@ -74,6 +74,13 @@
                 </div>
                 <button type="button" class="switch-btn" role="switch" id="setTilt" aria-labelledby="lblTilt" aria-checked="true"></button>
               </div>
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <span class="setting-name" id="lblPublicStats">Tampilkan Statistik di Profil Publik</span>
+                  <span class="setting-desc">Izinkan pengguna lain melihat waktu dengar, streak, artis teratas, dan lagu teratas di halaman profilmu</span>
+                </div>
+                <button type="button" class="switch-btn" role="switch" id="setPublicStats" aria-labelledby="lblPublicStats" aria-checked="true"></button>
+              </div>
             </div>
           </section>
 
@@ -373,6 +380,7 @@
     window.addEventListener('DOMContentLoaded', () => {
       const setAnim = document.getElementById('setAnim');
       const setTilt = document.getElementById('setTilt');
+      const setPublicStats = document.getElementById('setPublicStats');
       const setAuto = document.getElementById('setAuto');
       const setBannerInterval = document.getElementById('setBannerInterval');
       const setLyricsSource = document.getElementById('setLyricsSource');
@@ -429,6 +437,7 @@
         renderThemes();
         setAnim.setAttribute('aria-checked', String(Boolean(p.animations)));
         setTilt.setAttribute('aria-checked', String(Boolean(p.tilt3d)));
+        if (setPublicStats) setPublicStats.setAttribute('aria-checked', String(p.publicStats !== false));
         setAuto.setAttribute('aria-checked', String(Boolean(p.autoplayNext)));
         setBannerInterval.value = String(p.bannerInterval ?? 8);
         setLyricsSource.value = p.lyricsSource || 'auto';
@@ -475,6 +484,27 @@
         NM.setPref('tilt3d', next);
         syncAll();
         say(next ? 'Efek 3D tilt cover diaktifkan.' : 'Efek 3D tilt cover dimatikan.');
+      });
+
+      setPublicStats?.addEventListener('click', () => {
+        const next = NM.getPrefs().publicStats === false;
+        NM.setPref('publicStats', next);
+        syncAll();
+        try {
+          const prof = NM.getProfile ? NM.getProfile() : {};
+          if (window.NM_API?.savePublicProfile) {
+            NM_API.savePublicProfile({
+              handle: prof.handle || prof.name || '',
+              oldHandle: prof.handle || prof.name || '',
+              accountId: prof.accountId || '',
+              name: prof.name || 'Pengguna Neyhra',
+              avatar: prof.avatar || '',
+              following: NM.getFollowedArtists ? NM.getFollowedArtists() : [],
+              publicStats: next
+            }).catch(() => {});
+          }
+        } catch (e) {}
+        say(next ? 'Statistik publik diaktifkan · pengguna lain dapat melihat statistikmu.' : 'Statistik publik disembunyikan dari profilmu.');
       });
 
       setAuto.addEventListener('click', () => {
