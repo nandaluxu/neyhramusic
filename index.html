@@ -42,48 +42,12 @@
       <main class="page-main" id="main-content">
 
         <!-- SERVER STATUS NOTICE (shown only if server is not running) -->
-        <div class="api-banner" id="apiBanner" role="status" aria-live="polite">
+        <div class="api-banner" id="apiBanner" role="status" aria-live="polite" hidden>
           <div class="api-banner-text" id="apiBannerText"></div>
           <div class="section-tools">
             <button type="button" class="btn btn-primary" id="apiRetryBtn">Coba Muat Ulang</button>
           </div>
         </div>
-
-        <!-- OFFLINE HOME (hanya tampil saat koneksi terputus) -->
-        <section class="nm-offline-home" id="nmOfflineHome" aria-label="Beranda Mode Offline" hidden>
-          <div class="nm-offline-hero">
-            <div class="nm-offline-badge-lg">
-              <span class="nm-offline-dot" aria-hidden="true"></span>
-              <span>Mode Offline Aktif</span>
-            </div>
-            <h1 class="nm-offline-title">Perpustakaan Offline Kamu</h1>
-            <p class="nm-offline-sub" id="nmOfflineSummary">Hanya menampilkan lagu dan playlist yang sudah disimpan ke penyimpanan web.</p>
-            <div class="nm-offline-actions">
-              <button type="button" class="btn btn-primary" id="nmOfflinePlayAllBtn">Putar Semua Lagu Offline</button>
-              <a class="btn btn-secondary" href="/pengaturan#offline">Kelola Cache Offline</a>
-            </div>
-          </div>
-
-          <section class="content-section" aria-labelledby="offTracksHeading">
-            <div class="section-header">
-              <div>
-                <h2 class="section-title" id="offTracksHeading">Lagu Tersimpan Offline</h2>
-                <p class="section-sub" id="offTracksSub">Tersimpan di browser — siap diputar tanpa internet</p>
-              </div>
-            </div>
-            <div class="track-list" id="nmOfflineTrackList"></div>
-          </section>
-
-          <section class="content-section" id="nmOfflinePlSection" aria-labelledby="offPlHeading" hidden>
-            <div class="section-header">
-              <div>
-                <h2 class="section-title" id="offPlHeading">Playlist Tersedia Offline</h2>
-                <p class="section-sub">Playlist yang memiliki lagu tersimpan di perangkat ini</p>
-              </div>
-            </div>
-            <div class="nm-offline-pl-grid" id="nmOfflinePlGrid"></div>
-          </section>
-        </section>
 
         <!-- HERO STAGE -->
         <section class="hero-stage" aria-label="Sorotan utama">
@@ -128,7 +92,7 @@
               </div>
               <div>
                 <h2 class="spotlight-name" id="spotlightName">Artis Pilihan</h2>
-                <p class="spotlight-meta" id="spotlightMeta">Electronic · Synthwave · Indonesia</p>
+                <p class="spotlight-meta" id="spotlightMeta">Memuat sorotan katalog...</p>
               </div>
             </div>
             <div class="spotlight-actions">
@@ -154,10 +118,9 @@
         <!-- MOOD CHIPS (shown on Mood & Genre tab) -->
         <div class="mood-chips" id="moodChips" hidden></div>
 
-        <!-- LOADING INDICATOR (R-27) -->
-        <div class="loading-banner" id="homeLoading" role="status" aria-live="polite">
-          <span class="spinner" aria-hidden="true"></span>
-          <span id="homeLoadingText">Memuat katalog musik...</span>
+        <!-- ACCESSIBLE LIVE STATUS (visual loading uses shimmer skeletons below) -->
+        <div class="sr-only" id="homeLoading" role="status" aria-live="polite">
+          <span id="homeLoadingText"></span>
         </div>
 
         <!-- TRACKS SECTION -->
@@ -176,7 +139,14 @@
               </button>
             </div>
           </div>
-          <div class="track-grid" id="songList"></div>
+          <div class="track-grid" id="songList">
+            <div class="skeleton-row" aria-hidden="true"><div class="skeleton-box sk-thumb"></div><div class="sk-lines"><div class="skeleton-box sk-title"></div><div class="skeleton-box sk-sub"></div></div></div>
+            <div class="skeleton-row" aria-hidden="true"><div class="skeleton-box sk-thumb"></div><div class="sk-lines"><div class="skeleton-box sk-title"></div><div class="skeleton-box sk-sub"></div></div></div>
+            <div class="skeleton-row" aria-hidden="true"><div class="skeleton-box sk-thumb"></div><div class="sk-lines"><div class="skeleton-box sk-title"></div><div class="skeleton-box sk-sub"></div></div></div>
+            <div class="skeleton-row" aria-hidden="true"><div class="skeleton-box sk-thumb"></div><div class="sk-lines"><div class="skeleton-box sk-title"></div><div class="skeleton-box sk-sub"></div></div></div>
+            <div class="skeleton-row" aria-hidden="true"><div class="skeleton-box sk-thumb"></div><div class="sk-lines"><div class="skeleton-box sk-title"></div><div class="skeleton-box sk-sub"></div></div></div>
+            <div class="skeleton-row" aria-hidden="true"><div class="skeleton-box sk-thumb"></div><div class="sk-lines"><div class="skeleton-box sk-title"></div><div class="skeleton-box sk-sub"></div></div></div>
+          </div>
         </section>
 
         <!-- COLLECTIONS / RECOMMENDATIONS SECTION -->
@@ -190,11 +160,53 @@
               <button type="button" class="btn btn-secondary" id="toggleRecBtn" aria-expanded="false">Lihat Semua</button>
             </div>
           </div>
-          <div class="card-shelf" id="recGrid"></div>
+          <div class="card-shelf" id="recGrid">
+            <div class="skeleton-card" aria-hidden="true"><div class="skeleton-box sk-art"></div><div class="skeleton-box sk-title"></div><div class="skeleton-box sk-sub"></div></div>
+            <div class="skeleton-card" aria-hidden="true"><div class="skeleton-box sk-art"></div><div class="skeleton-box sk-title"></div><div class="skeleton-box sk-sub"></div></div>
+            <div class="skeleton-card" aria-hidden="true"><div class="skeleton-box sk-art"></div><div class="skeleton-box sk-title"></div><div class="skeleton-box sk-sub"></div></div>
+            <div class="skeleton-card" aria-hidden="true"><div class="skeleton-box sk-art"></div><div class="skeleton-box sk-title"></div><div class="skeleton-box sk-sub"></div></div>
+          </div>
         </section>
 
         <!-- ADDITIONAL LIVE SHELVES FROM YOUTUBE MUSIC -->
         <div id="extraShelves"></div>
+
+        <!-- OFFLINE HOME (hanya tampil saat koneksi terputus) -->
+        <section class="nm-offline-home" id="nmOfflineHome" aria-label="Beranda Mode Offline" hidden>
+          <div class="nm-offline-hero">
+            <div class="nm-offline-badge-lg">
+              <span class="nm-offline-dot" aria-hidden="true"></span>
+              <span>Mode Offline Aktif</span>
+            </div>
+            <h1 class="nm-offline-title">Perpustakaan Offline Kamu</h1>
+            <p class="nm-offline-sub" id="nmOfflineSummary">Hanya menampilkan lagu dan playlist yang sudah disimpan ke penyimpanan web.</p>
+            <div class="nm-offline-actions">
+              <button type="button" class="btn btn-primary" id="nmOfflinePlayAllBtn">Putar Semua Lagu Offline</button>
+              <a class="btn btn-secondary" href="/pengaturan#offline">Kelola Cache Offline</a>
+            </div>
+          </div>
+
+          <section class="content-section" aria-labelledby="offTracksHeading">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title" id="offTracksHeading">Lagu Tersimpan Offline</h2>
+                <p class="section-sub" id="offTracksSub">Tersimpan di browser — siap diputar tanpa internet</p>
+              </div>
+            </div>
+            <div class="track-list" id="nmOfflineTrackList"></div>
+          </section>
+
+          <section class="content-section" id="nmOfflinePlSection" aria-labelledby="offPlHeading" hidden>
+            <div class="section-header">
+              <div>
+                <h2 class="section-title" id="offPlHeading">Playlist Tersedia Offline</h2>
+                <p class="section-sub">Playlist yang memiliki lagu tersimpan di perangkat ini</p>
+              </div>
+            </div>
+            <div class="nm-offline-pl-grid" id="nmOfflinePlGrid"></div>
+          </section>
+        </section>
+
 
       </main>
     </div>
@@ -316,12 +328,14 @@
         apiBannerTextEl.innerHTML = isLocalEnv
           ? `<strong>Mode contoh lokal.</strong> Server NeyhraMusic belum aktif (${NM.esc(reason)}). Jalankan <code>npm start</code> lalu buka <code>http://localhost:3000</code>.`
           : `<strong>Koneksi API sedang bermasalah.</strong> (${NM.esc(reason)}). Coba muat ulang halaman beberapa saat lagi.`;
+        apiBannerEl.hidden = false;
         apiBannerEl.classList.add('visible');
       }
 
       function hideOfflineBanner() {
         apiOnline = true;
         apiBannerEl.classList.remove('visible');
+        apiBannerEl.hidden = true;
       }
 
       function updateSpotlightFromData(tracksList, cardsList) {
