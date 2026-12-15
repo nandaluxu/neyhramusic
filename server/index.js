@@ -10,7 +10,7 @@ import { TtlCache } from './lib/cache.js';
 import { HttpError, extractVideoId } from './lib/http.js';
 import { mountAuthRoutes, getSessionUser, refreshSessionCookie } from './lib/auth.js';
 import { recordListeningHeartbeat, getUserListeningStats, getPublicUserListeningStats, getListeningLeaderboard, syncUserProfileInStats } from './lib/stats.js';
-import { recordPresenceHeartbeat, redisGetJson, redisSetJson, redisDel } from './lib/redis.js';
+import { recordPresenceHeartbeat, redisGetJson, redisSetJson, redisDel, isVpsCacheConfigured } from './lib/redis.js';
 import {
   listPublicPlaylists,
   getPublicPlaylist,
@@ -49,10 +49,11 @@ const SEVEN_DAYS_SEC = 7 * 24 * 3600;
 const VPS_API_BASE = (process.env.MUSIC_API_BASE || 'https://api.neyhraplayground.my.id').replace(/\/+$/, '');
 const VPS_API_KEY = String(process.env.MUSIC_API_KEY || '').trim();
 
-async function vpsCacheGet(key) {
+async function vpsCacheGet(key, { touch = true } = {}) {
   if (!VPS_API_KEY) return undefined;
   try {
-    const r = await fetch(`${VPS_API_BASE}/api/music/cache?key=${encodeURIComponent(key)}`, {
+    const touchQ = touch ? '' : '&touch=0';
+    const r = await fetch(`${VPS_API_BASE}/api/music/cache?key=${encodeURIComponent(key)}${touchQ}`, {
       headers: { 'X-Music-Key': VPS_API_KEY },
       signal: AbortSignal.timeout(1500)
     });
@@ -93,20 +94,33 @@ function cachedFn(keyFn, resolver, ttl = TTL_MS, vpsTtlSec = 0, redisTtlSec = 0)
   return async (...args) => {
     const key = keyFn(...args);
     return cache.getOrSet(key, ttl, async () => {
-      if (redisTtlSec > 0) {
-        const rHit = await redisGetJson(`nm:api:${key}`, 1000);
-        if (rHit !== undefined) return rHit;
-      }
-      if (vpsTtlSec > 0) {
-        const vpsHit = await vpsCacheGet(key);
-        if (vpsHit !== undefined) {
-          if (redisTtlSec > 0) redisSetJson(`nm:api:${key}`, vpsHit, redisTtlSec);
-          return vpsHit;
+      const useVps = isVpsCacheConfigured();
+      const l2TtlSec = Math.max(vpsTtlSec || 0, redisTtlSec || 0);
+      if (useVps) {
+        if (l2TtlSec > 0) {
+          const vpsHit = await vpsCacheGet(key, { touch: l2TtlSec > 3600 });
+          if (vpsHit !== undefined) return vpsHit;
+        }
+      } else {
+        if (redisTtlSec > 0) {
+          const rHit = await redisGetJson(`nm:api:${key}`, 1000);
+          if (rHit !== undefined) return rHit;
+        }
+        if (vpsTtlSec > 0) {
+          const vpsHit = await vpsCacheGet(key);
+          if (vpsHit !== undefined) {
+            if (redisTtlSec > 0) redisSetJson(`nm:api:${key}`, vpsHit, redisTtlSec);
+            return vpsHit;
+          }
         }
       }
       const value = await resolver(...args);
-      if (redisTtlSec > 0) redisSetJson(`nm:api:${key}`, value, redisTtlSec);
-      if (vpsTtlSec > 0) vpsCacheSet(key, value, vpsTtlSec);
+      if (useVps) {
+        if (l2TtlSec > 0) vpsCacheSet(key, value, l2TtlSec);
+      } else {
+        if (redisTtlSec > 0) redisSetJson(`nm:api:${key}`, value, redisTtlSec);
+        if (vpsTtlSec > 0) vpsCacheSet(key, value, vpsTtlSec);
+      }
       return value;
     });
   };
@@ -155,23 +169,26 @@ async function resolveLyricsCached({ id, title, artist, album, duration, source 
   }
 
   const job = (async () => {
+    const useVps = isVpsCacheConfigured();
     if (!refresh) {
-      const rHit = await redisGetJson(`nm:lyr:${key}`, 1000);
-      if (rHit && Array.isArray(rHit.lines) && rHit.lines.length > 0) {
-        cache.set(key, rHit, SEVEN_DAYS_MS);
-        return rHit;
+      if (!useVps) {
+        const rHit = await redisGetJson(`nm:lyr:${key}`, 1000);
+        if (rHit && Array.isArray(rHit.lines) && rHit.lines.length > 0) {
+          cache.set(key, rHit, SEVEN_DAYS_MS);
+          return rHit;
+        }
       }
       const vpsHit = await vpsCacheGet(key);
       if (vpsHit && Array.isArray(vpsHit.lines) && vpsHit.lines.length > 0) {
         cache.set(key, vpsHit, SEVEN_DAYS_MS);
-        redisSetJson(`nm:lyr:${key}`, vpsHit, 24 * 3600);
+        if (!useVps) redisSetJson(`nm:lyr:${key}`, vpsHit, 24 * 3600);
         return vpsHit;
       }
     }
     const result = await getSyncedLyrics({ id, title, artist, album, duration, source: src });
     if (result?.lines?.length > 0) {
       cache.set(key, result, SEVEN_DAYS_MS);
-      redisSetJson(`nm:lyr:${key}`, result, 24 * 3600);
+      if (!useVps) redisSetJson(`nm:lyr:${key}`, result, 24 * 3600);
       vpsCacheSet(key, result, SEVEN_DAYS_SEC);
     } else {
       // Cache empty results only briefly (60s) in L1 so transient LRCLIB/YT hiccups never poison cache for 7 days
@@ -206,23 +223,26 @@ async function resolveChordsCached({ title, artist, refresh = false }) {
   }
 
   const job = (async () => {
+    const useVps = isVpsCacheConfigured();
     if (!refresh) {
-      const rHit = await redisGetJson(`nm:ch:${key}`, 1000);
-      if (rHit && rHit.content) {
-        cache.set(key, rHit, SEVEN_DAYS_MS);
-        return rHit;
+      if (!useVps) {
+        const rHit = await redisGetJson(`nm:ch:${key}`, 1000);
+        if (rHit && rHit.content) {
+          cache.set(key, rHit, SEVEN_DAYS_MS);
+          return rHit;
+        }
       }
       const vpsHit = await vpsCacheGet(key);
       if (vpsHit && vpsHit.content) {
         cache.set(key, vpsHit, SEVEN_DAYS_MS);
-        redisSetJson(`nm:ch:${key}`, vpsHit, 24 * 3600);
+        if (!useVps) redisSetJson(`nm:ch:${key}`, vpsHit, 24 * 3600);
         return vpsHit;
       }
     }
     const result = await getSongChords({ title, artist });
     if (result?.content) {
       cache.set(key, result, SEVEN_DAYS_MS);
-      redisSetJson(`nm:ch:${key}`, result, 24 * 3600);
+      if (!useVps) redisSetJson(`nm:ch:${key}`, result, 24 * 3600);
       vpsCacheSet(key, result, SEVEN_DAYS_SEC);
     } else {
       cache.set(key, { ...result, _emptyFresh: true }, 60 * 1000);

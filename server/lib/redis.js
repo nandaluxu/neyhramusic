@@ -8,6 +8,13 @@ const localPlViewers = new Map();
 
 let tcpClient = null;
 
+function getVpsConfig() {
+  const key = String(process.env.MUSIC_API_KEY || '').trim();
+  if (!key) return null;
+  const base = String(process.env.MUSIC_API_BASE || 'https://api.neyhraplayground.my.id').trim().replace(/\/+$/, '');
+  return base ? { base, key } : null;
+}
+
 function getTcpUrl() {
   return String(process.env.REDIS_URL || '').trim();
 }
@@ -18,8 +25,23 @@ function getUpstashConfig() {
   return url && token ? { url: url.replace(/\/+$/, ''), token } : null;
 }
 
+function shouldUseVpsPrimary() {
+  if (String(process.env.PREFER_EXTERNAL_REDIS || '').trim() === '1') return false;
+  return Boolean(getVpsConfig());
+}
+
+export function isVpsCacheConfigured() {
+  return shouldUseVpsPrimary();
+}
+
 export function isRedisConfigured() {
-  return Boolean(getTcpUrl() || getUpstashConfig());
+  return Boolean(shouldUseVpsPrimary() || getTcpUrl() || getUpstashConfig());
+}
+
+export function getCacheBackendName() {
+  if (shouldUseVpsPrimary()) return 'vps';
+  if (getTcpUrl() || getUpstashConfig()) return 'redis';
+  return 'memory';
 }
 
 function getTcpClient() {
@@ -69,11 +91,33 @@ async function runRedisPipeline(commands, timeoutMs = 4000) {
   return res.json();
 }
 
-/* ---------- Fast Shared JSON Cache (L2 Redis for Vercel Serverless instances) ---------- */
-export async function redisGetJson(key, timeoutMs = 1200) {
-  if (!isRedisConfigured() || !key) return undefined;
+/* ---------- Fast Shared JSON Cache (Primary: VPS NeyhraAPI, Fallback: Redis) ---------- */
+export async function redisGetJson(key, timeoutMs = 1500) {
+  if (!key) return undefined;
+  const cleanKey = String(key).trim().slice(0, 240);
+  if (!cleanKey) return undefined;
+
+  if (shouldUseVpsPrimary()) {
+    const vps = getVpsConfig();
+    try {
+      const res = await fetch(
+        `${vps.base}/api/music/cache?key=${encodeURIComponent(cleanKey)}&touch=0`,
+        {
+          headers: { 'X-Music-Key': vps.key },
+          signal: AbortSignal.timeout(timeoutMs)
+        }
+      );
+      if (!res.ok) return undefined;
+      const data = await res.json().catch(() => null);
+      return data && data.hit ? data.value : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  if (!getTcpUrl() && !getUpstashConfig()) return undefined;
   try {
-    const res = await runRedisPipeline([['GET', String(key)]], timeoutMs);
+    const res = await runRedisPipeline([['GET', cleanKey]], timeoutMs);
     const raw = res?.[0]?.result;
     if (!raw || typeof raw !== 'string') return undefined;
     return JSON.parse(raw);
@@ -83,25 +127,77 @@ export async function redisGetJson(key, timeoutMs = 1200) {
 }
 
 export function redisSetJson(key, value, ttlSeconds = 1800) {
-  if (!isRedisConfigured() || !key || value === undefined) return;
+  if (!key || value === undefined) return;
+  const cleanKey = String(key).trim().slice(0, 240);
+  if (!cleanKey) return;
+  const ttl = Math.max(30, Math.floor(Number(ttlSeconds) || 1800));
+
+  if (shouldUseVpsPrimary()) {
+    const vps = getVpsConfig();
+    fetch(`${vps.base}/api/music/cache`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Music-Key': vps.key },
+      body: JSON.stringify({ key: cleanKey, value, ttlSeconds: ttl }),
+      signal: AbortSignal.timeout(3500)
+    }).catch(() => {});
+    return;
+  }
+
+  if (!getTcpUrl() && !getUpstashConfig()) return;
   try {
     const payload = JSON.stringify(value);
-    const ttl = Math.max(30, Math.floor(Number(ttlSeconds) || 1800));
-    runRedisPipeline([['SET', String(key), payload, 'EX', String(ttl)]], 2000).catch(() => {});
+    runRedisPipeline([['SET', cleanKey, payload, 'EX', String(ttl)]], 2000).catch(() => {});
   } catch {}
 }
 
 export function redisDel(key) {
-  if (!isRedisConfigured() || !key) return;
-  runRedisPipeline([['DEL', String(key)]], 1500).catch(() => {});
+  if (!key) return;
+  const cleanKey = String(key).trim().slice(0, 240);
+  if (!cleanKey) return;
+
+  if (shouldUseVpsPrimary()) {
+    const vps = getVpsConfig();
+    fetch(`${vps.base}/api/music/cache?key=${encodeURIComponent(cleanKey)}`, {
+      method: 'DELETE',
+      headers: { 'X-Music-Key': vps.key },
+      signal: AbortSignal.timeout(2000)
+    }).catch(() => {});
+    return;
+  }
+
+  if (!getTcpUrl() && !getUpstashConfig()) return;
+  runRedisPipeline([['DEL', cleanKey]], 1500).catch(() => {});
 }
 
+/* ---------- Live Presence Heartbeat (Primary: VPS RAM, Fallback: Redis / Local Map) ---------- */
 export async function recordPresenceHeartbeat({ sessionId, playing = false }) {
   const sid = String(sessionId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
   const now = Date.now();
   const cutoff = now - TTL_MS;
 
-  if (isRedisConfigured()) {
+  if (shouldUseVpsPrimary()) {
+    const vps = getVpsConfig();
+    try {
+      const res = await fetch(`${vps.base}/api/music/presence`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Music-Key': vps.key },
+        body: JSON.stringify({ sessionId: sid, playing: Boolean(playing) }),
+        signal: AbortSignal.timeout(2500)
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        if (data && data.success) {
+          return {
+            onlineCount: Math.max(1, Number(data.onlineCount || 0)),
+            listeningCount: Math.max(playing ? 1 : 0, Number(data.listeningCount || 0)),
+            backend: 'vps'
+          };
+        }
+      }
+    } catch {
+      // Fall through to local in-memory counter if VPS is temporarily unreachable
+    }
+  } else if (getTcpUrl() || getUpstashConfig()) {
     try {
       const cmds = [];
       if (sid) cmds.push(['ZADD', 'nm:online', String(now), sid]);
@@ -123,8 +219,8 @@ export async function recordPresenceHeartbeat({ sessionId, playing = false }) {
         listeningCount: Math.max(playing ? 1 : 0, Number(results[listenIdx]?.result || 0)),
         backend: 'redis'
       };
-    } catch (e) {
-      // Fall through to in-memory counter if Redis is temporarily unreachable
+    } catch {
+      // Fall through to in-memory counter
     }
   }
 
@@ -147,7 +243,7 @@ export async function recordPresenceHeartbeat({ sessionId, playing = false }) {
   };
 }
 
-/* ---------- Playlist Visitor Tracking in Redis (REDIS_URL / Upstash REST + local Map fallback) ---------- */
+/* ---------- Playlist Visitor Tracking (Primary: VPS RAM+Disk, Fallback: Redis / Local Map) ---------- */
 export async function recordPlaylistViewRedis(id, viewer = {}) {
   const cleanId = String(id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80);
   if (!cleanId) return { views: 0, viewers: [], backend: 'memory' };
@@ -157,7 +253,29 @@ export async function recordPlaylistViewRedis(id, viewer = {}) {
   const now = Date.now();
   const entry = { key: viewerKey, name: viewerName, avatar: viewerAvatar, viewedAt: now };
 
-  if (isRedisConfigured()) {
+  if (shouldUseVpsPrimary()) {
+    const vps = getVpsConfig();
+    try {
+      const res = await fetch(`${vps.base}/api/music/playlist-views`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Music-Key': vps.key },
+        body: JSON.stringify({ id: cleanId, viewer: entry }),
+        signal: AbortSignal.timeout(3000)
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        if (data && data.success) {
+          return {
+            views: Number(data.views || 1),
+            viewers: Array.isArray(data.viewers) ? data.viewers : [],
+            backend: 'vps'
+          };
+        }
+      }
+    } catch {
+      // Fallback to local memory
+    }
+  } else if (getTcpUrl() || getUpstashConfig()) {
     try {
       const viewsKey = `nm:pl:views:${cleanId}`;
       const viewersKey = `nm:pl:viewers:${cleanId}`;
@@ -170,7 +288,7 @@ export async function recordPlaylistViewRedis(id, viewer = {}) {
       const rawHash = res[2]?.result;
       const viewers = parseRedisHashViewers(rawHash);
       return { views, viewers, backend: 'redis' };
-    } catch (e) {
+    } catch {
       // Fallback to local memory
     }
   }
@@ -189,7 +307,30 @@ export async function getPlaylistViewsRedis(id) {
   const cleanId = String(id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80);
   if (!cleanId) return { views: 0, viewers: [], backend: 'memory' };
 
-  if (isRedisConfigured()) {
+  if (shouldUseVpsPrimary()) {
+    const vps = getVpsConfig();
+    try {
+      const res = await fetch(
+        `${vps.base}/api/music/playlist-views?id=${encodeURIComponent(cleanId)}`,
+        {
+          headers: { 'X-Music-Key': vps.key },
+          signal: AbortSignal.timeout(2500)
+        }
+      );
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        if (data && data.success) {
+          return {
+            views: Number(data.views || 0),
+            viewers: Array.isArray(data.viewers) ? data.viewers : [],
+            backend: 'vps'
+          };
+        }
+      }
+    } catch {
+      // Fallback to local memory
+    }
+  } else if (getTcpUrl() || getUpstashConfig()) {
     try {
       const res = await runRedisPipeline([
         ['GET', `nm:pl:views:${cleanId}`],
@@ -198,7 +339,7 @@ export async function getPlaylistViewsRedis(id) {
       const views = Number(res[0]?.result || 0);
       const viewers = parseRedisHashViewers(res[1]?.result);
       return { views, viewers, backend: 'redis' };
-    } catch (e) {}
+    } catch {}
   }
 
   const views = Number(localPlViews.get(cleanId) || 0);
@@ -216,14 +357,14 @@ function parseRedisHashViewers(raw) {
       try {
         const parsed = JSON.parse(raw[i]);
         if (parsed && parsed.name) out.push(parsed);
-      } catch (e) {}
+      } catch {}
     }
   } else if (raw && typeof raw === 'object') {
     for (const val of Object.values(raw)) {
       try {
         const parsed = typeof val === 'string' ? JSON.parse(val) : val;
         if (parsed && parsed.name) out.push(parsed);
-      } catch (e) {}
+      } catch {}
     }
   }
   return out.sort((a, b) => (b.viewedAt || 0) - (a.viewedAt || 0)).slice(0, 50);
