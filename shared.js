@@ -7043,6 +7043,137 @@
   window.addEventListener('offline', () => applyNetworkState(true));
   applyNetworkState(false);
 
+  /* ---------- Animated Browser Tab Icon (Equalizer Favicon while Playing) ---------- */
+  (function initAnimatedTabFavicon() {
+    const DEFAULT_ICON = '/assets/logo.png';
+    let favLink = document.querySelector('link[rel="icon"]') || document.querySelector('link[rel="shortcut icon"]');
+    if (!favLink) {
+      favLink = document.createElement('link');
+      favLink.rel = 'icon';
+      favLink.type = 'image/png';
+      favLink.href = DEFAULT_ICON;
+      document.head.appendChild(favLink);
+    }
+    const origHref = favLink.getAttribute('href') || DEFAULT_ICON;
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let timer = null;
+    let frame = 0;
+    let isAnimating = false;
+
+    function getAccentColor() {
+      try {
+        const v = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
+          || getComputedStyle(document.documentElement).getPropertyValue('--lime').trim();
+        if (v && v !== '#0e0e0e' && v !== '#000000') return v;
+      } catch {}
+      return '#ffffff';
+    }
+
+    function drawEqFrame(step, staticMode = false) {
+      ctx.clearRect(0, 0, 64, 64);
+
+      // Dark rounded squircle background
+      const r = 14;
+      ctx.fillStyle = '#0e0e0e';
+      ctx.beginPath();
+      ctx.moveTo(r, 0);
+      ctx.arcTo(64, 0, 64, 64, r);
+      ctx.arcTo(64, 64, 0, 64, r);
+      ctx.arcTo(0, 64, 0, 0, r);
+      ctx.arcTo(0, 0, 64, 0, r);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle inner border
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // 4 animated equalizer bars
+      const barW = 7;
+      const gap = 5;
+      const startX = (64 - (4 * barW + 3 * gap)) / 2;
+      const baseY = 50;
+      const maxH = 36;
+      const phases = [0, 1.35, 2.55, 0.75];
+      const staticHeights = [0.48, 0.92, 0.65, 0.8];
+
+      ctx.fillStyle = getAccentColor();
+      for (let i = 0; i < 4; i++) {
+        const norm = staticMode
+          ? staticHeights[i]
+          : 0.28 + 0.72 * Math.abs(Math.sin(step * 0.55 + phases[i]));
+        const h = Math.max(8, Math.round(maxH * norm));
+        const x = startX + i * (barW + gap);
+        const y = baseY - h;
+        const br = 3.5;
+        ctx.beginPath();
+        ctx.moveTo(x + br, y);
+        ctx.arcTo(x + barW, y, x + barW, y + h, br);
+        ctx.arcTo(x + barW, y + h, x, y + h, br);
+        ctx.arcTo(x, y + h, x, y, br);
+        ctx.arcTo(x, y, x + barW, y, br);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      try {
+        favLink.href = canvas.toDataURL('image/png');
+      } catch {}
+    }
+
+    function stopAnim() {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+      if (isAnimating) {
+        isAnimating = false;
+        favLink.href = origHref;
+      }
+    }
+
+    function syncAnim() {
+      const playingNow = Boolean(S.playing && cur() && !audio.paused && !isDummySilentSrc());
+      if (!playingNow) {
+        stopAnim();
+        return;
+      }
+      if (P.animations === false) {
+        if (timer) { clearInterval(timer); timer = null; }
+        isAnimating = true;
+        drawEqFrame(0, true);
+        return;
+      }
+      if (isAnimating && timer) return;
+      isAnimating = true;
+      drawEqFrame(frame++, false);
+      timer = setInterval(() => {
+        if (!S.playing || audio.paused || isDummySilentSrc()) {
+          stopAnim();
+          return;
+        }
+        drawEqFrame(frame++, false);
+      }, 190);
+    }
+
+    audio.addEventListener('playing', syncAnim);
+    audio.addEventListener('pause', stopAnim);
+    audio.addEventListener('ended', stopAnim);
+    document.addEventListener('nm:change', syncAnim);
+    document.addEventListener('nm:prefs', () => {
+      if (isAnimating) {
+        stopAnim();
+        syncAnim();
+      }
+    });
+  })();
+
   paint();
   hydrateRestoredTrack();
 })();
