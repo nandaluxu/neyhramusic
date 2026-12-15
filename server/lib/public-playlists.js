@@ -475,16 +475,82 @@ export async function upsertPublicProfile(payload = {}) {
 }
 
 export async function getPublicProfile(rawHandle) {
-  const handle = normalizeHandle(rawHandle);
-  const rawAccountId = String(rawHandle || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-  if (!handle) return null;
+  const rawStr = String(rawHandle || '').trim();
+  const handle = normalizeHandle(rawStr);
+  const rawAccountId = rawStr.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  if (!handle && rawAccountId.length !== 6) return null;
 
   let prof = null;
-  const col = await getProfilesCollection().catch(() => null);
+  const db = await getMongoDb().catch(() => null);
+  const col = db ? db.collection('public_profiles') : null;
   if (col) {
-    prof = await col.findOne({ _id: handle }).catch(() => null);
-    if (!prof && rawAccountId.length === 6) {
-      prof = await col.findOne({ accountId: rawAccountId }, { sort: { updatedAt: -1 } }).catch(() => null);
+    const orQuery = [];
+    if (handle) orQuery.push({ _id: handle }, { handle });
+    if (rawAccountId.length === 6) orQuery.push({ accountId: rawAccountId });
+    if (rawStr) orQuery.push({ uid: rawStr });
+    if (orQuery.length) {
+      prof = await col.findOne({ $or: orQuery }, { sort: { updatedAt: -1 } }).catch(() => null);
+    }
+  }
+
+  // Fallback to users & listening_stats collections (e.g. leaderboard users who haven't visited /profil yet)
+  if (!prof && db) {
+    const userOr = [];
+    if (rawAccountId.length === 6) userOr.push({ accountId: rawAccountId });
+    if (rawStr) userOr.push({ _id: rawStr }, { uid: rawStr });
+    const userDoc = userOr.length
+      ? await db.collection('users').findOne({ $or: userOr }).catch(() => null)
+      : null;
+
+    const statsOr = [];
+    if (userDoc?.uid || userDoc?._id) {
+      const uKey = String(userDoc.uid || userDoc._id);
+      statsOr.push({ _id: uKey }, { userKey: uKey });
+    }
+    if (rawAccountId.length === 6) {
+      statsOr.push({ accountId: rawAccountId }, { _id: `acct:${rawAccountId}` });
+    }
+    if (rawStr) statsOr.push({ _id: rawStr }, { userKey: rawStr });
+    if (handle) statsOr.push({ handle });
+    const statsDoc = statsOr.length
+      ? await db.collection('listening_stats').findOne({ $or: statsOr }, { sort: { totalSeconds: -1 } }).catch(() => null)
+      : null;
+
+    // If we resolved a uid from users/listening_stats, check public_profiles by uid too
+    const resolvedUid = String(userDoc?.uid || userDoc?._id || (statsDoc?._id && !String(statsDoc._id).startsWith('acct:') ? statsDoc._id : '') || '').trim();
+    if (resolvedUid && col) {
+      prof = await col.findOne({ uid: resolvedUid }, { sort: { updatedAt: -1 } }).catch(() => null);
+    }
+
+    if (!prof && (userDoc || statsDoc)) {
+      const resolvedAid = String(userDoc?.accountId || statsDoc?.accountId || (rawAccountId.length === 6 ? rawAccountId : '')).trim().toUpperCase();
+      const resolvedName = String(userDoc?.name || statsDoc?.name || 'Pengguna Neyhra').trim().slice(0, 40);
+      const resolvedHandle = normalizeHandle(statsDoc?.handle || resolvedName || resolvedAid || handle);
+      const resolvedAvatar = typeof userDoc?.avatar === 'string' && userDoc.avatar
+        ? userDoc.avatar
+        : (typeof statsDoc?.avatar === 'string' ? statsDoc.avatar : '');
+      const rawFollowing = userDoc?.following && typeof userDoc.following === 'object'
+        ? (Array.isArray(userDoc.following) ? userDoc.following : Object.values(userDoc.following))
+        : [];
+      const following = rawFollowing
+        .filter((f) => f && typeof f === 'object' && f.name)
+        .slice(0, 40)
+        .map((f) => ({ id: f.id || '', name: f.name, img: f.img || '' }));
+
+      prof = {
+        handle: resolvedHandle || handle,
+        uid: resolvedUid,
+        accountId: resolvedAid,
+        name: resolvedName,
+        avatar: resolvedAvatar,
+        bio: isCreatorAccount({ handle: resolvedHandle, uid: resolvedUid, accountId: resolvedAid })
+          ? 'Kreator & kurator NeyhraMusic'
+          : 'Pendengar NeyhraMusic',
+        verified: Boolean(statsDoc?.verified || isCreatorAccount({ handle: resolvedHandle, uid: resolvedUid, accountId: resolvedAid })),
+        following,
+        publicStats: statsDoc?.publicStats !== false,
+        updatedAt: Date.now()
+      };
     }
   }
 
@@ -497,14 +563,19 @@ export async function getPublicProfile(rawHandle) {
   }
   if (!prof) {
     const allPl = await listPublicPlaylists('');
-    const matched = allPl.find((p) => normalizeHandle(p.ownerName) === handle);
+    const matched = allPl.find(
+      (p) =>
+        normalizeHandle(p.ownerName) === handle ||
+        (rawAccountId.length === 6 && String(p.ownerAccountId || '').toUpperCase() === rawAccountId)
+    );
     if (!matched) return null;
     prof = {
-      handle,
+      handle: normalizeHandle(matched.ownerName) || handle,
+      accountId: String(matched.ownerAccountId || '').toUpperCase(),
       name: matched.ownerName,
       avatar: matched.ownerAvatar || '',
       bio: 'Pendengar NeyhraMusic',
-      verified: isCreatorAccount({ handle }),
+      verified: isCreatorAccount({ handle, accountId: matched.ownerAccountId }),
       following: [],
       updatedAt: matched.updatedAt || Date.now()
     };
@@ -513,8 +584,11 @@ export async function getPublicProfile(rawHandle) {
   const allPlaylists = await listPublicPlaylists('');
   const targetHandle = normalizeHandle(prof.handle || handle);
   const targetNameHandle = normalizeHandle(prof.name || '');
+  const targetAid = String(prof.accountId || '').trim().toUpperCase();
   const playlists = allPlaylists.filter((p) => {
     const ownerH = normalizeHandle(p.ownerName);
+    const ownerAid = String(p.ownerAccountId || '').trim().toUpperCase();
+    if (targetAid && ownerAid && ownerAid === targetAid) return true;
     if (handle === 'neyhra') {
       return isCreatorAccount({ handle: ownerH }) || ownerH === targetHandle || (targetNameHandle && ownerH === targetNameHandle) || ownerH === 'penggunaneyhra';
     }
