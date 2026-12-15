@@ -9990,3 +9990,43 @@ body.reduced-fx .lyric-gap.is-active span {
 .page-main.is-offline-mode > :not(#nmOfflineHome) {
   display: none !important;
 }
+
+/* Lyric Video Export Progress inside Lyric Card Modal */
+.nm-card-vid-progress {
+  padding: 10px 20px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.nm-card-vid-progress[hidden] {
+  display: none !important;
+}
+.nm-card-vid-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.78rem;
+  color: var(--muted, #a1a1aa);
+}
+.nm-card-vid-cancel {
+  border: 0;
+  background: transparent;
+  color: #f87171;
+  font-size: 0.78rem;
+  font-weight: 650;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+.nm-card-vid-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.nm-card-vid-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--text, #fff);
+  transition: width 160ms linear;
+}

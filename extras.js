@@ -381,12 +381,431 @@
     ctx.textAlign = 'left';
   }
 
+
+  /* ==================== 3. SYNCED LYRIC VIDEO EXPORTER (720x900 30FPS + AUDIO + VISUALIZER) ==================== */
+  function pickBestVideoMime() {
+    if (typeof MediaRecorder === 'undefined') return null;
+    const candidates = [
+      { mime: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', ext: 'mp4' },
+      { mime: 'video/mp4', ext: 'mp4' },
+      { mime: 'video/webm;codecs=vp9,opus', ext: 'webm' },
+      { mime: 'video/webm;codecs=vp8,opus', ext: 'webm' },
+      { mime: 'video/webm', ext: 'webm' }
+    ];
+    for (const c of candidates) {
+      try {
+        if (MediaRecorder.isTypeSupported(c.mime)) return c;
+      } catch {}
+    }
+    return { mime: '', ext: 'webm' };
+  }
+
+  async function fetchSameOriginAudioBlobUrl(trackId) {
+    if (!trackId) throw new Error('ID lagu tidak ditemukan');
+    // 1. Check existing browser blob cache (offline or temp) -> 0ms
+    if (window.NM_API?.getCachedAudioBlobUrl) {
+      const hit = await window.NM_API.getCachedAudioBlobUrl(trackId);
+      if (hit) return { url: hit, shouldRevoke: false };
+    }
+    // 2. Try preloadTrackAudio (populates temp cache & returns blob URL)
+    if (window.NM_API?.preloadTrackAudio) {
+      const pre = await window.NM_API.preloadTrackAudio(trackId, { force: true, timeoutMs: 28000 }).catch(() => null);
+      if (pre) return { url: pre, shouldRevoke: false };
+    }
+    // 3. Fallback: same-origin 2MB chunked proxy (guaranteed CORS-free)
+    const CHUNK_SIZE = 2 * 1024 * 1024;
+    const chunks = [];
+    let offset = 0;
+    let totalBytes = 0;
+    let mime = 'audio/mp4';
+    for (let guard = 0; guard < 18; guard++) {
+      const end = totalBytes > 0 ? Math.min(offset + CHUNK_SIZE - 1, totalBytes - 1) : offset + CHUNK_SIZE - 1;
+      const r = await fetch(`/api/music/offline-chunk?id=${encodeURIComponent(trackId)}&start=${offset}&end=${end}`, {
+        credentials: 'same-origin'
+      });
+      if (!r.ok) throw new Error(`Gagal memuat audio untuk video (HTTP ${r.status})`);
+      const ct = (r.headers.get('content-type') || '').toLowerCase();
+      if (ct && !ct.startsWith('text/') && !ct.startsWith('application/json')) {
+        mime = ct.split(';')[0].trim();
+      }
+      const hdrTotal = Number(r.headers.get('x-total-bytes') || 0);
+      if (hdrTotal > 0) totalBytes = hdrTotal;
+      const part = await r.arrayBuffer();
+      if (!part || !part.byteLength) break;
+      chunks.push(part);
+      offset += part.byteLength;
+      if (totalBytes > 0 && offset >= totalBytes) break;
+      if (part.byteLength < CHUNK_SIZE) break;
+    }
+    if (!chunks.length) throw new Error('Audio lagu kosong');
+    const blob = new Blob(chunks, { type: mime });
+    return { url: URL.createObjectURL(blob), shouldRevoke: true };
+  }
+
+  async function exportLyricVideo({
+    track,
+    items = [],
+    themeId = 'obsidian',
+    synced = false,
+    fallbackStartSec = 0,
+    signal = null,
+    onProgress = null
+  }) {
+    const codec = pickBestVideoMime();
+    if (!codec) throw new Error('Browser ini belum mendukung perekaman video (MediaRecorder).');
+    if (!track?.id) throw new Error('Lagu tidak memiliki ID audio.');
+    if (!items.length) throw new Error('Pilih minimal 1 baris lirik.');
+
+    const notify = (info) => {
+      if (typeof onProgress === 'function') {
+        try { onProgress(info); } catch {}
+      }
+    };
+
+    notify({ stage: 'audio', pct: 0, label: 'Menyiapkan audio lagu...' });
+    const [audioBlobInfo, coverImg] = await Promise.all([
+      fetchSameOriginAudioBlobUrl(track.id),
+      loadCoverImage(track.img || '')
+    ]);
+
+    if (signal?.aborted) {
+      if (audioBlobInfo.shouldRevoke) URL.revokeObjectURL(audioBlobInfo.url);
+      throw new DOMException('Dibatalkan', 'AbortError');
+    }
+
+    // Prepare isolated offscreen audio + WebAudio analyser + MediaStreamDestination (never touches main player)
+    const tempAudio = new Audio();
+    tempAudio.src = audioBlobInfo.url;
+    tempAudio.preload = 'auto';
+    tempAudio.crossOrigin = 'anonymous';
+
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('Audio terlalu lama dimuat')), 12000);
+      tempAudio.addEventListener('loadedmetadata', () => { clearTimeout(t); resolve(); }, { once: true });
+      tempAudio.addEventListener('error', () => { clearTimeout(t); reject(new Error('Gagal membaca metadata audio')); }, { once: true });
+      tempAudio.load();
+    });
+
+    const audioDur = Number.isFinite(tempAudio.duration) && tempAudio.duration > 0 ? tempAudio.duration : (Number(track.d) || 180);
+
+    // Compute smart clip window (6s to 28s)
+    let clipStart = Math.max(0, Number(fallbackStartSec) || 0);
+    let clipDur = 15;
+
+    const hasTiming = synced && items.some((it) => Number.isFinite(it.startSec) && it.startSec >= 0);
+    if (hasTiming) {
+      const firstStart = Number(items[0].startSec) || 0;
+      const lastItem = items[items.length - 1];
+      const lastEnd = Number.isFinite(lastItem.endSec) && lastItem.endSec > lastItem.startSec
+        ? lastItem.endSec
+        : (Number(lastItem.startSec) || firstStart) + 3.2;
+      clipStart = Math.max(0, firstStart - 0.35);
+      clipDur = Math.max(6, Math.min(28, (lastEnd - clipStart) + 1.5));
+    } else {
+      clipDur = Math.max(8, Math.min(18, items.length * 3.5));
+    }
+    if (clipStart + clipDur > audioDur) {
+      clipStart = Math.max(0, audioDur - clipDur);
+      clipDur = Math.max(4, Math.min(clipDur, audioDur - clipStart));
+    }
+
+    // Seek tempAudio to clipStart
+    tempAudio.currentTime = clipStart;
+    await new Promise((resolve) => {
+      const t = setTimeout(resolve, 1500);
+      tempAudio.addEventListener('seeked', () => { clearTimeout(t); resolve(); }, { once: true });
+    });
+
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const audioCtx = new Ctx();
+    if (audioCtx.state === 'suspended') await audioCtx.resume().catch(() => {});
+    const srcNode = audioCtx.createMediaElementSource(tempAudio);
+    const analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 128;
+    analyser.smoothingTimeConstant = 0.8;
+    const dest = audioCtx.createMediaStreamDestination();
+    // Connect only to analyser + recording stream (silent to speakers so no double audio!)
+    srcNode.connect(analyser);
+    analyser.connect(dest);
+
+    // Offscreen 720x900 HD canvas (4:5 portrait, crisp & fast on mobile)
+    const W = 720;
+    const H = 900;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    const th = CARD_THEMES.find((x) => x.id === themeId) || CARD_THEMES[0];
+    const isLight = th.id === 'paper';
+
+    // Pre-wrap lines once for butter-smooth 30fps rendering
+    const cardX = 48;
+    const cardY = 58;
+    const cardW = W - 96;
+    const cardH = H - 116;
+    const textMaxW = cardW - 92;
+    const lineCount = items.length;
+    const fontSize = lineCount <= 2 ? 36 : lineCount <= 3 ? 31 : lineCount === 4 ? 27 : 24;
+    const lineH = Math.round(fontSize * 1.38);
+    const blockGap = Math.round(fontSize * 0.62);
+
+    ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+    const wrappedItems = items.map((it) => ({
+      ...it,
+      wrapped: wrapCanvasText(ctx, it.text, textMaxW)
+    }));
+
+    const freqBins = new Uint8Array(analyser.frequencyBinCount);
+
+    function drawFrame(elapsedSec, absAudioSec) {
+      const prog = Math.max(0, Math.min(1, elapsedSec / clipDur));
+      const breathe = Math.sin(elapsedSec * 0.7) * 0.035;
+
+      // 1. Background
+      const grad = ctx.createLinearGradient(0, 0, W, H);
+      grad.addColorStop(0, th.bg1);
+      grad.addColorStop(1, th.bg2);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+
+      if (th.useBlur && coverImg) {
+        ctx.save();
+        ctx.filter = 'blur(42px) saturate(1.35) brightness(0.55)';
+        const scale = Math.max(W / coverImg.width, H / coverImg.height) * (1.16 + breathe);
+        const dw = coverImg.width * scale;
+        const dh = coverImg.height * scale;
+        ctx.drawImage(coverImg, (W - dw) / 2, (H - dh) / 2, dw, dh);
+        ctx.restore();
+      } else {
+        // Subtle moving ambient orb
+        const orbX = W * (0.28 + 0.14 * Math.sin(elapsedSec * 0.5));
+        const orbY = H * (0.22 + 0.08 * Math.cos(elapsedSec * 0.4));
+        const radGrad = ctx.createRadialGradient(orbX, orbY, 20, orbX, orbY, 420);
+        radGrad.addColorStop(0, isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.07)');
+        radGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = radGrad;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      // 2. Frosted main card
+      ctx.save();
+      roundRectPath(ctx, cardX, cardY, cardW, cardH, 34);
+      ctx.fillStyle = th.card;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = th.border;
+      ctx.stroke();
+      ctx.restore();
+
+      // 3. Header: cover + title + artist
+      const headX = cardX + 44;
+      const headY = cardY + 44;
+      const covSize = 72;
+      ctx.save();
+      roundRectPath(ctx, headX, headY, covSize, covSize, 14);
+      ctx.clip();
+      if (coverImg) {
+        ctx.drawImage(coverImg, headX, headY, covSize, covSize);
+      } else {
+        ctx.fillStyle = isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.12)';
+        ctx.fillRect(headX, headY, covSize, covSize);
+      }
+      ctx.restore();
+
+      const metaX = headX + covSize + 20;
+      const metaMaxW = cardW - 88 - covSize - 20;
+      ctx.fillStyle = th.text;
+      ctx.font = '700 24px "Plus Jakarta Sans", system-ui, sans-serif';
+      const titleLine = wrapCanvasText(ctx, track.t || 'Tanpa Judul', metaMaxW)[0] || '';
+      ctx.fillText(titleLine, metaX, headY + 32);
+
+      ctx.fillStyle = th.muted;
+      ctx.font = '500 18px "Plus Jakarta Sans", system-ui, sans-serif';
+      const artistLine = wrapCanvasText(ctx, track.a || 'NeyhraMusic', metaMaxW)[0] || '';
+      ctx.fillText(artistLine, metaX, headY + 58);
+
+      // Divider
+      ctx.fillStyle = th.border;
+      ctx.fillRect(headX, headY + covSize + 24, cardW - 88, 1);
+
+      // 4. Determine active lyric index
+      let activeIdx = 0;
+      if (hasTiming) {
+        for (let i = 0; i < wrappedItems.length; i++) {
+          if (absAudioSec >= (Number(wrappedItems[i].startSec) || 0) - 0.12) {
+            activeIdx = i;
+          }
+        }
+      } else {
+        activeIdx = Math.min(wrappedItems.length - 1, Math.floor(prog * wrappedItems.length));
+      }
+
+      // 5. Draw lyrics centered vertically
+      const bodyTop = headY + covSize + 52;
+      const bodyBottom = cardY + cardH - 138;
+      const totalH = wrappedItems.reduce((acc, it) => acc + it.wrapped.length * lineH, 0) + Math.max(0, wrappedItems.length - 1) * blockGap;
+      let curY = bodyTop + Math.max(10, (bodyBottom - bodyTop - totalH) / 2) + fontSize;
+
+      ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+      for (let i = 0; i < wrappedItems.length; i++) {
+        const it = wrappedItems[i];
+        const isActive = i === activeIdx;
+        ctx.save();
+        ctx.globalAlpha = isActive ? 1 : (i < activeIdx ? 0.52 : 0.36);
+
+        if (isActive) {
+          // Subtle glowing left bar for currently sung line
+          const blockH = it.wrapped.length * lineH;
+          ctx.fillStyle = th.accent;
+          roundRectPath(ctx, headX - 16, curY - fontSize + 4, 4, Math.max(20, blockH - 6), 2);
+          ctx.fill();
+        }
+
+        ctx.fillStyle = th.text;
+        for (const ln of it.wrapped) {
+          if (curY <= bodyBottom + 16) {
+            ctx.fillText(ln, headX, curY);
+          }
+          curY += lineH;
+        }
+        ctx.restore();
+        curY += blockGap;
+      }
+
+      // 6. Live 24-bar audio spectrum visualizer
+      analyser.getByteFrequencyData(freqBins);
+      const bars = 24;
+      const vizW = cardW - 88;
+      const vizGap = 6;
+      const barW = (vizW - (bars - 1) * vizGap) / bars;
+      const vizBaseY = cardY + cardH - 78;
+      const vizMaxH = 34;
+
+      ctx.fillStyle = th.accent;
+      for (let i = 0; i < bars; i++) {
+        const binIdx = Math.min(freqBins.length - 1, Math.floor((i / bars) * (freqBins.length * 0.7)));
+        const val = freqBins[binIdx] / 255;
+        const bh = Math.max(4, Math.round(4 + val * vizMaxH));
+        ctx.globalAlpha = 0.28 + val * 0.65;
+        roundRectPath(ctx, headX + i * (barW + vizGap), vizBaseY - bh, barW, bh, 3);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      // 7. Smooth clip progress bar + footer watermark
+      const barY = cardY + cardH - 60;
+      ctx.fillStyle = th.border;
+      roundRectPath(ctx, headX, barY, vizW, 4, 2);
+      ctx.fill();
+      ctx.fillStyle = th.accent;
+      roundRectPath(ctx, headX, barY, Math.max(6, vizW * prog), 4, 2);
+      ctx.fill();
+
+      const footY = cardY + cardH - 30;
+      ctx.fillStyle = th.muted;
+      ctx.font = '700 16px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillText('NeyhraMusic', headX, footY);
+      ctx.textAlign = 'right';
+      ctx.font = '500 15px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillText('music.neyhraplayground.my.id', cardX + cardW - 44, footY);
+      ctx.textAlign = 'left';
+    }
+
+    // Combine canvas 30fps video stream + audio stream into MediaRecorder
+    const canvasStream = canvas.captureStream(30);
+    const combinedStream = new MediaStream([
+      ...canvasStream.getVideoTracks(),
+      ...dest.stream.getAudioTracks()
+    ]);
+
+    const recOpts = codec.mime ? { mimeType: codec.mime, videoBitsPerSecond: 3200000 } : { videoBitsPerSecond: 3200000 };
+    const recorder = new MediaRecorder(combinedStream, recOpts);
+    const recordedChunks = [];
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) recordedChunks.push(e.data);
+    };
+
+    const cleanup = () => {
+      try { tempAudio.pause(); } catch {}
+      try { tempAudio.removeAttribute('src'); tempAudio.load(); } catch {}
+      try { canvasStream.getTracks().forEach((tr) => tr.stop()); } catch {}
+      try { dest.stream.getTracks().forEach((tr) => tr.stop()); } catch {}
+      try { audioCtx.close(); } catch {}
+      if (audioBlobInfo.shouldRevoke) {
+        try { URL.revokeObjectURL(audioBlobInfo.url); } catch {}
+      }
+    };
+
+    return new Promise((resolve, reject) => {
+      let rafId = 0;
+      let stopped = false;
+
+      const finishStop = (aborted = false) => {
+        if (stopped) return;
+        stopped = true;
+        if (rafId) cancelAnimationFrame(rafId);
+        try { tempAudio.pause(); } catch {}
+        if (recorder.state !== 'inactive') {
+          try { recorder.stop(); } catch {}
+        }
+        if (aborted) {
+          cleanup();
+          reject(new DOMException('Dibatalkan', 'AbortError'));
+        }
+      };
+
+      if (signal) {
+        signal.addEventListener('abort', () => finishStop(true), { once: true });
+      }
+
+      recorder.onstop = () => {
+        if (signal?.aborted) return;
+        const outBlob = new Blob(recordedChunks, { type: codec.mime || 'video/webm' });
+        cleanup();
+        resolve({ blob: outBlob, ext: codec.ext, durationSec: clipDur });
+      };
+
+      recorder.onerror = () => {
+        cleanup();
+        reject(new Error('Perekaman video gagal di browser ini.'));
+      };
+
+      const startTime = performance.now();
+      drawFrame(0, clipStart);
+      recorder.start(250);
+      tempAudio.play().catch(() => {});
+
+      const loop = (now) => {
+        if (stopped) return;
+        const elapsed = (now - startTime) / 1000;
+        const absSec = Number.isFinite(tempAudio.currentTime) ? tempAudio.currentTime : (clipStart + elapsed);
+        drawFrame(elapsed, absSec);
+        const pct = Math.min(99, Math.round((elapsed / clipDur) * 100));
+        notify({
+          stage: 'recording',
+          pct,
+          elapsedSec: Math.min(clipDur, elapsed),
+          totalSec: clipDur,
+          label: `Merekam video ${pct}% (${Math.min(Math.round(clipDur), Math.round(elapsed))}/${Math.round(clipDur)} dtk)...`
+        });
+        if (elapsed >= clipDur || tempAudio.ended) {
+          notify({ stage: 'finalizing', pct: 100, label: 'Menyelesaikan file video...' });
+          finishStop(false);
+          return;
+        }
+        rafId = requestAnimationFrame(loop);
+      };
+      rafId = requestAnimationFrame(loop);
+    });
+  }
+
   window.NM_EXTRAS = {
     AMBIENCE_MODES,
     CARD_THEMES,
     getAmbience: () => ({ ...ambState }),
     setAmbience,
     setAmbienceVolume,
-    renderLyricCardCanvas
+    renderLyricCardCanvas,
+    exportLyricVideo
   };
 })();

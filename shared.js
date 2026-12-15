@@ -6814,9 +6814,13 @@
   // --- Shareable Lyric Card Modal (PNG 1080x1350) ---
   const fullCardBtn = $('#nmFullCardBtn');
   let cardBackdrop = null;
-  const cardState = { selected: new Set(), lines: [], themeId: 'obsidian', track: null };
+  const cardState = { selected: new Set(), lines: [], items: [], synced: false, themeId: 'obsidian', track: null, videoAbort: null };
 
   function closeLyricCardModal() {
+    if (cardState.videoAbort) {
+      try { cardState.videoAbort.abort(); } catch {}
+      cardState.videoAbort = null;
+    }
     if (!cardBackdrop || cardBackdrop.hidden) return;
     cardBackdrop.hidden = true;
   }
@@ -6832,7 +6836,7 @@
         <div class="nm-card-head">
           <div>
             <h3 class="nm-card-title" id="nmCardTitle">Buat Kartu Lirik</h3>
-            <p class="nm-card-sub">Pilih 1–5 baris lirik lalu unduh sebagai PNG HD (1080×1350)</p>
+            <p class="nm-card-sub">Pilih 1–5 baris lirik lalu unduh sebagai Kartu PNG HD atau Video Lirik (dengan audio &amp; visualizer)</p>
           </div>
           <button type="button" class="nm-card-close" id="nmCardCloseBtn" aria-label="Tutup">&times;</button>
         </div>
@@ -6849,9 +6853,17 @@
             <div class="nm-card-lines-list" id="nmCardLinesList"></div>
           </div>
         </div>
+        <div class="nm-card-vid-progress" id="nmCardVidProgress" hidden>
+          <div class="nm-card-vid-row">
+            <span id="nmCardVidLabel">Menyiapkan video...</span>
+            <button type="button" class="nm-card-vid-cancel" id="nmCardVidCancelBtn">Batal</button>
+          </div>
+          <div class="nm-card-vid-bar"><div class="nm-card-vid-fill" id="nmCardVidFill" style="width:0%"></div></div>
+        </div>
         <div class="nm-card-foot">
           <button type="button" class="nm-card-btn nm-card-btn--ghost" id="nmCardCopyBtn">Salin Teks</button>
-          <button type="button" class="nm-card-btn nm-card-btn--primary" id="nmCardDownloadBtn">Unduh PNG</button>
+          <button type="button" class="nm-card-btn nm-card-btn--ghost" id="nmCardDownloadBtn">Unduh PNG</button>
+          <button type="button" class="nm-card-btn nm-card-btn--primary" id="nmCardVideoBtn">Ekspor Video</button>
         </div>
       </div>`;
     document.body.appendChild(cardBackdrop);
@@ -6886,6 +6898,69 @@
       announce('Kartu lirik PNG mulai diunduh.', true);
     });
 
+    $('#nmCardVidCancelBtn')?.addEventListener('click', () => {
+      if (cardState.videoAbort) {
+        try { cardState.videoAbort.abort(); } catch {}
+        cardState.videoAbort = null;
+      }
+    });
+
+    $('#nmCardVideoBtn')?.addEventListener('click', async () => {
+      const ext = window.NM_EXTRAS;
+      if (!ext?.exportLyricVideo) return;
+      if (cardState.videoAbort) return;
+
+      const idxs = Array.from(cardState.selected).sort((a, b) => a - b);
+      const pickedItems = idxs.map((i) => cardState.items[i]).filter(Boolean);
+      if (!pickedItems.length || !cardState.track) return;
+
+      const vidBtn = $('#nmCardVideoBtn');
+      const progBox = $('#nmCardVidProgress');
+      const progLbl = $('#nmCardVidLabel');
+      const progFill = $('#nmCardVidFill');
+
+      const ac = new AbortController();
+      cardState.videoAbort = ac;
+      if (vidBtn) { vidBtn.disabled = true; vidBtn.textContent = 'Merekam...'; }
+      if (progBox) progBox.hidden = false;
+      if (progFill) progFill.style.width = '4%';
+      if (progLbl) progLbl.textContent = 'Menyiapkan audio lagu...';
+
+      try {
+        const result = await ext.exportLyricVideo({
+          track: cardState.track,
+          items: pickedItems,
+          themeId: cardState.themeId,
+          synced: cardState.synced,
+          fallbackStartSec: S.pos || 0,
+          signal: ac.signal,
+          onProgress: ({ pct, label }) => {
+            if (progFill) progFill.style.width = `${Math.max(4, pct || 0)}%`;
+            if (progLbl && label) progLbl.textContent = label;
+          }
+        });
+        const t = cardState.track;
+        const slug = String(t?.title || t?.t || 'video-lirik').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'video-lirik';
+        const blobUrl = URL.createObjectURL(result.blob);
+        const a = document.createElement('a');
+        a.download = `neyhramusic-${slug}.${result.ext || 'mp4'}`;
+        a.href = blobUrl;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+        announce(`Video lirik (.${result.ext}) berhasil diekspor!`, true);
+      } catch (err) {
+        if (err?.name === 'AbortError') {
+          announce('Ekspor video lirik dibatalkan.', true);
+        } else {
+          announce(err?.message || 'Gagal mengekspor video lirik.', true);
+        }
+      } finally {
+        cardState.videoAbort = null;
+        if (vidBtn) { vidBtn.disabled = false; vidBtn.textContent = 'Ekspor Video'; }
+        if (progBox) progBox.hidden = true;
+      }
+    });
+
     return cardBackdrop;
   }
 
@@ -6910,9 +6985,20 @@
 
   async function openLyricCardModal() {
     const t = cur();
-    const rawLines = (F.lyrics?.lines || [])
-      .map((l) => String(l?.text || '').trim())
-      .filter((txt) => txt && txt !== '♪' && txt !== '...');
+    const rawObjs = (F.lyrics?.lines || [])
+      .map((l, idx, arr) => {
+        const text = String(l?.text || '').trim();
+        if (!text || text === '♪' || text === '...') return null;
+        const rawMs = l?.timeMs ?? l?.startTimeMs ?? l?.ms;
+        const startSec = Number.isFinite(Number(rawMs)) ? Number(rawMs) / 1000 : NaN;
+        const nextL = arr[idx + 1];
+        const nextMs = nextL?.timeMs ?? nextL?.startTimeMs ?? nextL?.ms;
+        const endRaw = l?.endTimeMs ?? nextMs;
+        const endSec = Number.isFinite(Number(endRaw)) ? Number(endRaw) / 1000 : (Number.isFinite(startSec) ? startSec + 3.2 : NaN);
+        return { text, startSec, endSec };
+      })
+      .filter(Boolean);
+    const rawLines = rawObjs.map((o) => o.text);
     if (!t || !rawLines.length) {
       announce('Lirik belum tersedia untuk dibuat kartu.', true);
       return;
@@ -6929,6 +7015,8 @@
     const modal = ensureLyricCardModal();
     cardState.track = t;
     cardState.lines = rawLines;
+    cardState.items = rawObjs;
+    cardState.synced = Boolean(F.lyrics?.synced);
     cardState.selected.clear();
 
     // Auto-preselect active line + next 2 lines (fallback to first 3 lines)
