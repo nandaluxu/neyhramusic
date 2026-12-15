@@ -7122,6 +7122,7 @@
           aspectRatio: cardState.aspectRatio,
           lyricAnim: P.lyricAnim || 'wipe',
           lyricBlur: P.lyricBlur !== false,
+          lyricOffsetMs: Number(P.lyricOffsetMs) || 0,
           videoLayout: cardState.videoLayout,
           linesPerView: cardState.linesPerView,
           fadeInSec: cardState.fadeInSec,
@@ -7186,28 +7187,44 @@
 
   async function openLyricCardModal() {
     const t = cur();
-    const rawObjs = (F.lyrics?.lines || [])
+    if (!t) {
+      announce('Putar lagu terlebih dahulu untuk membuat kartu lirik.', true);
+      return;
+    }
+    const curKey = trackIdentity(t);
+    if (!F.lyrics || F.lyrics.trackKey !== curKey || !F.lyrics.lines?.length) {
+      try { await ensureLyricsForCurrentTrack(false); } catch {}
+    }
+    if (!F.lyrics || F.lyrics.trackKey !== curKey || !F.lyrics.lines?.length) {
+      announce('Lirik belum tersedia untuk lagu ini.', true);
+      return;
+    }
+
+    const isWordSynced = Boolean(F.lyrics.wordSynced);
+    const rawObjs = (F.lyrics.lines || [])
       .map((l, idx, arr) => {
-        const text = String(l?.text || '').trim();
+        const hasW = isWordSynced && Array.isArray(l?.words) && l.words.length >= 1;
+        const wordsJoined = hasW ? l.words.map((w) => String(w?.text ?? '')).join('').trim() : '';
+        const text = (wordsJoined || String(l?.text || '')).trim();
         if (!text || text === '♪' || text === '...') return null;
         const rawMs = l?.timeMs ?? l?.startTimeMs ?? l?.ms;
         const startSec = Number.isFinite(Number(rawMs)) ? Number(rawMs) / 1000 : NaN;
         const nextL = arr[idx + 1];
         const nextMs = nextL?.timeMs ?? nextL?.startTimeMs ?? nextL?.ms;
-        const endRaw = l?.endTimeMs ?? nextMs;
+        const endRaw = (Number(l?.endMs) > Number(rawMs || 0) ? l.endMs : null) ?? l?.endTimeMs ?? nextMs;
         const endSec = Number.isFinite(Number(endRaw)) ? Number(endRaw) / 1000 : (Number.isFinite(startSec) ? startSec + 3.2 : NaN);
-        const words = (F.lyrics?.wordSynced && Array.isArray(l?.words) && l.words.length >= 1)
+        const words = hasW
           ? l.words.map((w) => ({
               text: String(w?.text ?? ''),
               startSec: Number(w?.startMs || 0) / 1000,
               endSec: Number(w?.endMs || w?.startMs || 0) / 1000
             }))
           : null;
-        return { text, startSec, endSec, words };
+        return { origIdx: idx, text, startSec, endSec, words };
       })
       .filter(Boolean);
     const rawLines = rawObjs.map((o) => o.text);
-    if (!t || !rawLines.length) {
+    if (!rawLines.length) {
       announce('Lirik belum tersedia untuk dibuat kartu.', true);
       return;
     }
@@ -7225,7 +7242,7 @@
     cardState.lines = rawLines;
     cardState.items = rawObjs;
     cardState.synced = Boolean(F.lyrics?.synced);
-    cardState.wordSynced = Boolean(F.lyrics?.wordSynced);
+    cardState.wordSynced = isWordSynced;
     cardState.selected.clear();
 
     const subEl = $('#nmCardSub');
@@ -7236,12 +7253,16 @@
       subEl.textContent = `Pilih 1–10 baris lirik (tampil maks. 5/layar) · Animasi: ${animLabel} (${syncTag})`;
     }
 
-    // Auto-preselect active line + next 2 lines (fallback to first 3 lines)
+    // Match EXACT active line index (origIdx) so repeated choruses never jump back to the first chorus!
     let startIdx = 0;
     if (F.lyrics?.synced && F.activeIdx >= 0) {
-      const activeText = String(F.lyrics.lines[F.activeIdx]?.text || '').trim();
-      const found = rawLines.indexOf(activeText);
-      if (found >= 0) startIdx = found;
+      const exact = rawObjs.findIndex((o) => o.origIdx === F.activeIdx);
+      if (exact >= 0) {
+        startIdx = exact;
+      } else {
+        const nearest = rawObjs.findIndex((o) => o.origIdx >= F.activeIdx);
+        if (nearest >= 0) startIdx = nearest;
+      }
     }
     for (let i = startIdx; i < Math.min(rawLines.length, startIdx + 3); i++) {
       cardState.selected.add(i);
@@ -7283,11 +7304,16 @@
 
     const listEl = $('#nmCardLinesList');
     if (listEl) {
-      listEl.innerHTML = rawLines.map((line, i) => `
+      listEl.innerHTML = rawObjs.map((obj, i) => {
+        const tsLabel = cardState.synced && Number.isFinite(obj.startSec)
+          ? fmt(Math.max(0, obj.startSec))
+          : String(i + 1);
+        return `
         <button type="button" class="nm-card-line-opt" data-line-idx="${i}" aria-pressed="${cardState.selected.has(i)}">
-          <span class="nm-card-line-num">${i + 1}</span>
-          <span class="nm-card-line-txt">${esc(line)}</span>
-        </button>`).join('');
+          <span class="nm-card-line-num">${esc(tsLabel)}</span>
+          <span class="nm-card-line-txt">${esc(obj.text)}</span>
+        </button>`;
+      }).join('');
       listEl.querySelectorAll('.nm-card-line-opt').forEach((btn) => {
         btn.addEventListener('click', () => {
           const idx = Number(btn.dataset.lineIdx);

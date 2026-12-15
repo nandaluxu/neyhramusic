@@ -1095,6 +1095,7 @@
     aspectRatio = '4:5',
     lyricAnim = 'wipe',
     lyricBlur = true,
+    lyricOffsetMs = 0,
     videoLayout = 'card',
     linesPerView = 3,
     fadeInSec = 1.0,
@@ -1176,16 +1177,17 @@
 
     const hasTiming = synced && items.some((it) => Number.isFinite(it.startSec) && it.startSec >= 0);
     if (hasTiming) {
+      const offsetSec = (Number(lyricOffsetMs) || 0) / 1000;
       const firstItem = items[0];
       const firstWordStart = Array.isArray(firstItem.words) && firstItem.words.length ? Number(firstItem.words[0].startSec) : NaN;
-      const firstStart = Number.isFinite(firstWordStart) ? firstWordStart : (Number(firstItem.startSec) || 0);
+      const firstStart = (Number.isFinite(firstWordStart) ? firstWordStart : (Number(firstItem.startSec) || 0)) - offsetSec;
       const lastItem = items[items.length - 1];
       const lastWordEnd = Array.isArray(lastItem.words) && lastItem.words.length ? Number(lastItem.words[lastItem.words.length - 1].endSec) : NaN;
-      const lastEnd = Number.isFinite(lastWordEnd) && lastWordEnd > firstStart
+      const lastEnd = (Number.isFinite(lastWordEnd) && lastWordEnd > (firstStart + offsetSec)
         ? lastWordEnd
         : (Number.isFinite(lastItem.endSec) && lastItem.endSec > lastItem.startSec
           ? lastItem.endSec
-          : (Number(lastItem.startSec) || firstStart) + 3.2);
+          : (Number(lastItem.startSec) || (firstStart + offsetSec)) + 3.2)) - offsetSec;
       clipStart = Math.max(0, firstStart - 0.35);
       clipDur = Math.max(6, Math.min(60, (lastEnd - clipStart) + 1.5));
     } else {
@@ -1441,7 +1443,9 @@
       phase: Math.random() * Math.PI * 2
     }));
 
-    function drawFrame(elapsedSec, absAudioSec, dtSec = 1 / 60) {
+    const lyricOffsetSec = (Number(lyricOffsetMs) || 0) / 1000;
+    function drawFrame(elapsedSec, rawAudioSec, dtSec = 1 / 60) {
+      const absAudioSec = Math.max(0, rawAudioSec + lyricOffsetSec);
       const dtScale = Math.max(0.25, Math.min(3, dtSec * 60));
       const prog = Math.max(0, Math.min(1, elapsedSec / clipDur));
       const breathe = Math.sin(elapsedSec * 0.7) * 0.035;
