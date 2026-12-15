@@ -1097,6 +1097,8 @@
     lyricBlur = true,
     videoLayout = 'card',
     linesPerView = 3,
+    fadeInSec = 1.0,
+    fadeOutSec = 1.5,
     wordSynced = false,
     fps = 60,
     synced = false,
@@ -1193,6 +1195,9 @@
       clipStart = Math.max(0, audioDur - clipDur);
       clipDur = Math.max(4, Math.min(clipDur, audioDur - clipStart));
     }
+    const maxHalfFade = Math.max(0, clipDur * 0.45);
+    const fadeIn = Math.max(0, Math.min(maxHalfFade, Number(fadeInSec) || 0));
+    const fadeOut = Math.max(0, Math.min(maxHalfFade, Number(fadeOutSec) || 0));
 
     let liveAnalyser = null;
 
@@ -1849,6 +1854,25 @@
       const timeLabel = `${fmtClipTime(elapsedSec)} / ${fmtClipTime(clipDur)}`;
       ctx.fillText(`${timeLabel}  ·  music.neyhraplayground.my.id`, cardX + cardW - innerPad, footCenterY);
       ctx.restore();
+
+      // 8. Smooth cinematic visual Fade In / Fade Out curtain
+      let fadeDark = 0;
+      if (fadeIn > 0.01 && elapsedSec < fadeIn) {
+        const t = Math.max(0, Math.min(1, elapsedSec / fadeIn));
+        // Smooth cosine ease-out from black (1 -> 0)
+        fadeDark = Math.max(fadeDark, 0.5 * (1 + Math.cos(Math.PI * t)));
+      }
+      if (fadeOut > 0.01 && elapsedSec > clipDur - fadeOut) {
+        const t = Math.max(0, Math.min(1, (elapsedSec - (clipDur - fadeOut)) / fadeOut));
+        // Smooth cosine ease-in to black (0 -> 1)
+        fadeDark = Math.max(fadeDark, 0.5 * (1 - Math.cos(Math.PI * t)));
+      }
+      if (fadeDark > 0.002) {
+        ctx.save();
+        ctx.fillStyle = isLight ? `rgba(244,239,230,${fadeDark.toFixed(4)})` : `rgba(0,0,0,${fadeDark.toFixed(4)})`;
+        ctx.fillRect(0, 0, W, H);
+        ctx.restore();
+      }
     }
 
     // ========== PATH A: OFFLINE FRAME-BY-FRAME WEBCODECS MP4 (ZERO DROPPED FRAMES ON LOW-END PHONES) ==========
@@ -1906,6 +1930,26 @@
             planar.set(ch0.subarray(startSample + off, startSample + off + n), 0);
             if (numCh > 1 && ch1) {
               planar.set(ch1.subarray(startSample + off, startSample + off + n), n);
+            }
+            if (fadeIn > 0.01 || fadeOut > 0.01) {
+              const fadeInSamples = Math.round(fadeIn * sr);
+              const fadeOutSamples = Math.round(fadeOut * sr);
+              const fadeOutStart = totalAudioSamples - fadeOutSamples;
+              for (let s = 0; s < n; s++) {
+                const gIdx = off + s;
+                let gain = 1;
+                if (fadeInSamples > 0 && gIdx < fadeInSamples) {
+                  gain *= 0.5 * (1 - Math.cos(Math.PI * (gIdx / fadeInSamples)));
+                }
+                if (fadeOutSamples > 0 && gIdx >= fadeOutStart) {
+                  const rem = Math.max(0, totalAudioSamples - gIdx);
+                  gain *= 0.5 * (1 - Math.cos(Math.PI * (rem / fadeOutSamples)));
+                }
+                if (gain < 0.9999) {
+                  planar[s] *= gain;
+                  if (numCh > 1 && ch1) planar[n + s] *= gain;
+                }
+              }
             }
             const ad = new AudioData({
               format: 'f32-planar',
@@ -2028,9 +2072,22 @@
     liveAnalyser = audioCtx.createAnalyser();
     liveAnalyser.fftSize = 256;
     liveAnalyser.smoothingTimeConstant = 0.76;
+    const fadeGain = audioCtx.createGain();
     const dest = audioCtx.createMediaStreamDestination();
     srcNode.connect(liveAnalyser);
-    liveAnalyser.connect(dest);
+    liveAnalyser.connect(fadeGain);
+    fadeGain.connect(dest);
+    const ctxNow = audioCtx.currentTime;
+    if (fadeIn > 0.01) {
+      fadeGain.gain.setValueAtTime(0.0001, ctxNow);
+      fadeGain.gain.linearRampToValueAtTime(1.0, ctxNow + fadeIn);
+    } else {
+      fadeGain.gain.setValueAtTime(1.0, ctxNow);
+    }
+    if (fadeOut > 0.01 && clipDur > fadeOut) {
+      fadeGain.gain.setValueAtTime(1.0, ctxNow + Math.max(fadeIn, clipDur - fadeOut));
+      fadeGain.gain.linearRampToValueAtTime(0.0001, ctxNow + clipDur);
+    }
 
     const canvasStream = canvas.captureStream(targetFps);
     const combinedStream = new MediaStream([

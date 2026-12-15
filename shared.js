@@ -6814,7 +6814,7 @@
   // --- Shareable Lyric Card Modal (PNG 1080x1350) ---
   const fullCardBtn = $('#nmFullCardBtn');
   let cardBackdrop = null;
-  const cardState = { selected: new Set(), lines: [], items: [], synced: false, wordSynced: false, videoFps: 60, videoLayout: 'card', linesPerView: 3, aspectRatio: '4:5', styleId: 'glass', themeId: 'obsidian', track: null, videoAbort: null };
+  const cardState = { selected: new Set(), lines: [], items: [], synced: false, wordSynced: false, videoFps: 60, videoLayout: 'card', linesPerView: 3, aspectRatio: '4:5', styleId: 'glass', fadeInSec: 1.0, fadeOutSec: 1.5, themeId: 'obsidian', track: null, videoAbort: null };
 
   function closeLyricCardModal() {
     if (cardState.videoAbort) {
@@ -6891,6 +6891,22 @@
             <div class="nm-card-fps-group" id="nmCardFpsGroup" role="group" aria-label="Frame rate video">
               <button type="button" class="nm-card-fps-btn" data-fps="30" aria-pressed="false">30</button>
               <button type="button" class="nm-card-fps-btn" data-fps="60" aria-pressed="true">60</button>
+            </div>
+          </div>
+          <div class="nm-card-opt-item">
+            <span class="nm-card-opt-lbl">Fade In</span>
+            <div class="nm-card-fps-group nm-card-stepper" role="group" aria-label="Durasi Fade In">
+              <button type="button" class="nm-card-step-btn" id="nmFadeInDec" aria-label="Kurangi Fade In">−</button>
+              <span class="nm-card-step-val" id="nmFadeInVal">1.0s</span>
+              <button type="button" class="nm-card-step-btn" id="nmFadeInInc" aria-label="Tambah Fade In">+</button>
+            </div>
+          </div>
+          <div class="nm-card-opt-item">
+            <span class="nm-card-opt-lbl">Fade Out</span>
+            <div class="nm-card-fps-group nm-card-stepper" role="group" aria-label="Durasi Fade Out">
+              <button type="button" class="nm-card-step-btn" id="nmFadeOutDec" aria-label="Kurangi Fade Out">−</button>
+              <span class="nm-card-step-val" id="nmFadeOutVal">1.5s</span>
+              <button type="button" class="nm-card-step-btn" id="nmFadeOutInc" aria-label="Tambah Fade Out">+</button>
             </div>
           </div>
         </div>
@@ -6976,6 +6992,29 @@
       });
     });
 
+    const updateFadeLabels = () => {
+      const inEl = $('#nmFadeInVal');
+      const outEl = $('#nmFadeOutVal');
+      if (inEl) inEl.textContent = cardState.fadeInSec <= 0 ? 'Off' : `${cardState.fadeInSec.toFixed(1)}s`;
+      if (outEl) outEl.textContent = cardState.fadeOutSec <= 0 ? 'Off' : `${cardState.fadeOutSec.toFixed(1)}s`;
+    };
+    $('#nmFadeInDec')?.addEventListener('click', () => {
+      cardState.fadeInSec = Math.max(0, Math.round((cardState.fadeInSec - 0.5) * 10) / 10);
+      updateFadeLabels();
+    });
+    $('#nmFadeInInc')?.addEventListener('click', () => {
+      cardState.fadeInSec = Math.min(5, Math.round((cardState.fadeInSec + 0.5) * 10) / 10);
+      updateFadeLabels();
+    });
+    $('#nmFadeOutDec')?.addEventListener('click', () => {
+      cardState.fadeOutSec = Math.max(0, Math.round((cardState.fadeOutSec - 0.5) * 10) / 10);
+      updateFadeLabels();
+    });
+    $('#nmFadeOutInc')?.addEventListener('click', () => {
+      cardState.fadeOutSec = Math.min(5, Math.round((cardState.fadeOutSec + 0.5) * 10) / 10);
+      updateFadeLabels();
+    });
+
     $('#nmCardVidCancelBtn')?.addEventListener('click', () => {
       if (cardState.videoAbort) {
         try { cardState.videoAbort.abort(); } catch {}
@@ -7015,6 +7054,8 @@
           lyricBlur: P.lyricBlur !== false,
           videoLayout: cardState.videoLayout,
           linesPerView: cardState.linesPerView,
+          fadeInSec: cardState.fadeInSec,
+          fadeOutSec: cardState.fadeOutSec,
           wordSynced: cardState.wordSynced,
           fps: cardState.videoFps,
           synced: cardState.synced,

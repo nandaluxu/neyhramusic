@@ -10097,3 +10097,36 @@ body.reduced-fx .lyric-gap.is-active span {
   padding-top: 6px;
   border-top: 1px dashed var(--border, rgba(255, 255, 255, 0.1));
 }
+
+.nm-card-stepper {
+  gap: 0;
+  padding: 2px;
+}
+.nm-card-step-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text, #fff);
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 140ms ease;
+}
+.nm-card-step-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.nm-card-step-val {
+  min-width: 34px;
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text, #fff);
+  padding: 0 2px;
+}
