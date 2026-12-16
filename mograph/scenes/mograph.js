@@ -73,10 +73,13 @@ function evalKf(kfs, t) {
   return last.v;
 }
 
-// Stateless Alight Motion blink2 visibility strobe
+// Stateless Alight Motion blink2 visibility strobe (fixed pulse clock + freq-driven duty
+// so downward frequency ramps never stall into phase-reversal multi-hundred-ms dark gaps)
 function amBlinkVisible(localSec, freq) {
   if (!Number.isFinite(freq) || freq <= 0.25) return true;
-  return Math.sin(Math.max(0, localSec) * freq * Math.PI * 2) >= -0.06;
+  const t = Math.max(0, localSec);
+  const duty = clamp(0.90 - (Math.min(16, freq) / 16) * 0.34, 0.56, 0.90);
+  return ((t * 11.5) % 1) < duty;
 }
 
 // Exact 8-null nested perspective camera chain (Nol 1..Nol 1 Copy 7, u in [0..1] over 4466..13399ms)
@@ -274,6 +277,12 @@ function drawWithDiagonalStripes(ctx, cx, cy, w, h, reveal, count, angleDeg, dra
   ctx.restore();
 }
 
+// Preserve natural word spaces when applying tight negative tracking
+function pairTrack(prevCh, nextCh, trackingPx) {
+  if (trackingPx < 0 && (prevCh === ' ' || nextCh === ' ')) return trackingPx * 0.1;
+  return trackingPx;
+}
+
 // Measure & render text with explicit letter-spacing (matches AM textspacing across all browsers)
 function measureTracked(ctx, text, trackingPx) {
   const chars = Array.from(String(text || ''));
@@ -281,7 +290,7 @@ function measureTracked(ctx, text, trackingPx) {
   let total = 0;
   for (let i = 0; i < chars.length; i++) {
     total += ctx.measureText(chars[i]).width;
-    if (i > 0) total += trackingPx;
+    if (i > 0) total += pairTrack(chars[i - 1], chars[i], trackingPx);
   }
   return Math.max(1, total);
 }
@@ -297,7 +306,7 @@ function drawTrackedText(ctx, text, x, y, trackingPx, { align = 'center', stroke
     const ch = chars[i];
     if (fill) ctx.fillText(ch, cx, y);
     if (stroke) ctx.strokeText(ch, cx, y);
-    cx += ctx.measureText(ch).width + trackingPx;
+    if (i + 1 < chars.length) cx += ctx.measureText(ch).width + pairTrack(ch, chars[i + 1], trackingPx);
   }
   return total;
 }
@@ -315,13 +324,14 @@ function drawRiseTrackedText(ctx, text, x, y, trackingPx, progress, offsetY, ove
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   for (let i = 0; i < n; i++) {
+    const ch = chars[i];
     const local = clamp((progress - i * step) / span, 0, 1);
     const e = CB_TXT_XFORM(local);
     if (e > 0.01) {
       ctx.globalAlpha = baseA * e;
-      ctx.fillText(chars[i], cx, y + (1 - e) * offsetY);
+      ctx.fillText(ch, cx, y + (1 - e) * offsetY);
     }
-    cx += ctx.measureText(chars[i]).width + trackingPx;
+    if (i + 1 < n) cx += ctx.measureText(ch).width + pairTrack(ch, chars[i + 1], trackingPx);
   }
   ctx.globalAlpha = baseA;
   return total;
@@ -395,39 +405,94 @@ function buildBgGlyphs(meta) {
   };
 }
 
+// Read un-padded end timestamp of a lyric item (before buildLineTimings stretches to clipEnd)
+function getRawItemEndSec(item) {
+  if (!item) return NaN;
+  const tw = Array.isArray(item.timedWords) && item.timedWords.length ? item.timedWords : null;
+  const rawW = !tw && Array.isArray(item.words) && item.words.length ? item.words : null;
+  const lastW = tw ? tw[tw.length - 1] : (rawW ? rawW[rawW.length - 1] : null);
+  if (Number.isFinite(lastW?.endSec)) return Number(lastW.endSec);
+  if (Number.isFinite(item.endSec)) return Number(item.endSec);
+  return NaN;
+}
+
+// Extract ordered word-level startSec array if the lyric line is word-synced (handles KPoe syllables)
+function getWordStarts(item) {
+  if (!item) return null;
+  const tw = Array.isArray(item.timedWords) && item.timedWords.length ? item.timedWords
+    : (Array.isArray(item.words) && item.words.length ? item.words : null);
+  if (!tw) return null;
+  const starts = [];
+  for (let i = 0; i < tw.length; i++) {
+    const w = tw[i];
+    if (!w) continue;
+    const joinPrev = Boolean(w.joinPrev || w.isContinuation);
+    const s = Number(w.startSec);
+    if (!joinPrev && Number.isFinite(s)) starts.push(s);
+  }
+  return starts.length >= 2 ? starts : null;
+}
+
+// Pick the word-start timestamp closest to a target fraction inside a lyric item
+function snapWordSec(item, frac, fallbackSec, minSec, maxSec) {
+  const starts = getWordStarts(item);
+  if (!starts) return clamp(fallbackSec, minSec, maxSec);
+  const idx = clamp(Math.round(frac * (starts.length - 1)), 0, starts.length - 1);
+  const cand = starts[idx];
+  if (cand >= minSec && cand <= maxSec) return cand;
+  let best = fallbackSec;
+  let bestDist = Infinity;
+  for (let i = 0; i < starts.length; i++) {
+    if (starts[i] >= minSec && starts[i] <= maxSec) {
+      const d = Math.abs(starts[i] - fallbackSec);
+      if (d < bestDist) { bestDist = d; best = starts[i]; }
+    }
+  }
+  return clamp(best, minSec, maxSec);
+}
+
 // Split a lyric string into 3 crisp staggered chunks (mirrors "Get" / "2" / "oN")
-function splitThreeChunks(text) {
+// Returns { parts: [p1, p2, p3], sec2, sec3 } with word-synced cues when available
+function splitThreeChunks(text, item = null) {
   const raw = String(text || '').trim();
-  if (!raw) return ['get', '2', 'on'];
+  if (!raw) return { parts: ['get', '2', 'on'], sec2: NaN, sec3: NaN };
   const words = raw.split(/\s+/).filter(Boolean);
+  const starts = getWordStarts(item);
   if (words.length >= 3) {
-    const a = words.slice(0, Math.ceil(words.length / 3)).join(' ');
     const midStart = Math.ceil(words.length / 3);
     const midEnd = Math.min(words.length - 1, midStart + Math.max(1, Math.floor(words.length / 3)));
+    const a = words.slice(0, midStart).join(' ');
     const b = words.slice(midStart, midEnd).join(' ');
     const c = words.slice(midEnd).join(' ');
-    return [a, b, c];
+    const mapIdx = (wi) => {
+      if (!starts || !starts.length) return NaN;
+      const si = clamp(Math.round((wi / words.length) * starts.length), 0, starts.length - 1);
+      return starts[si];
+    };
+    return { parts: [a, b, c], sec2: mapIdx(midStart), sec3: mapIdx(midEnd) };
   }
   if (words.length === 2) {
     const w1 = words[0];
     const w2 = words[1];
     const chars = Array.from(w2);
+    const s2 = starts && starts.length >= 2 ? starts[Math.floor(starts.length * 0.5)] : NaN;
     if (chars.length >= 3) {
       const cut = Math.ceil(chars.length * 0.45);
-      return [w1, chars.slice(0, cut).join(''), chars.slice(cut).join('')];
+      return { parts: [w1, chars.slice(0, cut).join(''), chars.slice(cut).join('')], sec2: s2, sec3: NaN };
     }
-    return [w1, '·', w2];
+    return { parts: [w1, '·', w2], sec2: NaN, sec3: s2 };
   }
   const chars = Array.from(raw);
   if (chars.length >= 3) {
     const c1 = Math.max(1, Math.floor(chars.length * 0.42));
     const c2 = Math.max(c1 + 1, Math.floor(chars.length * 0.68));
-    return [chars.slice(0, c1).join(''), chars.slice(c1, c2).join(''), chars.slice(c2).join('')];
+    return { parts: [chars.slice(0, c1).join(''), chars.slice(c1, c2).join(''), chars.slice(c2).join('')], sec2: NaN, sec3: NaN };
   }
-  return [raw, '', ''];
+  return { parts: [raw, '', ''], sec2: NaN, sec3: NaN };
 }
 
 // Build iconic asymmetric hero lockup (mirrors "when" / "the drink" / "be way" -> "too strong")
+// Keeps subTopA strictly from lineA so lineB is never spoiled before it is sung
 function buildHeroLockup(lineA, lineB, fallbackTitle) {
   const wordsA = String(lineA || '').trim().split(/\s+/).filter(Boolean);
   const wordsB = String(lineB || '').trim().split(/\s+/).filter(Boolean);
@@ -446,11 +511,13 @@ function buildHeroLockup(lineA, lineB, fallbackTitle) {
   let subLeft = '';
   let subTopA = '';
   let subTopB = '';
+  let subTopC = '';
   if (wordsB.length) {
-    subLeft = restA.length ? restA.slice(0, 3).join(' ').toLowerCase() : (wordsB.slice(0, 2).join(' ').toLowerCase());
+    subLeft = restA.length ? restA.slice(0, 3).join(' ').toLowerCase() : '';
+    subTopA = restA.length > 3 ? restA.slice(3).join(' ').toLowerCase() : '';
     const halfB = Math.max(1, Math.ceil(wordsB.length / 2));
-    subTopA = (restA.length > 3 ? restA.slice(3).join(' ') : wordsB.slice(0, halfB).join(' ')).toLowerCase();
-    subTopB = wordsB.slice(halfB).join(' ').toLowerCase() || wordsB.join(' ').toLowerCase();
+    subTopB = wordsB.slice(0, halfB).join(' ').toLowerCase();
+    subTopC = (wordsB.length >= 3 ? wordsB.slice(halfB).join(' ') : wordsB.join(' ')).toLowerCase();
   } else if (restA.length >= 4) {
     const h = Math.ceil(restA.length / 2);
     subLeft = restA.slice(0, h).join(' ').toLowerCase();
@@ -458,37 +525,91 @@ function buildHeroLockup(lineA, lineB, fallbackTitle) {
     const h2 = Math.max(1, Math.ceil(r2.length / 2));
     subTopA = r2.slice(0, h2).join(' ').toLowerCase();
     subTopB = r2.slice(h2).join(' ').toLowerCase() || subTopA;
+    subTopC = subTopB;
   } else if (restA.length >= 2) {
     subLeft = restA[0].toLowerCase();
     subTopA = restA.slice(1).join(' ').toLowerCase();
     subTopB = all.slice(-2).join(' ').toLowerCase();
+    subTopC = subTopB;
   } else {
     subLeft = restA[0] ? restA[0].toLowerCase() : heroWord;
     subTopA = String(fallbackTitle || '').trim().toLowerCase().slice(0, 14) || heroWord;
     subTopB = subLeft;
+    subTopC = subLeft;
   }
   const overlayText = (wordsB.length ? wordsB.join(' ') : (restA.length ? restA.join(' ') : all.join(' '))).toLowerCase();
-  return { heroWord, subLeft, subTopA, subTopB, overlayText };
+  return { heroWord, subLeft, subTopA, subTopB, subTopC, overlayText };
 }
 
-// Compute timeline stage boundaries scaled proportionally from Proyek Baru 40.xml (16232ms)
-export function resolveMographTimeline(clipStart, clipDur, { intro = true, outro = true } = {}) {
+// Compute timeline stage boundaries.
+// When hasTiming is true, intro & outro ONLY occupy real lead-in/tail room around sung lyrics
+// so vocals are never delayed or cut off. Unsynced clips keep the proportional XML pacing.
+export function resolveMographTimeline(clipStart, clipDur, {
+  intro = true,
+  outro = true,
+  hasTiming = false,
+  firstLyricSec = NaN,
+  lastLyricSec = NaN,
+  lyricOffsetSec = 0
+} = {}) {
   const dur = Math.max(1.2, Number.isFinite(clipDur) ? clipDur : 12);
+  const t0 = Math.max(0, (Number.isFinite(clipStart) ? clipStart : 0) + (Number.isFinite(lyricOffsetSec) ? lyricOffsetSec : 0));
+  const clipEnd = t0 + dur;
+
+  if (hasTiming && Number.isFinite(firstLyricSec)) {
+    const actualLead = Math.max(0, firstLyricSec - t0);
+    let preEnd = t0;
+    let introStart = t0;
+    let introEnd = t0;
+    let mainStart = t0;
+
+    if (intro && actualLead >= 2.2) {
+      const stripeLead = Math.min(0.82, actualLead * 0.24);
+      const introPool = actualLead - stripeLead;
+      const preDur = Math.min(1.05, introPool * 0.36);
+      preEnd = t0 + preDur;
+      introStart = preEnd;
+      introEnd = t0 + introPool;
+      mainStart = introEnd;
+    } else if (intro && actualLead >= 1.0) {
+      const introDur = actualLead * 0.56;
+      preEnd = t0;
+      introStart = t0;
+      introEnd = t0 + introDur;
+      mainStart = introEnd;
+    } else {
+      mainStart = Math.max(t0, firstLyricSec - Math.min(0.70, actualLead));
+      preEnd = mainStart;
+      introStart = mainStart;
+      introEnd = mainStart;
+    }
+
+    let mainEnd = clipEnd;
+    if (outro && Number.isFinite(lastLyricSec) && clipEnd - lastLyricSec >= 0.72) {
+      mainEnd = Math.min(clipEnd - 0.55, Math.max(mainStart + 0.6, lastLyricSec + 0.14));
+    }
+    const mainDur = Math.max(0.4, mainEnd - mainStart);
+    return {
+      dur, t0, preEnd, introStart, introEnd, mainStart, mainEnd, mainDur,
+      outroStart: mainEnd, outroEnd: clipEnd, hasTiming: true
+    };
+  }
+
   const wPre = intro ? (dur >= 9 ? 0.068 : 0.036) : 0;
   const wIntro = intro ? (dur >= 9 ? 0.175 : 0.115) : 0;
   const wOutro = outro ? (dur >= 9 ? 0.145 : 0.095) : 0;
   const wMain = Math.max(0.55, 1 - wPre - wIntro - wOutro);
   const wSum = wPre + wIntro + wMain + wOutro;
-  const t0 = clipStart;
   const preEnd = t0 + dur * (wPre / wSum);
   const introStart = preEnd;
   const introEnd = introStart + dur * (wIntro / wSum);
   const mainStart = introEnd;
   const mainDur = dur * (wMain / wSum);
   const mainEnd = mainStart + mainDur;
-  const outroStart = mainEnd;
-  const outroEnd = t0 + dur;
-  return { dur, t0, preEnd, introStart, introEnd, mainStart, mainEnd, mainDur, outroStart, outroEnd };
+  return {
+    dur, t0, preEnd, introStart, introEnd, mainStart, mainEnd, mainDur,
+    outroStart: mainEnd, outroEnd: clipEnd, hasTiming: false
+  };
 }
 
 // Distribute 1..10 user lyric lines onto Stage A (cover side), Stage B (Group 1), Stage C (Group 2)
@@ -497,12 +618,20 @@ export function resolveMographStages(norm, timings, meta, tl) {
   const makeEntry = (idx) => {
     const it = norm[clamp(idx, 0, n - 1)] || { text: meta.title };
     const tm = timings[clamp(idx, 0, timings.length - 1)] || { startSec: tl.mainStart, endSec: tl.mainEnd };
-    return { idx, item: it, text: String(it.text || '').trim() || meta.title, startSec: tm.startSec, endSec: tm.endSec };
+    const rawEnd = getRawItemEndSec(it);
+    return {
+      idx,
+      item: it,
+      text: String(it.text || '').trim() || meta.title,
+      startSec: tm.startSec,
+      endSec: Number.isFinite(rawEnd) && rawEnd > tm.startSec + 0.15 ? rawEnd : tm.endSec
+    };
   };
 
   let stageA = [];
   let stageB = [];
-  let lockupLines = [];
+  let lockupA = null;
+  let lockupB = null;
 
   if (n === 1) {
     const e0 = makeEntry(0);
@@ -511,32 +640,148 @@ export function resolveMographStages(norm, timings, meta, tl) {
       { ...e0, text: meta.title.toLowerCase() }
     ];
     stageB = [e0];
-    lockupLines = [e0.text, ''];
+    lockupA = e0;
   } else if (n === 2) {
     const e0 = makeEntry(0);
     const e1 = makeEntry(1);
-    stageA = [e0, e1];
-    stageB = [e0];
-    lockupLines = [e1.text, ''];
+    const mid0 = lerp(e0.startSec, Math.max(e0.startSec + 0.5, e1.startSec), 0.52);
+    stageA = [e0];
+    stageB = [{ ...e0, startSec: mid0, endSec: e1.startSec }];
+    lockupA = e1;
   } else if (n === 3) {
     stageA = [makeEntry(0)];
     stageB = [makeEntry(1)];
-    lockupLines = [makeEntry(2).text, ''];
+    lockupA = makeEntry(2);
   } else if (n === 4) {
     stageA = [makeEntry(0), makeEntry(1)];
     stageB = [makeEntry(2)];
-    lockupLines = [makeEntry(3).text, ''];
+    lockupA = makeEntry(3);
   } else {
     stageA = [makeEntry(0), makeEntry(1)];
     // Cycle middle lines across Stage B (Group 1)
     const midEnd = n >= 6 ? n - 2 : n - 1;
     for (let i = 2; i < midEnd; i++) stageB.push(makeEntry(i));
     if (!stageB.length) stageB.push(makeEntry(2));
-    lockupLines = [makeEntry(midEnd).text, midEnd + 1 < n ? makeEntry(midEnd + 1).text : ''];
+    lockupA = makeEntry(midEnd);
+    lockupB = midEnd + 1 < n ? makeEntry(midEnd + 1) : null;
   }
 
-  const lockup = buildHeroLockup(lockupLines[0], lockupLines[1], meta.title);
-  return { stageA, stageB, lockup };
+  const lockup = buildHeroLockup(lockupA.text, lockupB ? lockupB.text : '', meta.title);
+  const lockupStartSec = lockupA.startSec;
+  const stageCEnd = Math.max(lockupStartSec + 0.8, tl.mainEnd);
+  let stepZoomSec;
+  let flashSec;
+
+  if (lockupB) {
+    stepZoomSec = clamp(lockupB.startSec, lockupStartSec + 0.25, stageCEnd - 0.5);
+    const bDur = Math.max(0.5, stageCEnd - stepZoomSec);
+    const midFallback = stepZoomSec + bDur * 0.46;
+    const minF = Math.min(stageCEnd - 0.35, stepZoomSec + Math.min(0.42, bDur * 0.32));
+    const maxF = Math.max(minF + 0.05, stageCEnd - Math.min(0.55, bDur * 0.28));
+    flashSec = snapWordSec(lockupB.item, 0.52, midFallback, minF, maxF);
+  } else {
+    const cDur = Math.max(0.8, stageCEnd - lockupStartSec);
+    stepZoomSec = snapWordSec(
+      lockupA.item, 0.36, lockupStartSec + cDur * 0.34,
+      lockupStartSec + 0.2, stageCEnd - 0.48
+    );
+    flashSec = snapWordSec(
+      lockupA.item, 0.68, lockupStartSec + cDur * 0.64,
+      stepZoomSec + 0.2, stageCEnd - 0.32
+    );
+  }
+
+  return {
+    n, stageA, stageB, lockup,
+    lockupStartSec,
+    lockupSecondSec: lockupB ? lockupB.startSec : NaN,
+    stepZoomSec,
+    flashSec
+  };
+}
+
+// Build a strictly monotonic piecewise-linear map [tSec, u] locking the 8-null XML camera
+// onto real lyric timestamps while preserving crisp pan & flash-ramp durations.
+export function buildMographTimeMap(stages, tl, hasTiming) {
+  const tStart = tl.mainStart;
+  const tEnd = Math.max(tStart + 0.4, tl.mainEnd);
+  if (!hasTiming || stages.n <= 1) {
+    return [[tStart, 0], [tEnd, 1]];
+  }
+  const raw = [[tStart, 0]];
+  const push = (t, u) => {
+    const ct = clamp(t, tStart, tEnd);
+    raw.push([ct, clamp(u, 0, 1)]);
+  };
+
+  const a0 = stages.stageA[0];
+  const a1 = stages.stageA[1];
+  const b0 = stages.stageB[0];
+  const cStart = stages.lockupStartSec;
+  const tStep = stages.stepZoomSec;
+  const tFlash = stages.flashSec;
+
+  if (a0) push(a0.startSec, 0.093);
+  if (a1) push(a1.startSec, 0.190);
+
+  if (b0) {
+    const prevA = a1 ? a1.startSec : (a0 ? a0.startSec : tStart);
+    const spanAB = Math.max(0.25, b0.startSec - prevA);
+    // Hold camera steady beside cover, then launch a snappy downward whip-pan into Group 1
+    const panDur = clamp(spanAB * 0.42, 0.32, 1.15);
+    const tPanStart = Math.max(prevA + 0.12, b0.startSec - panDur);
+    push(tPanStart, 0.259);
+    push(b0.startSec - Math.min(0.10, panDur * 0.2), 0.358);
+    push(b0.startSec + Math.min(0.14, Math.max(0.05, (cStart - b0.startSec) * 0.12)), 0.415);
+  }
+
+  push(cStart, 0.578);
+  push(tStep, 0.692);
+
+  // Keep white flash build-up sharp (~0.45s) and golden fade crisp (~0.85s) regardless of line length
+  const preFlashRamp = clamp((tFlash - tStep) * 0.42, 0.16, 0.50);
+  push(tFlash - preFlashRamp, 0.785);
+  push(tFlash, 0.860);
+  const postGoldFade = clamp((tEnd - tFlash) * 0.56, 0.22, 0.95);
+  push(tFlash + postGoldFade, 0.945);
+  push(tEnd, 1.0);
+
+  // Enforce strict monotonic increase in both t and u (protects against ultra-short/overlapping lines)
+  const anchors = [];
+  for (let i = 0; i < raw.length; i++) {
+    const [t, u] = raw[i];
+    if (!anchors.length) {
+      anchors.push([t, u]);
+      continue;
+    }
+    const prev = anchors[anchors.length - 1];
+    if (u <= prev[1] + 1e-4) continue;
+    const nt = Math.max(prev[0] + 0.008, t);
+    anchors.push([Math.min(tEnd, nt), u]);
+  }
+  if (anchors[anchors.length - 1][0] < tEnd - 1e-4) {
+    anchors.push([tEnd, 1]);
+  } else {
+    anchors[anchors.length - 1][1] = 1;
+  }
+  return anchors;
+}
+
+export function evalMographU(anchors, absAudioSec) {
+  if (!anchors || !anchors.length) return 0;
+  if (absAudioSec <= anchors[0][0]) return anchors[0][1];
+  const last = anchors[anchors.length - 1];
+  if (absAudioSec >= last[0]) return last[1];
+  for (let i = 1; i < anchors.length; i++) {
+    const a = anchors[i - 1];
+    const b = anchors[i];
+    if (absAudioSec <= b[0]) {
+      const span = b[0] - a[0];
+      if (span <= 1e-6) return b[1];
+      return a[1] + ((absAudioSec - a[0]) / span) * (b[1] - a[1]);
+    }
+  }
+  return last[1];
 }
 
 function wrapMicroLines(ctx, text, maxW, maxLines = 3) {
@@ -606,10 +851,12 @@ function drawBlurredBgGlyph(ctx, spriteCache, key, text, x, y, sc, rotDeg, color
 function drawWorld3D(ctx, {
   W, H, isSq, coverImg, meta,
   u, mainDur, bass,
+  absAudioSec = NaN, hasTiming = false, tl = null,
   palette, glyphs, stages,
   showBgType, showFlash,
   spriteCache, staticMode
 }) {
+  const syncedMode = Boolean(!staticMode && hasTiming && tl && stages.n > 1 && Number.isFinite(absAudioSec));
   const U = isSq ? Math.min(W / REF_W, H / REF_H) * 1.08 : W / REF_W;
   const cam = staticMode
     ? { x: REF_W * 0.5, y: 420, z: 185, rotRad: 0 }
@@ -790,7 +1037,7 @@ function drawWorld3D(ctx, {
     }
     if (frontP) {
       const fSz = 540 * 1.18 * 0.476852 * frontP.sc * bassBump;
-      const revealRaw = staticMode ? 1 : CB_STRIPE_IN(clamp(heroU / 0.253751, 0, 1));
+      const revealRaw = staticMode ? 1 : CB_STRIPE_IN(clamp(heroU / (syncedMode ? 0.195 : 0.253751), 0, 1));
       ctx.save();
       ctx.translate(frontP.sx, frontP.sy);
       ctx.rotate(cam.rotRad);
@@ -805,14 +1052,34 @@ function drawWorld3D(ctx, {
   // 7. Stage A: side lyrics beside the cover (6349785 "ilove2" + 6349786 "get2on")
   if (!staticMode) {
     const a0 = stages.stageA[0];
-    if (a0 && u >= 0.092 && u <= 0.232) {
-      const lu = clamp((u - 0.093) / 0.134, 0, 1);
+    const a1 = stages.stageA[1];
+    const b0Start = stages.stageB[0] ? stages.stageB[0].startSec : (tl ? tl.mainEnd : 1e9);
+    const a0Next = a1 ? a1.startSec : b0Start;
+    const a0End = syncedMode ? Math.max(a0.startSec + 0.45, Math.min(a0Next, a0.endSec + 0.8)) : 0;
+    const a0Visible = a0 && (syncedMode
+      ? (absAudioSec >= a0.startSec - 0.04 && absAudioSec <= a0End + 0.16)
+      : (u >= 0.092 && u <= 0.232));
+    if (a0Visible) {
       const p = projectPoint(-186.42, -43.45, -189.75, cam, W, H, U);
       if (p) {
-        const riseP = clamp(lu / 0.486644, 0, 1);
-        const stripeIn = CB_STRIPE_IN(clamp(lu / 0.486644, 0, 1));
-        const stripeOut = lu > 0.486644 ? clamp(1 - (lu - 0.486644) / 0.513356, 0, 1) : 1;
-        const reveal = Math.min(stripeIn, stripeOut);
+        let riseP;
+        let reveal;
+        if (syncedMode) {
+          const span0 = Math.max(0.35, a0End - a0.startSec);
+          const inDur = clamp(span0 * 0.30, 0.22, 0.52);
+          const outDur = clamp(span0 * 0.18, 0.14, 0.30);
+          riseP = clamp((absAudioSec - a0.startSec) / inDur, 0, 1);
+          const sIn = CB_STRIPE_IN(riseP);
+          const outStart = a0End - outDur * 0.55;
+          const sOut = absAudioSec > outStart ? clamp(1 - (absAudioSec - outStart) / outDur, 0, 1) : 1;
+          reveal = Math.min(sIn, sOut);
+        } else {
+          const lu = clamp((u - 0.093) / 0.134, 0, 1);
+          riseP = clamp(lu / 0.486644, 0, 1);
+          const stripeIn = CB_STRIPE_IN(riseP);
+          const stripeOut = lu > 0.486644 ? clamp(1 - (lu - 0.486644) / 0.513356, 0, 1) : 1;
+          reveal = Math.min(stripeIn, stripeOut);
+        }
         const fSz = Math.max(12, AM_BASE_FONT * 0.72 * p.sc);
         ctx.save();
         ctx.translate(p.sx, p.sy);
@@ -834,13 +1101,21 @@ function drawWorld3D(ctx, {
       }
     }
 
-    const a1 = stages.stageA[1];
-    if (a1 && u >= 0.188 && u <= 0.535) {
-      const lu = clamp((u - 0.190) / 0.343, 0, 1);
-      const vis = amBlinkVisible(lu * mainDur * 0.34, evalKf(KF_BLINK_LINE2, lu));
+    const a1End = syncedMode && a1 ? Math.max(a1.startSec + 0.45, Math.min(b0Start, a1.endSec + 1.2)) : 0;
+    const a1Visible = a1 && (syncedMode
+      ? (absAudioSec >= a1.startSec - 0.03 && absAudioSec <= a1End + 0.18)
+      : (u >= 0.188 && u <= 0.535));
+    if (a1Visible) {
+      const span1 = syncedMode ? Math.max(0.35, a1End - a1.startSec) : Math.max(0.35, mainDur * 0.343);
+      const el1 = syncedMode ? (absAudioSec - a1.startSec) : (u - 0.190) * mainDur;
+      const lu = clamp(el1 / span1, 0, 1);
+      const blinkU1 = syncedMode ? clamp(el1 / Math.min(span1, 1.8), 0, 1) : lu;
+      const vis = amBlinkVisible(el1, evalKf(KF_BLINK_LINE2, blinkU1));
       const p = projectPoint(-178.60, -86.24, -189.75, cam, W, H, U);
       if (vis && p) {
-        const reveal = CB_STRIPE_IN(clamp(lu / 0.19015, 0, 1));
+        const reveal = syncedMode
+          ? CB_STRIPE_IN(clamp(el1 / clamp(span1 * 0.24, 0.18, 0.45), 0, 1))
+          : CB_STRIPE_IN(clamp(lu / 0.19015, 0, 1));
         const fSz = Math.max(12, AM_BASE_FONT * 0.72 * p.sc);
         ctx.save();
         ctx.translate(p.sx, p.sy);
@@ -864,69 +1139,126 @@ function drawWorld3D(ctx, {
   }
 
   // 8. Stage B: Group 1 staggered 3-part diagonal lyric (6349799, u=0.358..0.582, cycles middle lines)
-  if (!staticMode && u >= 0.352 && u <= 0.586 && stages.stageB.length) {
-    const grpU = clamp((u - 0.3582) / 0.2238, 0, 1);
+  const bStartAll = stages.stageB.length ? stages.stageB[0].startSec : 1e9;
+  const bEndAll = stages.lockupStartSec;
+  const bVisible = !staticMode && stages.stageB.length && (syncedMode
+    ? (absAudioSec >= bStartAll - 0.06 && absAudioSec <= bEndAll + 0.06)
+    : (u >= 0.352 && u <= 0.586));
+  if (bVisible) {
     const countB = stages.stageB.length;
-    const slot = Math.min(countB - 1, Math.floor(grpU * countB));
-    const slotU = countB === 1 ? grpU : (grpU * countB - slot);
+    let slot = 0;
+    let slotU = 0;
+    let slotElapsed = 0;
+    let slotDur = 1;
+    let slotStart = 0;
+    let slotEnd = 1;
+    if (syncedMode) {
+      for (let i = 0; i < countB; i++) {
+        if (absAudioSec >= stages.stageB[i].startSec - 0.05) slot = i;
+      }
+      slotStart = stages.stageB[slot].startSec;
+      slotEnd = slot + 1 < countB ? stages.stageB[slot + 1].startSec : bEndAll;
+      slotDur = Math.max(0.35, slotEnd - slotStart);
+      slotElapsed = absAudioSec - slotStart;
+      slotU = clamp(slotElapsed / slotDur, 0, 1);
+    } else {
+      const grpU = clamp((u - 0.3582) / 0.2238, 0, 1);
+      slot = Math.min(countB - 1, Math.floor(grpU * countB));
+      slotU = countB === 1 ? grpU : (grpU * countB - slot);
+      slotDur = Math.max(0.35, (mainDur * 0.2238) / countB);
+      slotElapsed = slotU * slotDur;
+    }
     const entry = stages.stageB[slot];
-    const [p1Txt, p2Txt, p3Txt] = splitThreeChunks(entry.text);
+    const { parts: [p1Txt, p2Txt, p3Txt], sec2, sec3 } = splitThreeChunks(entry.text, entry.item);
 
-    const vis = amBlinkVisible(slotU * mainDur * 0.22 / countB, evalKf(KF_BLINK_GRP1, slotU));
+    const blinkUg = syncedMode ? clamp(slotElapsed / Math.min(slotDur, 1.6), 0, 1) : slotU;
+    const vis = amBlinkVisible(slotElapsed, evalKf(KF_BLINK_GRP1, blinkUg));
     const pGrp = projectPoint(19.65, 870.31, -402.81, cam, W, H, U);
     if (vis && pGrp) {
-      const exitWipe = slotU > 0.742371
-        ? 1 - CB_STRIPE_OUT(clamp((slotU - 0.742371) / 0.257629, 0, 1))
-        : 1;
+      let exitWipe = 1;
+      if (syncedMode) {
+        const exitDur = clamp(slotDur * 0.16, 0.14, 0.28);
+        const rem = slotEnd - absAudioSec;
+        if (rem < exitDur) exitWipe = 1 - CB_STRIPE_OUT(clamp(1 - rem / exitDur, 0, 1));
+      } else if (slotU > 0.742371) {
+        exitWipe = 1 - CB_STRIPE_OUT(clamp((slotU - 0.742371) / 0.257629, 0, 1));
+      }
       const fSz = Math.max(14, AM_BASE_FONT * 0.8105 * pGrp.sc);
       ctx.save();
       ctx.translate(pGrp.sx, pGrp.sy);
       ctx.rotate(cam.rotRad);
       ctx.font = `500 ${fSz.toFixed(1)}px ${FONT_BODY}`;
-      const w1 = measureTracked(ctx, p1Txt, -fSz * 0.08);
-      const w2 = measureTracked(ctx, p2Txt, -fSz * 0.08);
-      const w3 = measureTracked(ctx, p3Txt, -fSz * 0.08);
-      const gap = fSz * 0.22;
+      const w1 = measureTracked(ctx, p1Txt, -fSz * 0.06);
+      const w2 = measureTracked(ctx, p2Txt, -fSz * 0.06);
+      const w3 = measureTracked(ctx, p3Txt, -fSz * 0.06);
+      const gap = fSz * 0.36;
       const totW = w1 + (w2 ? gap + w2 : 0) + (w3 ? gap + w3 : 0);
-      const maxSpan = 360 * pGrp.sc;
+      const maxSpan = 375 * pGrp.sc;
       const fit = totW > maxSpan ? maxSpan / totW : 1;
       ctx.scale(fit, fit);
 
-      drawWithDiagonalStripes(ctx, 0, 0, totW + 80, fSz * 3.6, exitWipe, 10, 45, () => {
+      const t2 = syncedMode
+        ? (Number.isFinite(sec2) ? clamp(sec2, slotStart + 0.08, slotEnd - 0.20) : (slotStart + slotDur * 0.18))
+        : 0;
+      const t3 = syncedMode
+        ? (Number.isFinite(sec3) ? clamp(sec3, t2 + 0.08, slotEnd - 0.16) : (slotStart + slotDur * 0.46))
+        : 0;
+
+      drawWithDiagonalStripes(ctx, 0, 0, totW + 90, fSz * 3.8, exitWipe, 10, 45, () => {
         ctx.fillStyle = hexToRgba(activeAccent, pGrp.fade);
         // Chunk 1: left-upper, diagonal stripes reveal (6349794)
         const x1 = -totW * 0.5 + w1 * 0.5;
         const y1 = -fSz * 0.34;
-        const rev1 = CB_STRIPE_IN(clamp(slotU / 0.291646, 0, 1));
-        drawWithDiagonalStripes(ctx, x1, y1, w1 + 20, fSz * 1.8, rev1, 14, 45, () => {
-          drawTrackedText(ctx, p1Txt, x1, y1, -fSz * 0.08, { align: 'center' });
+        const rev1 = syncedMode
+          ? CB_STRIPE_IN(clamp(slotElapsed / clamp(slotDur * 0.22, 0.16, 0.38), 0, 1))
+          : CB_STRIPE_IN(clamp(slotU / 0.291646, 0, 1));
+        drawWithDiagonalStripes(ctx, x1, y1, w1 + 24, fSz * 1.9, rev1, 14, 45, () => {
+          drawTrackedText(ctx, p1Txt, x1, y1, -fSz * 0.06, { align: 'center' });
         });
 
         // Chunk 2: tilted +26.34 deg, diagonal slide from bottom-right (6349795)
-        if (p2Txt && slotU >= 0.067) {
-          const u2 = clamp((slotU - 0.067) / 0.933, 0, 1);
-          const pos2 = CB_GRP1_P2(clamp(u2 / 0.419839, 0, 1));
-          const op2 = CB_TXT_XFORM(clamp((u2 - 0.008579) / (0.402145 - 0.008579), 0, 1));
-          const x2 = x1 + w1 * 0.5 + gap * 0.6 + w2 * 0.5 + (1 - pos2) * 32.6 * pGrp.sc;
+        const show2 = p2Txt && (syncedMode ? absAudioSec >= t2 - 0.02 : slotU >= 0.067);
+        if (show2) {
+          let pos2;
+          let op2;
+          if (syncedMode) {
+            const p2In = clamp((absAudioSec - t2) / clamp(slotDur * 0.18, 0.16, 0.34), 0, 1);
+            pos2 = CB_GRP1_P2(p2In);
+            op2 = CB_TXT_XFORM(p2In);
+          } else {
+            const u2 = clamp((slotU - 0.067) / 0.933, 0, 1);
+            pos2 = CB_GRP1_P2(clamp(u2 / 0.419839, 0, 1));
+            op2 = CB_TXT_XFORM(clamp((u2 - 0.008579) / (0.402145 - 0.008579), 0, 1));
+          }
+          const x2 = x1 + w1 * 0.5 + gap * 0.95 + w2 * 0.5 + (1 - pos2) * 32.6 * pGrp.sc;
           const y2 = fSz * 0.24 + (1 - pos2) * 35.5 * pGrp.sc;
           ctx.save();
           ctx.translate(x2, y2);
           ctx.rotate(26.341463 * DEG);
           ctx.globalAlpha = pGrp.fade * op2;
-          drawTrackedText(ctx, p2Txt, 0, 0, -fSz * 0.08, { align: 'center' });
+          drawTrackedText(ctx, p2Txt, 0, 0, -fSz * 0.06, { align: 'center' });
           ctx.restore();
         }
 
         // Chunk 3: horizontal slide from right (6349796)
-        if (p3Txt && slotU >= 0.44) {
-          const u3 = clamp((slotU - 0.44) / 0.56, 0, 1);
-          const pos3 = CB_GRP1_P3(clamp(u3 / 0.741587, 0, 1));
-          const op3 = CB_GRP1_P3_OP(clamp(u3 / 0.741587, 0, 1));
+        const show3 = p3Txt && (syncedMode ? absAudioSec >= t3 - 0.02 : slotU >= 0.44);
+        if (show3) {
+          let pos3;
+          let op3;
+          if (syncedMode) {
+            const p3In = clamp((absAudioSec - t3) / clamp(slotDur * 0.18, 0.16, 0.34), 0, 1);
+            pos3 = CB_GRP1_P3(p3In);
+            op3 = CB_GRP1_P3_OP(p3In);
+          } else {
+            const u3 = clamp((slotU - 0.44) / 0.56, 0, 1);
+            pos3 = CB_GRP1_P3(clamp(u3 / 0.741587, 0, 1));
+            op3 = CB_GRP1_P3_OP(clamp(u3 / 0.741587, 0, 1));
+          }
           const x3 = totW * 0.5 - w3 * 0.5 + (1 - pos3) * 59.8 * pGrp.sc;
           const y3 = fSz * 0.34;
           ctx.save();
           ctx.globalAlpha = pGrp.fade * op3;
-          drawTrackedText(ctx, p3Txt, x3, y3, -fSz * 0.08, { align: 'center' });
+          drawTrackedText(ctx, p3Txt, x3, y3, -fSz * 0.06, { align: 'center' });
           ctx.restore();
         }
       });
@@ -935,22 +1267,36 @@ function drawWorld3D(ctx, {
   }
 
   // 9. Stage C: Group 2 hero editorial stacked lockup (6349805, u=0.578..1.0)
-  if (staticMode || u >= 0.575) {
+  const cVisible = staticMode || (syncedMode ? absAudioSec >= stages.lockupStartSec - 0.04 : u >= 0.575);
+  if (cVisible) {
     const g2U = staticMode ? 0.42 : clamp((u - 0.5784) / 0.4216, 0, 1);
     const pG2 = staticMode
       ? { sx: W * 0.5, sy: H * 0.675, sc: U * 1.48, fade: 1 }
       : projectPoint(-0.07, 877.46, 56.01, cam, W, H, U);
 
     if (pG2) {
-      const openWipe = staticMode ? 1 : CB_STRIPE_OPEN(clamp(g2U / 0.18136, 0, 1));
-      const { heroWord, subLeft, subTopA, subTopB, overlayText } = stages.lockup;
+      const openWipe = staticMode
+        ? 1
+        : (syncedMode
+          ? CB_STRIPE_OPEN(clamp((absAudioSec - stages.lockupStartSec) / clamp((stages.stepZoomSec - stages.lockupStartSec) * 0.24, 0.20, 0.46), 0, 1))
+          : CB_STRIPE_OPEN(clamp(g2U / 0.18136, 0, 1)));
+      const { heroWord, subLeft, subTopA, subTopB, subTopC, overlayText } = stages.lockup;
       const baseSc = pG2.sc;
       const heroSz = Math.max(20, AM_BASE_FONT * 2.085938 * baseSc);
       const subLSz = Math.max(11, AM_BASE_FONT * 0.6875 * baseSc);
       const subTSz = Math.max(10, AM_BASE_FONT * 0.572266 * baseSc);
 
       // Final horizontal smear ghosts (reproduces Rectangle 3 Copy offset+dblur at 13.33..13.41s)
-      const smearK = (!staticMode && showFlash && u >= 0.986) ? clamp((u - 0.986) / 0.014, 0, 1) : 0;
+      let smearK = 0;
+      if (!staticMode && showFlash) {
+        if (syncedMode) {
+          const smearDur = clamp((tl.mainEnd - stages.flashSec) * 0.14, 0.10, 0.20);
+          const remEnd = tl.mainEnd - absAudioSec;
+          if (remEnd < smearDur) smearK = clamp(1 - remEnd / smearDur, 0, 1);
+        } else if (u >= 0.986) {
+          smearK = clamp((u - 0.986) / 0.014, 0, 1);
+        }
+      }
       const passes = smearK > 0.02
         ? [
           { dx: -smearK * W * 0.14, a: 0.20, sx: 1 + smearK * 0.55 },
@@ -983,21 +1329,44 @@ function drawWorld3D(ctx, {
             drawTrackedText(ctx, subLeft, leftAnchor, 54 * baseSc, -subLSz * 0.05, { align: 'left' });
           }
 
-          // Top-right phrase swap ("be way" -> blink -> "too strong" at g2U = 0.265)
-          const showA = !staticMode && g2U < 0.265;
-          const showB = staticMode || g2U >= 0.256;
-          const topX = Math.max(-heroW * 0.08, 34 * baseSc - measureTracked(ctx, subTopB || subTopA, -subTSz * 0.05) * 0.22);
+          // Top-right phrase swap (lineA -> blink at stepZoomSec -> lineB part1 -> flash swap -> part2)
           ctx.font = `500 ${subTSz.toFixed(1)}px ${FONT_BODY}`;
-          if (showA && subTopA) {
-            const uA = clamp(g2U / 0.265, 0, 1);
-            if (amBlinkVisible(uA * mainDur * 0.11, evalKf(KF_BLINK_TOP_OUT, uA))) {
-              drawTrackedText(ctx, subTopA, topX, -42 * baseSc, -subTSz * 0.05, { align: 'left' });
+          const activeTopB = (staticMode || (syncedMode ? absAudioSec >= stages.flashSec : u >= 0.860))
+            ? (subTopC || subTopB)
+            : subTopB;
+          const topX = Math.max(-heroW * 0.08, 34 * baseSc - measureTracked(ctx, activeTopB || subTopB || subTopA, -subTSz * 0.05) * 0.22);
+          if (staticMode) {
+            const stTop = subTopC || subTopB || subTopA;
+            if (stTop) drawTrackedText(ctx, stTop, topX, -42 * baseSc, -subTSz * 0.05, { align: 'left' });
+          } else if (syncedMode) {
+            const tStep = stages.stepZoomSec;
+            const cSpanA = Math.max(0.25, tStep - stages.lockupStartSec);
+            if (absAudioSec < tStep + 0.04 && subTopA) {
+              const uA = clamp((absAudioSec - stages.lockupStartSec) / cSpanA, 0, 1);
+              if (amBlinkVisible(absAudioSec - stages.lockupStartSec, evalKf(KF_BLINK_TOP_OUT, uA))) {
+                drawTrackedText(ctx, subTopA, topX, -42 * baseSc, -subTSz * 0.05, { align: 'left' });
+              }
             }
-          }
-          if (showB && subTopB) {
-            const uB = staticMode ? 1 : clamp((g2U - 0.256) / 0.744, 0, 1);
-            if (staticMode || amBlinkVisible(uB * mainDur * 0.31, evalKf(KF_BLINK_TOP_IN, uB))) {
-              drawTrackedText(ctx, subTopB, topX, -42 * baseSc, -subTSz * 0.05, { align: 'left' });
+            if (absAudioSec >= tStep - 0.03 && activeTopB) {
+              const elB = absAudioSec - tStep;
+              const uB = clamp(elB / Math.max(0.35, stages.flashSec - tStep), 0, 1);
+              const blinkB = absAudioSec >= stages.flashSec ? true : amBlinkVisible(elB, evalKf(KF_BLINK_TOP_IN, uB));
+              if (blinkB) drawTrackedText(ctx, activeTopB, topX, -42 * baseSc, -subTSz * 0.05, { align: 'left' });
+            }
+          } else {
+            const showA = g2U < 0.265;
+            const showB = g2U >= 0.256;
+            if (showA && subTopA) {
+              const uA = clamp(g2U / 0.265, 0, 1);
+              if (amBlinkVisible(uA * mainDur * 0.11, evalKf(KF_BLINK_TOP_OUT, uA))) {
+                drawTrackedText(ctx, subTopA, topX, -42 * baseSc, -subTSz * 0.05, { align: 'left' });
+              }
+            }
+            if (showB && activeTopB) {
+              const uB = clamp((g2U - 0.256) / 0.744, 0, 1);
+              if (amBlinkVisible(uB * mainDur * 0.31, evalKf(KF_BLINK_TOP_IN, uB))) {
+                drawTrackedText(ctx, activeTopB, topX, -42 * baseSc, -subTSz * 0.05, { align: 'left' });
+              }
             }
           }
         });
@@ -1005,9 +1374,12 @@ function drawWorld3D(ctx, {
       }
 
       // 10. Close-up crisp overlay lyric nested over giant hero word (6349811, u=0.858..1.0)
-      if (!staticMode && u >= 0.858 && overlayText) {
-        const ovU = clamp((u - 0.8582) / 0.1418, 0, 1);
-        const vis = amBlinkVisible(ovU * mainDur * 0.14, evalKf(KF_BLINK_OVER, ovU));
+      const ovActive = !staticMode && overlayText && (syncedMode ? absAudioSec >= stages.flashSec - 0.02 : u >= 0.858);
+      if (ovActive) {
+        const ovDur = syncedMode ? Math.max(0.35, tl.mainEnd - stages.flashSec) : Math.max(0.35, mainDur * 0.1418);
+        const ovElapsed = syncedMode ? (absAudioSec - stages.flashSec) : (u - 0.8582) * mainDur;
+        const ovU = clamp(ovElapsed / ovDur, 0, 1);
+        const vis = amBlinkVisible(ovElapsed, evalKf(KF_BLINK_OVER, ovU));
         const pOv = projectPoint(68.92, 888.21, 5.04, cam, W, H, U);
         if (vis && pOv) {
           const ovSz = Math.max(12, AM_BASE_FONT * 0.245 * pOv.sc);
@@ -1036,8 +1408,13 @@ function drawWorld3D(ctx, {
       }
 
       // 11. Tiny rotating hollow square/diamond below hero text (6349812, -65.85 deg -> 0 deg)
-      if (staticMode || u >= 0.858) {
-        const sqU = staticMode ? 0.52 : clamp((u - 0.8582) / 0.1418, 0, 1);
+      const sqActive = staticMode || (syncedMode ? absAudioSec >= stages.flashSec - 0.02 : u >= 0.858);
+      if (sqActive) {
+        const sqU = staticMode
+          ? 0.52
+          : (syncedMode
+            ? clamp((absAudioSec - stages.flashSec) / Math.max(0.35, tl.mainEnd - stages.flashSec), 0, 1)
+            : clamp((u - 0.8582) / 0.1418, 0, 1));
         const pSq = staticMode
           ? { sx: W * 0.54, sy: H * 0.785, sc: U * 3.8, fade: 1 }
           : projectPoint(50.08, 929.58, -85.25, cam, W, H, U);
@@ -1108,6 +1485,7 @@ export function createSession(env) {
     W, H, isSq, coverImg, track,
     items = [], clipStart = 0, clipDur = 12,
     hasTiming = false, isMobile = false,
+    lyricOffsetSec = 0,
     options = {}
   } = env;
 
@@ -1118,9 +1496,20 @@ export function createSession(env) {
   const showFlash = options.flash !== false;
 
   const norm = normalizeLines(items, meta.title);
+  const rawLastEnd = getRawItemEndSec(norm[norm.length - 1]);
   const timings = buildLineTimings(norm, clipStart, clipDur, hasTiming);
-  const tl = resolveMographTimeline(clipStart, clipDur, { intro: showIntro, outro: showOutro });
+  const firstLyricSec = timings[0]?.startSec;
+  const lastLyricSec = Number.isFinite(rawLastEnd) ? rawLastEnd : timings[timings.length - 1]?.endSec;
+  const tl = resolveMographTimeline(clipStart, clipDur, {
+    intro: showIntro,
+    outro: showOutro,
+    hasTiming,
+    firstLyricSec,
+    lastLyricSec,
+    lyricOffsetSec
+  });
   const stages = resolveMographStages(norm, timings, meta, tl);
+  const timeMap = buildMographTimeMap(stages, tl, hasTiming);
   const palette = resolvePalette(options.accent || 'sage', coverImg);
   const glyphs = buildBgGlyphs(meta);
   const spriteCache = createSpriteCache({ isMobile });
@@ -1166,10 +1555,11 @@ export function createSession(env) {
 
       // Phase 3: Main 3D perspective kinetic mograph world (4.47..13.40s)
       if (absAudioSec < tl.mainEnd || !showOutro) {
-        const u = clamp((absAudioSec - tl.mainStart) / Math.max(0.4, tl.mainDur), 0, 1);
+        const u = evalMographU(timeMap, absAudioSec);
         drawWorld3D(ctx, {
           W, H, isSq, coverImg, meta,
           u, mainDur: tl.mainDur, bass,
+          absAudioSec, hasTiming, tl,
           palette, glyphs, stages,
           showBgType, showFlash,
           spriteCache, staticMode: false

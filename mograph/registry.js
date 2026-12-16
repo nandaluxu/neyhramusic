@@ -165,7 +165,7 @@ export const SCENES_META = [
       {
         key: 'intro',
         label: 'Intro Sampul',
-        desc: 'Buka video dengan teks kecil dan kartu sampul memantul',
+        desc: 'Buka video dengan teks kecil dan kartu sampul memantul sebelum lirik pertama',
         type: 'toggle',
         default: true
       },

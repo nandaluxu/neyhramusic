@@ -3702,8 +3702,13 @@
         (Number.isFinite(lastItem.endSec) && lastItem.endSec > (Number(lastItem.startSec) || 0)) ? Number(lastItem.endSec) : NaN
       ].filter((v) => Number.isFinite(v) && v > (firstStart + offsetSec));
       const lastEnd = (endCandidates.length ? Math.max(...endCandidates) : ((Number(lastItem.startSec) || (firstStart + offsetSec)) + 3.2)) - offsetSec;
-      clipStart = Math.max(0, firstStart - 0.35);
-      clipDur = Math.max(6, Math.min(60, (lastEnd - clipStart) + 1.5));
+      const isMographStyleClip = styleId === 'mograph';
+      const mgIntroOn = isMographStyleClip && sceneOptions?.intro !== false;
+      const mgOutroOn = isMographStyleClip && sceneOptions?.outro !== false;
+      const leadInSec = isMographStyleClip ? (mgIntroOn ? 3.4 : 0.65) : 0.35;
+      const tailOutSec = isMographStyleClip ? (mgOutroOn ? 2.1 : 0.9) : 1.5;
+      clipStart = Math.max(0, firstStart - leadInSec);
+      clipDur = Math.max(6, Math.min(60, (lastEnd - clipStart) + tailOutSec));
     } else {
       clipDur = Math.max(8, Math.min(36, items.length * 3.2));
     }
