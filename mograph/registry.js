@@ -139,6 +139,60 @@ export const SCENES_META = [
     ]
   },
   {
+    id: 'mograph',
+    name: 'Mograph',
+    badge: 'Baru',
+    wordSyncedOnly: false,
+    isMograph: true,
+    verifiedOnly: true,
+    fixedTheme: true,
+    supportsIsland: false,
+    options: [
+      {
+        key: 'accent',
+        label: 'Warna Aksen',
+        desc: 'Pilih warna utama teks dan garis di atas latar studio',
+        type: 'segmented',
+        stack: true,
+        default: 'sage',
+        choices: [
+          { value: 'sage', label: 'Hijau' },
+          { value: 'cover', label: 'Sampul' },
+          { value: 'blue', label: 'Biru' },
+          { value: 'rose', label: 'Merah Muda' }
+        ]
+      },
+      {
+        key: 'intro',
+        label: 'Intro Sampul',
+        desc: 'Buka video dengan teks kecil dan kartu sampul memantul',
+        type: 'toggle',
+        default: true
+      },
+      {
+        key: 'bgType',
+        label: 'Teks Latar Besar',
+        desc: 'Tampilkan huruf besar buram dan garis tepi di kedalaman latar',
+        type: 'toggle',
+        default: true
+      },
+      {
+        key: 'flash',
+        label: 'Kilatan Transisi',
+        desc: 'Tambahkan kilatan cahaya hangat keemasan dan sapuan akhir',
+        type: 'toggle',
+        default: true
+      },
+      {
+        key: 'outro',
+        label: 'Layar Penutup',
+        desc: 'Akhiri video dengan teks judul kecil di tengah layar bersih',
+        type: 'toggle',
+        default: true
+      }
+    ]
+  },
+  {
     id: 'ui_player_card',
     name: 'UI Player',
     wordSyncedOnly: false,
@@ -375,6 +429,7 @@ const META_MAP = new Map(SCENES_META.map((m) => [m.id, m]));
 const LOADERS = {
   ui_mix: () => import('./scenes/ui-mix.js'),
   ui_story: () => import('./scenes/ui-story.js'),
+  mograph: () => import('./scenes/mograph.js'),
   ui_player_card: () => import('./scenes/ui-player-card.js'),
   ui_toast_stack: () => import('./scenes/ui-toast-stack.js'),
   ui_search_prompt: () => import('./scenes/ui-search-prompt.js'),
