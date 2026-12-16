@@ -164,6 +164,20 @@ export const SCENES_META = [
         ]
       },
       {
+        key: 'motion',
+        label: 'Variasi Gerak',
+        desc: 'Pilih pola perpindahan dan komposisi teks sepanjang video',
+        type: 'segmented',
+        stack: true,
+        default: 'auto',
+        choices: [
+          { value: 'auto', label: 'Campur' },
+          { value: 'dynamic', label: 'Dinamis' },
+          { value: 'calm', label: 'Tenang' },
+          { value: 'classic', label: 'Klasik' }
+        ]
+      },
+      {
         key: 'intro',
         label: 'Intro Sampul',
         desc: 'Buka video dengan teks kecil dan kartu sampul memantul sebelum lirik pertama',

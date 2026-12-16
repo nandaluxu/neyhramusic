@@ -179,8 +179,112 @@ export function evalNullChain(u) {
   return { x, y, z, rotRad: rotDeg * DEG };
 }
 
+// Deterministic hash for stateless, rewind-safe choreography variation per track
+function hashMotionSeed(str) {
+  let h = 2166136261 >>> 0;
+  const s = String(str || 'mograph');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h;
+}
+
+const STAGE_B_VARIANT_COUNT = 6;
+// Per-variant camera poses & sweeps during Stage B (0=Diagonal, 1=SplitStack, 2=BoxPill, 3=Cascade, 4=MaskCurtain, 5=CrossTilt)
+const STAGE_B_POSES = [
+  { dx: 0, dy: 0, dz: 0, rot: 0, sx: -16, sy: -6, sz: -32, sr: 1.1 },
+  { dx: -12, dy: 18, dz: -46, rot: 1.6, sx: 14, sy: -26, sz: -44, sr: -2.4 },
+  { dx: 10, dy: -10, dz: -68, rot: -1.4, sx: -18, sy: 8, sz: -52, sr: 1.8 },
+  { dx: 28, dy: 24, dz: -36, rot: -0.9, sx: -48, sy: -36, sz: -42, sr: 1.5 },
+  { dx: -26, dy: 6, dz: -52, rot: 0.7, sx: 46, sy: -10, sz: -36, sr: -1.4 },
+  { dx: 6, dy: -14, dz: -28, rot: -2.5, sx: -12, sy: 18, sz: -64, sr: 3.6 }
+];
+
+// Build deterministic motion choreography across Intro (3), Stage A (3 + cover flip), Stage B (6), Stage C (3), Outro (3)
+export function buildMographMotionPlan(meta, lineCount = 4, mode = 'auto') {
+  const m = (mode === 'classic' || mode === 'dynamic' || mode === 'calm') ? mode : 'auto';
+  const slots = Math.max(1, Math.min(10, Number(lineCount) || 4));
+  if (m === 'classic') {
+    return {
+      mode: 'classic',
+      amp: 0.72,
+      introStyle: 0,
+      aFlip: false,
+      aStartRight: false,
+      aStyles: [0, 0],
+      bSeq: Array.from({ length: slots }, () => 0),
+      cStyle: 0,
+      outroStyle: 0
+    };
+  }
+  const seed = hashMotionSeed(`${meta?.title || ''}|${meta?.artist || ''}|${slots}|${m}`);
+  let pool;
+  if (m === 'dynamic') pool = [1, 2, 5, 3, 4, 0];
+  else if (m === 'calm') pool = [4, 1, 3, 0, 2, 5];
+  else {
+    pool = [0, 1, 2, 3, 4, 5];
+    let st = seed || 1;
+    for (let i = pool.length - 1; i > 0; i--) {
+      st = (Math.imul(st, 1664525) + 1013904223) >>> 0;
+      const j = st % (i + 1);
+      const tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+    }
+  }
+  const offset = seed % pool.length;
+  const bSeq = [];
+  for (let i = 0; i < slots; i++) {
+    let pick = pool[(offset + i) % pool.length];
+    if (i > 0 && pick === bSeq[i - 1]) pick = (pick + 1) % STAGE_B_VARIANT_COUNT;
+    bSeq.push(pick);
+  }
+  const a0Style = seed % 3;
+  const a1Style = (a0Style + 1 + ((seed >>> 3) & 1)) % 3;
+  return {
+    mode: m,
+    amp: m === 'dynamic' ? 1.32 : (m === 'calm' ? 0.58 : 1.0),
+    introStyle: (seed >>> 1) % 3,
+    aFlip: true,
+    aStartRight: Boolean((seed >>> 2) & 1),
+    aStyles: [a0Style, a1Style],
+    bSeq,
+    cStyle: m === 'dynamic' ? ((seed >>> 4) % 2) + 1 : (m === 'calm' ? ((seed >>> 4) % 2) : (seed >>> 4) % 3),
+    outroStyle: (seed >>> 6) % 3
+  };
+}
+
+// Compute active Stage B slot state (shared cleanly between camera choreography & renderer)
+function resolveStageBState(stages, syncedMode, absAudioSec, u, mainDur) {
+  const countB = stages.stageB.length;
+  if (!countB) return null;
+  const bEndAll = stages.lockupStartSec;
+  let slot = 0;
+  let slotU = 0;
+  let slotElapsed = 0;
+  let slotDur = 1;
+  let slotStart = 0;
+  let slotEnd = 1;
+  if (syncedMode) {
+    for (let i = 0; i < countB; i++) {
+      if (absAudioSec >= stages.stageB[i].startSec - 0.05) slot = i;
+    }
+    slotStart = stages.stageB[slot].startSec;
+    slotEnd = slot + 1 < countB ? stages.stageB[slot + 1].startSec : bEndAll;
+    slotDur = Math.max(0.35, slotEnd - slotStart);
+    slotElapsed = absAudioSec - slotStart;
+    slotU = clamp(slotElapsed / slotDur, 0, 1);
+  } else {
+    const grpU = clamp((u - 0.3582) / 0.2238, 0, 1);
+    slot = Math.min(countB - 1, Math.floor(grpU * countB));
+    slotU = countB === 1 ? grpU : (grpU * countB - slot);
+    slotDur = Math.max(0.35, (mainDur * 0.2238) / countB);
+    slotElapsed = slotU * slotDur;
+  }
+  return { countB, slot, slotU, slotElapsed, slotDur, slotStart, slotEnd };
+}
+
 // Smooth, continuous 3D camera derived from the 8-null XML layout:
-// replaces hard 1-frame STEP_HOLD teleports & dead-flat plateaus with silky whip-zooms and nonstop drift.
+// replaces hard 1-frame STEP_HOLD teleports & dead-flat plateaus with silky whip-zooms, per-slot choreography & nonstop drift.
 function smoothSeg(v, t0, t1, easeFn, a, b) {
   if (v <= t0) return a;
   if (v >= t1) return b;
@@ -188,8 +292,11 @@ function smoothSeg(v, t0, t1, easeFn, a, b) {
   return a + (b - a) * (easeFn ? easeFn(k) : k);
 }
 
-function evalFluidNullChain(u, ct, { syncedMode, stages, tl, mainDur, hasIntroLead }) {
+function evalFluidNullChain(u, ct, { syncedMode, stages, tl, mainDur, hasIntroLead, motionPlan, stageBState }) {
   const t = clamp(u, 0, 1.0);
+  const amp = motionPlan ? motionPlan.amp : 1.0;
+  const cStyle = motionPlan ? motionPlan.cStyle : 0;
+
   // 1. Entry pull-back: match Phase 2 handoff seamlessly when intro ran, slightly punchier otherwise
   const z1Start = hasIntroLead ? -520 : -680;
   const r1Start = hasIntroLead ? -4.8 : -7.2;
@@ -209,50 +316,97 @@ function evalFluidNullChain(u, ct, { syncedMode, stages, tl, mainDur, hasIntroLe
   // 4. Replace STEP_HOLD teleports (Nol 7 @ 0.692 & Nol 8 @ 0.860) with silky whip-zoom transitions
   const tStepRef = syncedMode ? stages.stepZoomSec : (tl ? tl.mainStart + mainDur * 0.692 : mainDur * 0.692);
   const tFlashRef = syncedMode ? stages.flashSec : (tl ? tl.mainStart + mainDur * 0.860 : mainDur * 0.860);
+  const stepDur = motionPlan?.mode === 'dynamic' ? 0.36 : (motionPlan?.mode === 'calm' ? 0.56 : 0.44);
+  const flashDur = motionPlan?.mode === 'dynamic' ? 0.40 : (motionPlan?.mode === 'calm' ? 0.60 : 0.48);
   const stepP = syncedMode
-    ? CB_WHIP_ZOOM(clamp((ct - (tStepRef - 0.04)) / 0.44, 0, 1))
+    ? CB_WHIP_ZOOM(clamp((ct - (tStepRef - 0.04)) / stepDur, 0, 1))
     : CB_WHIP_ZOOM(clamp((t - 0.668) / 0.055, 0, 1));
   const flashP = syncedMode
-    ? CB_WHIP_ZOOM(clamp((ct - (tFlashRef - 0.03)) / 0.48, 0, 1))
+    ? CB_WHIP_ZOOM(clamp((ct - (tFlashRef - 0.03)) / flashDur, 0, 1))
     : CB_WHIP_ZOOM(clamp((t - 0.842) / 0.058, 0, 1));
 
   // Keep continuous drift after each whip-zoom instead of parking flat
   const postStepDrift = smooth01((t - 0.692) / 0.168);
   const nol7Z = lerp(371, 124, stepP) - postStepDrift * 112;
 
-  // Frame close-up punchy (~3.0x) without slicing off heroWord letters on the left border
+  // Frame close-up punchy (~3.0x) without slicing off heroWord letters on the left border; vary arc by Stage C style
   const postFlashDrift = smooth01((t - 0.860) / 0.140);
-  const nol8X = lerp(540.07, 526.0, CB_FLOW_OUT(postFlashDrift));
+  const targetX = cStyle === 2 ? 558.0 : (cStyle === 1 ? 522.0 : 526.0);
+  const nol8X = lerp(540.07, targetX, CB_FLOW_OUT(postFlashDrift));
   const nol8Y = lerp(-166.55, -169.34, CB_FLOW_OUT(postFlashDrift));
   const nol8Z = lerp(-182.5, -488.0, flashP) - postFlashDrift * 42;
-  const nol8R = lerp(0, -1.65, flashP) * (1 - postFlashDrift * 0.78);
+  const cTiltPeak = cStyle === 2 ? 2.1 : (cStyle === 1 ? -2.2 : -1.65);
+  const cPreTilt = smooth01((t - 0.58) / 0.14) * (1 - flashP) * (cStyle === 2 ? -1.4 : (cStyle === 1 ? 1.1 : 0)) * amp;
+  const nol8R = cPreTilt + lerp(0, cTiltPeak * Math.min(1.2, amp), flashP) * (1 - postFlashDrift * 0.78);
 
-  // 5. Continuous subtle push-in during Stage A & Stage B + gentle nudge on a0->a1 swap
+  // 5. Continuous subtle push-in during Stage A & dynamic a0->a1 cover-flip glide
   const stageAU = smooth01(t / 0.30);
-  const stageBU = smooth01((t - 0.34) / 0.24);
-  const stageACarryZ = -48 * stageAU * (1 - smooth01((t - 0.28) / 0.10));
-  const stageBCarryZ = -58 * stageBU * (1 - smooth01((t - 0.56) / 0.08));
+  const stageAMask = 1 - smooth01((t - 0.28) / 0.10);
+  const stageACarryZ = -48 * amp * stageAU * stageAMask;
   let swapNudgeZ = 0;
   let swapNudgeX = 0;
   let swapNudgeR = 0;
-  if (syncedMode && stages.stageA[1]) {
-    const dtA1 = ct - stages.stageA[1].startSec;
-    if (dtA1 > 0 && dtA1 < 1.1) {
-      const env = Math.sin(dtA1 * 7.2) * Math.exp(-dtA1 * 4.2);
-      swapNudgeZ -= 24 * env;
-      swapNudgeR += 0.95 * env;
+  let coverFlipP = 0;
+  if (stages.stageA[1]) {
+    if (syncedMode) {
+      const dtA1 = ct - stages.stageA[1].startSec;
+      coverFlipP = CB_WHIP_PAN(clamp((dtA1 + 0.14) / 0.56, 0, 1));
+      if (dtA1 > 0 && dtA1 < 1.15) {
+        const env = Math.sin(dtA1 * 7.0) * Math.exp(-dtA1 * 4.0);
+        const dir = motionPlan?.aFlip ? (motionPlan.aStartRight ? -1 : 1) : 1;
+        swapNudgeZ -= 38 * amp * env;
+        swapNudgeR += 1.65 * amp * dir * env;
+      }
+      const a1U = smooth01(dtA1 / 0.75) * stageAMask;
+      swapNudgeX += (motionPlan?.aFlip ? (motionPlan.aStartRight ? -14 : 14) : 10) * amp * a1U;
+    } else {
+      coverFlipP = CB_WHIP_PAN(clamp((t - 0.185) / 0.065, 0, 1));
     }
-    const a1U = smooth01((dtA1) / 0.75) * (1 - smooth01((t - 0.30) / 0.08));
-    swapNudgeX += 10 * a1U;
+  }
+
+  // 6. Per-slot dynamic camera choreography & inter-slot whip transition across Stage B (6 archetypes)
+  const stageBMask = smooth01((t - 0.30) / 0.08) * (1 - smooth01((t - 0.56) / 0.08));
+  let bCamX = 0;
+  let bCamY = 0;
+  let bCamZ = -58 * amp * smooth01((t - 0.34) / 0.24) * (1 - smooth01((t - 0.56) / 0.08));
+  let bCamR = 0;
+  if (stageBState && stageBMask > 0.002 && motionPlan) {
+    const seq = motionPlan.bSeq;
+    const curV = seq[stageBState.slot % seq.length] || 0;
+    const prevV = stageBState.slot > 0 ? (seq[(stageBState.slot - 1) % seq.length] || 0) : curV;
+    const curP = STAGE_B_POSES[curV] || STAGE_B_POSES[0];
+    const prevP = STAGE_B_POSES[prevV] || STAGE_B_POSES[0];
+    const blendIn = stageBState.slot > 0
+      ? CB_WHIP_PAN(clamp(stageBState.slotElapsed / 0.46, 0, 1))
+      : 1;
+    const su = stageBState.slotU;
+    const tx = lerp(prevP.dx + prevP.sx, curP.dx + curP.sx * su, blendIn);
+    const ty = lerp(prevP.dy + prevP.sy, curP.dy + curP.sy * su, blendIn);
+    const tz = lerp(prevP.dz + prevP.sz, curP.dz + curP.sz * su, blendIn);
+    const tr = lerp(prevP.rot + prevP.sr, curP.rot + curP.sr * su, blendIn);
+    // Smooth zero-snap inter-slot whip pulse when lines change inside Stage B
+    let whipZ = 0;
+    let whipR = 0;
+    if (stageBState.slot > 0 && stageBState.slotElapsed > 0 && stageBState.slotElapsed < 0.75) {
+      const envB = Math.sin(stageBState.slotElapsed * 10.2) * Math.exp(-stageBState.slotElapsed * 6.0);
+      const sign = (stageBState.slot % 2 === 0 ? 1 : -1);
+      whipZ = -34 * amp * envB;
+      whipR = 1.9 * amp * sign * envB;
+    }
+    bCamX = tx * amp * stageBMask;
+    bCamY = ty * amp * stageBMask;
+    bCamZ += (tz * amp + whipZ) * stageBMask;
+    bCamR = (tr * amp + whipR) * stageBMask;
   }
 
   return {
-    x: nol4X + nol8X + swapNudgeX,
-    y: nol4Y + nol8Y,
-    z: nol1Z + nol2Z + nol3Z + nol5Z + nol6Z + nol7Z + nol8Z + stageACarryZ + stageBCarryZ + swapNudgeZ,
-    rotRad: (nol1R + nol8R + swapNudgeR) * DEG,
+    x: nol4X + nol8X + swapNudgeX + bCamX,
+    y: nol4Y + nol8Y + bCamY,
+    z: nol1Z + nol2Z + nol3Z + nol5Z + nol6Z + nol7Z + nol8Z + stageACarryZ + bCamZ + swapNudgeZ,
+    rotRad: (nol1R + nol8R + swapNudgeR + bCamR) * DEG,
     tStepRef,
-    tFlashRef
+    tFlashRef,
+    coverFlipP
   };
 }
 
@@ -964,24 +1118,377 @@ function drawBlurredBgGlyph(ctx, spriteCache, key, text, x, y, sc, rotDeg, color
   ctx.restore();
 }
 
+// Draw crisp corner L-bracket registration marks (zero filter/shadowBlur)
+function drawCornerBrackets(ctx, w, h, arm, lw, color) {
+  const hw = w * 0.5;
+  const hh = h * 0.5;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lw;
+  ctx.lineCap = 'square';
+  ctx.beginPath();
+  ctx.moveTo(-hw, -hh + arm); ctx.lineTo(-hw, -hh); ctx.lineTo(-hw + arm, -hh);
+  ctx.moveTo(hw - arm, -hh); ctx.lineTo(hw, -hh); ctx.lineTo(hw, -hh + arm);
+  ctx.moveTo(-hw, hh - arm); ctx.lineTo(-hw, hh); ctx.lineTo(-hw + arm, hh);
+  ctx.moveTo(hw - arm, hh); ctx.lineTo(hw, hh); ctx.lineTo(hw, hh - arm);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Draw Stage A lyric lines with 3 entrance styles (0=stagger rise, 1=baseline mask curtain + bar, 2=split push)
+function drawStageALines(ctx, { lines, maxW, fSz, lh, yBase, align, style, inP, sc, color }) {
+  const trk = -fSz * 0.07;
+  const xAnchor = align === 'right' ? -maxW * 0.08 : maxW * 0.08;
+  const eIn = CB_FLOW_OUT(clamp(inP, 0, 1));
+  ctx.fillStyle = color;
+  if (style === 1) {
+    // Slim expanding vertical accent bar beside text
+    const barX = align === 'right' ? xAnchor + 10 * sc : xAnchor - 10 * sc;
+    const barH = (lines.length * lh) * eIn;
+    if (barH > 1) {
+      ctx.save();
+      ctx.fillRect(barX - 1.5 * sc, -barH * 0.5, Math.max(1.5, 3 * sc), barH);
+      ctx.restore();
+    }
+    for (let li = 0; li < lines.length; li++) {
+      const ly = yBase + li * lh;
+      const lp = CB_FLOW_OUT(clamp((inP - li * 0.14) / Math.max(0.28, 1 - li * 0.14), 0, 1));
+      ctx.save();
+      ctx.beginPath();
+      const clipX = align === 'right' ? (xAnchor - maxW - 18) : (xAnchor - 18);
+      ctx.rect(clipX, ly - lh * 0.56, maxW + 36, lh * 1.12);
+      ctx.clip();
+      ctx.translate(0, (1 - lp) * lh * 0.92);
+      drawTrackedText(ctx, lines[li], xAnchor, ly, trk, { align });
+      ctx.restore();
+    }
+    return;
+  }
+  if (style === 2) {
+    // Alternating horizontal split-push with crisp ease-out
+    const curTrk = lerp(-fSz * 0.02, trk, eIn);
+    for (let li = 0; li < lines.length; li++) {
+      const ly = yBase + li * lh;
+      const lp = CB_FLOW_OUT(clamp((inP - li * 0.12) / Math.max(0.32, 1 - li * 0.12), 0, 1));
+      const dir = (li % 2 === 0 ? -1 : 1) * (align === 'right' ? 1 : -1);
+      ctx.save();
+      ctx.globalAlpha *= lp;
+      drawTrackedText(ctx, lines[li], xAnchor + dir * (1 - lp) * 26 * sc, ly, curTrk, { align });
+      ctx.restore();
+    }
+    return;
+  }
+  // Style 0: classic AM per-character rise stagger
+  for (let li = 0; li < lines.length; li++) {
+    drawRiseTrackedText(ctx, lines[li], xAnchor, yBase + li * lh, trk, inP, -28 * sc, 0.64, align);
+  }
+}
+
+// Render 1 of 6 distinct editorial kinetic-typography layouts for a Stage B line
+// (0=DiagonalStagger, 1=KineticSplitStack, 2=EditorialBoxPill, 3=MirrorCascade, 4=MaskCurtain, 5=CrossTilt)
+function drawStageBVariant(ctx, {
+  variant, slot, slotU, ct, fSz, pSc, fade, exitAlpha, exitWipe,
+  p1Txt, p2Txt, p3Txt, rev1, show2, pos2, op2, show3, pos3, op3,
+  activeAccent, activeLine, grpBreath
+}) {
+  const trk = -fSz * 0.06;
+  const maxSpan = 540 * pSc;
+  const e1 = CB_FLOW_OUT(clamp(rev1, 0, 1));
+
+  if (variant === 1) {
+    // Kinetic Split Stack: 3 crisp stacked rows sliding opposite ways + animated hairline rule
+    const midSz = fSz * 1.18;
+    const lh = fSz * 1.24;
+    ctx.font = `500 ${fSz.toFixed(1)}px ${FONT_BODY}`;
+    const w1 = measureTracked(ctx, p1Txt, trk);
+    const w3 = p3Txt ? measureTracked(ctx, p3Txt, trk) : 0;
+    ctx.font = `700 ${midSz.toFixed(1)}px ${FONT_DISPLAY}`;
+    const w2 = p2Txt ? measureTracked(ctx, p2Txt, -midSz * 0.06) : 0;
+    const widest = Math.max(w1, w2, w3, 40);
+    const fit = widest > maxSpan ? maxSpan / widest : 1;
+    ctx.scale(fit * grpBreath, fit * grpBreath);
+    drawWithDiagonalStripes(ctx, 0, 0, widest + 140, lh * 4.4, exitWipe, 10, 45, () => {
+      // Row 1 (slides from left)
+      ctx.save();
+      ctx.font = `500 ${fSz.toFixed(1)}px ${FONT_BODY}`;
+      ctx.fillStyle = hexToRgba(activeAccent, fade * exitAlpha * e1);
+      drawTrackedText(ctx, p1Txt, -(1 - e1) * 44 * pSc, -lh, trk, { align: 'center' });
+      ctx.restore();
+      // Expanding hairline divider
+      const lineW = Math.min(widest * 0.78, 320 * pSc) * e1;
+      ctx.fillStyle = hexToRgba(activeLine, fade * exitAlpha * 0.75);
+      ctx.fillRect(-lineW * 0.5, -lh * 0.48, lineW, Math.max(1.2, 2 * pSc));
+      // Row 2 (bold center pop)
+      if (show2) {
+        const sc2 = lerp(0.86, 1.0, pos2);
+        ctx.save();
+        ctx.translate(0, 0);
+        ctx.scale(sc2, sc2);
+        ctx.font = `700 ${midSz.toFixed(1)}px ${FONT_DISPLAY}`;
+        ctx.fillStyle = hexToRgba(activeAccent, fade * exitAlpha * op2);
+        drawTrackedText(ctx, p2Txt, 0, 0, -midSz * 0.06, { align: 'center' });
+        ctx.restore();
+      }
+      // Row 3 (slides from right)
+      if (show3) {
+        ctx.save();
+        ctx.font = `500 ${fSz.toFixed(1)}px ${FONT_BODY}`;
+        ctx.fillStyle = hexToRgba(activeAccent, fade * exitAlpha * op3);
+        drawTrackedText(ctx, p3Txt, (1 - pos3) * 44 * pSc, lh, trk, { align: 'center' });
+        ctx.restore();
+      }
+    });
+    return;
+  }
+
+  if (variant === 2) {
+    // Editorial Box Highlight: p2 inside a solid rounded accent pill with crisp white text
+    const midSz = fSz * 1.08;
+    const lh = fSz * 1.38;
+    ctx.font = `500 ${fSz.toFixed(1)}px ${FONT_BODY}`;
+    const w1 = measureTracked(ctx, p1Txt, trk);
+    const w3 = p3Txt ? measureTracked(ctx, p3Txt, trk) : 0;
+    ctx.font = `700 ${midSz.toFixed(1)}px ${FONT_DISPLAY}`;
+    const w2 = p2Txt ? measureTracked(ctx, p2Txt, -midSz * 0.05) : 0;
+    const pillPadX = midSz * 0.52;
+    const pillPadY = midSz * 0.24;
+    const widest = Math.max(w1, w2 + pillPadX * 2, w3, 40);
+    const fit = widest > maxSpan ? maxSpan / widest : 1;
+    ctx.scale(fit * grpBreath, fit * grpBreath);
+    drawWithDiagonalStripes(ctx, 0, 0, widest + 140, lh * 4.5, exitWipe, 10, 45, () => {
+      // Corner registration marks breathing lightly around composition
+      drawCornerBrackets(ctx, widest + 42 * pSc, lh * 3.1, 14 * pSc * e1, Math.max(1.1, 1.8 * pSc), hexToRgba(activeLine, fade * exitAlpha * 0.65));
+      ctx.save();
+      ctx.font = `500 ${fSz.toFixed(1)}px ${FONT_BODY}`;
+      ctx.fillStyle = hexToRgba(activeAccent, fade * exitAlpha * e1);
+      drawTrackedText(ctx, p1Txt, -w1 * 0.06, -lh + (1 - e1) * 14 * pSc, trk, { align: 'center' });
+      ctx.restore();
+      if (show2) {
+        const sc2 = lerp(0.84, 1.0, pos2);
+        const pw = w2 + pillPadX * 2;
+        const ph = midSz + pillPadY * 2;
+        ctx.save();
+        ctx.translate(0, 0);
+        ctx.rotate(lerp(-3.2, -1.2, pos2) * DEG);
+        ctx.scale(sc2, sc2);
+        ctx.fillStyle = hexToRgba(activeAccent, fade * exitAlpha * op2);
+        roundRectPath(ctx, -pw * 0.5, -ph * 0.5, pw, ph, ph * 0.28);
+        ctx.fill();
+        ctx.font = `700 ${midSz.toFixed(1)}px ${FONT_DISPLAY}`;
+        ctx.fillStyle = `rgba(255, 255, 255, ${(fade * exitAlpha * op2 * 0.98).toFixed(3)})`;
+        drawTrackedText(ctx, p2Txt, 0, 0.5, -midSz * 0.05, { align: 'center' });
+        ctx.restore();
+      }
+      if (show3) {
+        ctx.save();
+        ctx.font = `500 ${fSz.toFixed(1)}px ${FONT_BODY}`;
+        ctx.fillStyle = hexToRgba(activeAccent, fade * exitAlpha * op3);
+        drawTrackedText(ctx, p3Txt, w3 * 0.06 + (1 - pos3) * 28 * pSc, lh, trk, { align: 'center' });
+        ctx.restore();
+      }
+    });
+    return;
+  }
+
+  if (variant === 3) {
+    // Mirror Step Cascade: diagonal staircase descending left -> center -> right with sweeping vertical accent bar
+    const lh = fSz * 1.28;
+    ctx.font = `500 ${fSz.toFixed(1)}px ${FONT_BODY}`;
+    const w1 = measureTracked(ctx, p1Txt, trk);
+    const w3 = p3Txt ? measureTracked(ctx, p3Txt, trk) : 0;
+    ctx.font = `600 ${(fSz * 1.08).toFixed(1)}px ${FONT_BODY}`;
+    const w2 = p2Txt ? measureTracked(ctx, p2Txt, -fSz * 1.08 * 0.06) : 0;
+    const stepX = 52 * pSc;
+    const totalSpan = Math.max(w1, stepX + w2, stepX * 2 + w3) + 28 * pSc;
+    const fit = totalSpan > maxSpan ? maxSpan / totalSpan : 1;
+    ctx.scale(fit * grpBreath, fit * grpBreath);
+    const baseLeft = -totalSpan * 0.5 + 22 * pSc;
+    drawWithDiagonalStripes(ctx, 0, 0, totalSpan + 120, lh * 4.4, exitWipe, 10, 45, () => {
+      // Vertical sweeping editorial progress rail
+      const railH = lh * 2.7;
+      ctx.fillStyle = hexToRgba(activeLine, fade * exitAlpha * 0.35);
+      ctx.fillRect(baseLeft - 14 * pSc, -railH * 0.5, Math.max(1.2, 2.2 * pSc), railH);
+      ctx.fillStyle = hexToRgba(activeAccent, fade * exitAlpha * 0.9);
+      ctx.fillRect(baseLeft - 14 * pSc, -railH * 0.5, Math.max(1.2, 2.2 * pSc), railH * clamp(0.2 + slotU * 0.8, 0, 1));
+      ctx.save();
+      ctx.font = `500 ${fSz.toFixed(1)}px ${FONT_BODY}`;
+      ctx.fillStyle = hexToRgba(activeAccent, fade * exitAlpha * e1);
+      drawTrackedText(ctx, p1Txt, baseLeft - (1 - e1) * 22 * pSc, -lh, trk, { align: 'left' });
+      ctx.restore();
+      if (show2) {
+        ctx.save();
+        ctx.font = `600 ${(fSz * 1.08).toFixed(1)}px ${FONT_BODY}`;
+        ctx.fillStyle = hexToRgba(activeAccent, fade * exitAlpha * op2);
+        drawTrackedText(ctx, p2Txt, baseLeft + stepX - (1 - pos2) * 26 * pSc, 0, -fSz * 1.08 * 0.06, { align: 'left' });
+        ctx.restore();
+      }
+      if (show3) {
+        ctx.save();
+        ctx.font = `500 ${fSz.toFixed(1)}px ${FONT_BODY}`;
+        ctx.fillStyle = hexToRgba(activeAccent, fade * exitAlpha * op3);
+        drawTrackedText(ctx, p3Txt, baseLeft + stepX * 2 - (1 - pos3) * 30 * pSc, lh, trk, { align: 'left' });
+        ctx.restore();
+      }
+    });
+    return;
+  }
+
+  if (variant === 4) {
+    // Mask Curtain Reveal: rows rise out of crisp horizontal baseline clip masks with sweeping horizontal guide
+    const midSz = fSz * 1.14;
+    const lh = fSz * 1.28;
+    ctx.font = `500 ${fSz.toFixed(1)}px ${FONT_BODY}`;
+    const w1 = measureTracked(ctx, p1Txt, trk);
+    const w3 = p3Txt ? measureTracked(ctx, p3Txt, trk) : 0;
+    ctx.font = `700 ${midSz.toFixed(1)}px ${FONT_DISPLAY}`;
+    const w2 = p2Txt ? measureTracked(ctx, p2Txt, -midSz * 0.06) : 0;
+    const widest = Math.max(w1, w2, w3, 40) + 28 * pSc;
+    const fit = widest > maxSpan ? maxSpan / widest : 1;
+    ctx.scale(fit * grpBreath, fit * grpBreath);
+    const drawMaskedRow = (txt, y, pIn, fontStr, trkPx, ghost = false) => {
+      if (!txt || pIn <= 0.01) return;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(-widest * 0.65, y - lh * 0.56, widest * 1.3, lh * 1.12);
+      ctx.clip();
+      ctx.font = fontStr;
+      const dy = (1 - pIn) * lh * 0.96;
+      if (ghost) {
+        ctx.strokeStyle = hexToRgba(activeAccent, fade * exitAlpha * pIn * 0.24);
+        ctx.lineWidth = Math.max(1, 1.4 * pSc);
+        drawTrackedText(ctx, txt, 6 * pSc * pIn, y + dy + 4 * pSc, trkPx, { align: 'center', fill: false, stroke: true });
+      }
+      ctx.fillStyle = hexToRgba(activeAccent, fade * exitAlpha * pIn);
+      drawTrackedText(ctx, txt, 0, y + dy, trkPx, { align: 'center' });
+      ctx.restore();
+    };
+    drawWithDiagonalStripes(ctx, 0, 0, widest + 140, lh * 4.4, exitWipe, 10, 45, () => {
+      drawMaskedRow(p1Txt, -lh, e1, `500 ${fSz.toFixed(1)}px ${FONT_BODY}`, trk, false);
+      if (show2) drawMaskedRow(p2Txt, 0, pos2, `700 ${midSz.toFixed(1)}px ${FONT_DISPLAY}`, -midSz * 0.06, true);
+      if (show3) drawMaskedRow(p3Txt, lh, pos3, `500 ${fSz.toFixed(1)}px ${FONT_BODY}`, trk, false);
+      // Sweeping baseline guide line
+      const gw = widest * 0.9 * clamp(e1 * 0.4 + slotU * 0.6, 0, 1);
+      ctx.fillStyle = hexToRgba(activeAccent, fade * exitAlpha * 0.55);
+      ctx.fillRect(-gw * 0.5, lh * 1.62, gw, Math.max(1.2, 1.8 * pSc));
+    });
+    return;
+  }
+
+  if (variant === 5) {
+    // Cross-Tilt Editorial: p1 tilted -4.8deg, oversized upright bold p2 with pop, p3 tilted +4.2deg
+    const midSz = fSz * 1.24;
+    const lh = fSz * 1.32;
+    ctx.font = `500 ${fSz.toFixed(1)}px ${FONT_BODY}`;
+    const w1 = measureTracked(ctx, p1Txt, trk);
+    const w3 = p3Txt ? measureTracked(ctx, p3Txt, trk) : 0;
+    ctx.font = `800 ${midSz.toFixed(1)}px ${FONT_DISPLAY}`;
+    const w2 = p2Txt ? measureTracked(ctx, p2Txt, -midSz * 0.06) : 0;
+    const widest = Math.max(w1, w2, w3, 40) + 32 * pSc;
+    const fit = widest > maxSpan ? maxSpan / widest : 1;
+    ctx.scale(fit * grpBreath, fit * grpBreath);
+    drawWithDiagonalStripes(ctx, 0, 0, widest + 160, lh * 4.8, exitWipe, 10, 45, () => {
+      ctx.save();
+      ctx.translate(-18 * pSc, -lh + (1 - e1) * 12 * pSc);
+      ctx.rotate(lerp(-9, -4.8, e1) * DEG + Math.sin(ct * 1.9) * 0.7 * DEG);
+      ctx.font = `500 ${fSz.toFixed(1)}px ${FONT_BODY}`;
+      ctx.fillStyle = hexToRgba(activeAccent, fade * exitAlpha * e1);
+      drawTrackedText(ctx, p1Txt, 0, 0, trk, { align: 'center' });
+      ctx.restore();
+      if (show2) {
+        const over = pos2 < 1 ? Math.sin(pos2 * Math.PI) * 0.06 : 0;
+        const sc2 = lerp(0.84, 1.0, pos2) + over;
+        ctx.save();
+        ctx.scale(sc2, sc2);
+        ctx.font = `800 ${midSz.toFixed(1)}px ${FONT_DISPLAY}`;
+        ctx.fillStyle = hexToRgba(activeAccent, fade * exitAlpha * op2);
+        drawTrackedText(ctx, p2Txt, 0, 0, -midSz * 0.06, { align: 'center' });
+        ctx.restore();
+      }
+      if (show3) {
+        ctx.save();
+        ctx.translate(18 * pSc, lh + (1 - pos3) * 14 * pSc);
+        ctx.rotate(lerp(9, 4.2, pos3) * DEG + Math.cos(ct * 1.9) * 0.7 * DEG);
+        ctx.font = `500 ${fSz.toFixed(1)}px ${FONT_BODY}`;
+        ctx.fillStyle = hexToRgba(activeAccent, fade * exitAlpha * op3);
+        drawTrackedText(ctx, p3Txt, 0, 0, trk, { align: 'center' });
+        ctx.restore();
+      }
+    });
+    return;
+  }
+
+  // Variant 0 (Classic): AM staggered 3-part diagonal lyric (6349794/5/6)
+  ctx.font = `500 ${fSz.toFixed(1)}px ${FONT_BODY}`;
+  const w1 = measureTracked(ctx, p1Txt, trk);
+  const w2 = measureTracked(ctx, p2Txt, trk);
+  const w3 = measureTracked(ctx, p3Txt, trk);
+  const gap = fSz * 0.36;
+  const totW = w1 + (w2 ? gap + w2 : 0) + (w3 ? gap + w3 : 0);
+  const fit = totW > maxSpan ? maxSpan / totW : 1;
+  ctx.scale(fit * grpBreath, fit * grpBreath);
+  drawWithDiagonalStripes(ctx, 0, 0, totW + 110, fSz * 4.0, exitWipe, 10, 45, () => {
+    ctx.fillStyle = hexToRgba(activeAccent, fade * exitAlpha);
+    const x1 = -totW * 0.5 + w1 * 0.5;
+    const y1 = -fSz * 0.34;
+    const sc1 = lerp(0.93, 1.0, e1);
+    const dy1 = (1 - e1) * 14 * pSc + Math.sin(ct * 2.0) * 1.8 * pSc;
+    drawWithDiagonalStripes(ctx, x1, y1, w1 + 28, fSz * 2.1, rev1, 14, 45, () => {
+      ctx.save();
+      ctx.translate(x1, y1 + dy1);
+      ctx.scale(sc1, sc1);
+      drawTrackedText(ctx, p1Txt, 0, 0, trk, { align: 'center' });
+      ctx.restore();
+    });
+    if (show2) {
+      const x2 = x1 + w1 * 0.5 + gap * 0.95 + w2 * 0.5 + (1 - pos2) * 32.6 * pSc;
+      const y2 = fSz * 0.24 + (1 - pos2) * 35.5 * pSc;
+      const rot2 = lerp(35.0, 26.341463, pos2) + Math.cos(ct * 2.1) * 1.05;
+      const sc2 = lerp(0.88, 1.0, pos2);
+      ctx.save();
+      ctx.translate(x2, y2);
+      ctx.rotate(rot2 * DEG);
+      ctx.scale(sc2, sc2);
+      ctx.globalAlpha = fade * op2 * exitAlpha;
+      drawTrackedText(ctx, p2Txt, 0, 0, trk, { align: 'center' });
+      ctx.restore();
+    }
+    if (show3) {
+      const x3 = totW * 0.5 - w3 * 0.5 + (1 - pos3) * 59.8 * pSc;
+      const y3 = fSz * 0.34;
+      const sc3 = lerp(0.90, 1.0, pos3);
+      ctx.save();
+      ctx.translate(x3, y3);
+      ctx.scale(sc3, sc3);
+      ctx.globalAlpha = fade * op3 * exitAlpha;
+      drawTrackedText(ctx, p3Txt, 0, 0, trk, { align: 'center' });
+      ctx.restore();
+    }
+  });
+}
+
 function drawWorld3D(ctx, {
   W, H, isSq, coverImg, meta,
   u, mainDur, bass,
   absAudioSec = NaN, hasTiming = false, tl = null,
   palette, glyphs, stages,
   showBgType, showFlash, hasIntroLead = false,
+  motionPlan = null,
   spriteCache, staticMode
 }) {
   const syncedMode = Boolean(!staticMode && hasTiming && tl && stages.n > 1 && Number.isFinite(absAudioSec));
   const U = isSq ? Math.min(W / REF_W, H / REF_H) * 1.08 : W / REF_W;
   const ct = Number.isFinite(absAudioSec) ? absAudioSec : (u * mainDur);
+  const plan = motionPlan || buildMographMotionPlan(meta, stages?.n || 4, 'auto');
+  const stageBState = !staticMode ? resolveStageBState(stages, syncedMode, absAudioSec, u, mainDur) : null;
   let cam;
+  let coverFlipP = 0;
   if (staticMode) {
     cam = { x: REF_W * 0.5, y: 420, z: 185, rotRad: 0 };
   } else {
-    const rawCam = evalFluidNullChain(u, ct, { syncedMode, stages, tl, mainDur, hasIntroLead });
+    const rawCam = evalFluidNullChain(u, ct, { syncedMode, stages, tl, mainDur, hasIntroLead, motionPlan: plan, stageBState });
+    coverFlipP = rawCam.coverFlipP || 0;
     // Smoothly attenuate handheld float across u=0.80..0.90 (never a hard 1-frame step!)
-    const driftAmp = lerp(1.0, 0.42, smooth01((u - 0.80) / 0.10));
+    const driftAmp = lerp(1.0, 0.42, smooth01((u - 0.80) / 0.10)) * plan.amp * (hasIntroLead ? smooth01(u / 0.06) : 1);
     const fx = (Math.sin(ct * 1.15) * 9.0 + Math.sin(ct * 2.31 + 1.3) * 3.0) * driftAmp;
     const fy = (Math.cos(ct * 0.93 + 0.7) * 7.5 + Math.sin(ct * 1.97) * 2.4) * driftAmp;
     const frDeg = (Math.sin(ct * 0.82 + 2.1) * 0.82 + Math.cos(ct * 1.81) * 0.24) * driftAmp;
@@ -1168,12 +1675,19 @@ function drawWorld3D(ctx, {
   const coverExitFade = coverUExit;
   if (coverExitFade > 0.005) {
     const heroU = staticMode ? 1 : clamp(u / 0.5223, 0, 1);
+    const flipLead = hasIntroLead ? smooth01(u / 0.085) : 1;
+    const flipShift = (!staticMode && plan.aFlip)
+      ? (plan.mode === 'calm' ? 44 : 68) * lerp(plan.aStartRight ? -1 : 1, plan.aStartRight ? 1 : -1, coverFlipP) * flipLead
+      : 0;
+    const flipRoll = (!staticMode && plan.aFlip)
+      ? Math.sin(coverFlipP * Math.PI) * (plan.aStartRight ? -3.4 : 3.4) * DEG * flipLead
+      : 0;
     const backP = staticMode
       ? { sx: W * 0.5, sy: H * 0.39, sc: U * 0.58, fade: 1 }
-      : projectPoint(1.0, -17.5, 0, cam, W, H, U);
+      : projectPoint(1.0 + flipShift, -17.5, 0, cam, W, H, U);
     const frontP = staticMode
       ? { sx: W * 0.5, sy: H * 0.39, sc: U * 0.58, fade: 1 }
-      : projectPoint(0, -18.5, 0, cam, W, H, U);
+      : projectPoint(flipShift, -18.5, 0, cam, W, H, U);
     const edgeFade = (staticMode || !frontP) ? 1 : smooth01((frontP.sy - H * 0.06) / (H * 0.16));
     const cardAlpha = coverExitFade * edgeFade;
 
@@ -1187,7 +1701,7 @@ function drawWorld3D(ctx, {
         const bSz = 540 * 1.18 * 0.565741 * backP.sc * backBump * lerp(hasIntroLead ? 0.94 : 1, 1, entryFade);
         ctx.save();
         ctx.translate(backP.sx, backP.sy);
-        ctx.rotate(cam.rotRad + cardSway);
+        ctx.rotate(cam.rotRad + cardSway + flipRoll);
         ctx.fillStyle = hexToRgba(palette.main, backP.fade * cardAlpha * backBlink * lerp(hasIntroLead ? 0.45 : 1, 1, entryFade));
         roundRectPath(ctx, -bSz * 0.5, -bSz * 0.5, bSz, bSz, bSz * 0.09);
         ctx.fill();
@@ -1199,7 +1713,7 @@ function drawWorld3D(ctx, {
         const revealRaw = staticMode ? 1 : (hasIntroLead ? lerp(0.42, 1, CB_STRIPE_IN(rawP)) : CB_STRIPE_IN(rawP));
         ctx.save();
         ctx.translate(frontP.sx, frontP.sy);
-        ctx.rotate(cam.rotRad + cardSway * 0.85);
+        ctx.rotate(cam.rotRad + cardSway * 0.85 + flipRoll * 0.85);
         ctx.globalAlpha = frontP.fade * cardAlpha;
         drawWithDiagonalStripes(ctx, 0, 0, fSz * 1.15, fSz * 1.15, revealRaw, 16, 45, () => {
           drawCoverSquare(ctx, coverImg, fSz, fSz * 0.07, '#eef3ee', palette.main, glyphs.monogram);
@@ -1220,14 +1734,17 @@ function drawWorld3D(ctx, {
       ? (absAudioSec >= a0.startSec - 0.04 && absAudioSec <= a0End + 0.16)
       : (u >= 0.092 && u <= 0.232));
     if (a0Visible) {
-      const p = projectPoint(-186.42, -43.45, -189.75, cam, W, H, U);
+      const a0Right = Boolean(plan.aFlip && plan.aStartRight);
+      const a0Wx = plan.aFlip ? (a0Right ? 128 : -128) : -186.42;
+      const a0Align = a0Right ? 'left' : 'right';
+      const p = projectPoint(a0Wx, -43.45, -189.75, cam, W, H, U);
       if (p) {
         let riseP;
         let reveal;
         if (syncedMode) {
           const span0 = Math.max(0.35, a0End - a0.startSec);
-          const inDur = clamp(span0 * 0.30, 0.22, 0.52);
-          const outDur = clamp(span0 * 0.18, 0.14, 0.30);
+          const inDur = clamp(span0 * 0.28, 0.22, 0.48);
+          const outDur = clamp(span0 * 0.16, 0.14, 0.28);
           riseP = clamp((absAudioSec - a0.startSec) / inDur, 0, 1);
           const sIn = CB_STRIPE_IN(riseP);
           const outStart = a0End - outDur * 0.55;
@@ -1240,26 +1757,28 @@ function drawWorld3D(ctx, {
           const stripeOut = lu > 0.486644 ? clamp(1 - (lu - 0.486644) / 0.513356, 0, 1) : 1;
           reveal = Math.min(stripeIn, stripeOut);
         }
-        const fSz = Math.max(12, AM_BASE_FONT * 0.72 * p.sc);
-        const eIn0 = CB_TXT_XFORM(riseP);
-        const floatY0 = Math.sin(ct * 1.8) * 3.5 * p.sc;
-        const slideX0 = -(1 - eIn0) * 14 * p.sc;
+        const fSz = Math.max(12, AM_BASE_FONT * 0.74 * p.sc);
+        const eIn0 = CB_FLOW_OUT(riseP);
+        const floatY0 = Math.sin(ct * 1.8) * 3.8 * p.sc;
+        const slideX0 = (a0Right ? 1 : -1) * (1 - eIn0) * 16 * p.sc;
         const scIn0 = lerp(0.95, 1.0, eIn0);
         ctx.save();
         ctx.translate(p.sx + slideX0, p.sy + floatY0);
-        ctx.rotate(0.272184 * DEG + cam.rotRad);
+        ctx.rotate((a0Right ? -0.27 : 0.27) * DEG + cam.rotRad);
         ctx.font = `500 ${fSz.toFixed(1)}px ${FONT_BODY}`;
         const a0Lines = wrapLyricLines(ctx, a0.text, 240 * p.sc, 3);
         const maxW0 = Math.max(...a0Lines.map((ln) => measureTracked(ctx, ln, -fSz * 0.07)));
         const fit = maxW0 > 240 * p.sc ? (240 * p.sc) / maxW0 : 1;
         ctx.scale(fit * scIn0, fit * scIn0);
-        ctx.fillStyle = hexToRgba(palette.main, p.fade);
-        const lh0 = fSz * 1.12;
+        const lh0 = fSz * 1.14;
         const y0Base = -((a0Lines.length - 1) * lh0) * 0.5;
-        drawWithDiagonalStripes(ctx, -maxW0 * 0.58, 0, maxW0 + 32, fSz * (2.6 + a0Lines.length * 0.9), reveal, 14, 45, () => {
-          for (let li = 0; li < a0Lines.length; li++) {
-            drawRiseTrackedText(ctx, a0Lines[li], -maxW0 * 0.08, y0Base + li * lh0, -fSz * 0.07, riseP, -28 * p.sc, 0.64, 'right');
-          }
+        const wipeCx = a0Right ? maxW0 * 0.58 : -maxW0 * 0.58;
+        drawWithDiagonalStripes(ctx, wipeCx, 0, maxW0 + 48, fSz * (2.6 + a0Lines.length * 0.9), reveal, 14, 45, () => {
+          drawStageALines(ctx, {
+            lines: a0Lines, maxW: maxW0, fSz, lh: lh0, yBase: y0Base,
+            align: a0Align, style: plan.aStyles[0] || 0, inP: riseP, sc: p.sc,
+            color: hexToRgba(palette.main, p.fade)
+          });
         });
         ctx.restore();
       }
@@ -1275,69 +1794,55 @@ function drawWorld3D(ctx, {
       const lu = clamp(el1 / span1, 0, 1);
       const blinkU1 = syncedMode ? clamp(el1 / Math.min(span1, 1.6), 0, 1) : lu;
       const blinkA1 = amBlinkAlpha(el1, evalKf(KF_BLINK_LINE2, blinkU1), 0.76);
-      const p = projectPoint(-178.60, -86.24, -189.75, cam, W, H, U);
+      const a1Right = Boolean(plan.aFlip && !plan.aStartRight);
+      const a1Wx = plan.aFlip ? (a1Right ? 128 : -128) : -178.60;
+      const a1Align = a1Right ? 'left' : 'right';
+      const p = projectPoint(a1Wx, -72.0, -189.75, cam, W, H, U);
       if (p) {
-        const reveal = syncedMode
-          ? CB_STRIPE_IN(clamp(el1 / clamp(span1 * 0.18, 0.16, 0.34), 0, 1))
-          : CB_STRIPE_IN(clamp(lu / 0.19015, 0, 1));
+        const inP1 = syncedMode
+          ? clamp(el1 / clamp(span1 * 0.20, 0.18, 0.38), 0, 1)
+          : clamp(lu / 0.19015, 0, 1);
+        const reveal = CB_STRIPE_IN(inP1);
         const fSz = Math.max(12, AM_BASE_FONT * 0.74 * p.sc);
-        const eIn1 = CB_FLOW_OUT(clamp(reveal, 0, 1));
+        const eIn1 = CB_FLOW_OUT(inP1);
         const floatY1 = Math.sin(ct * 1.65 + 1.0) * 4.0 * p.sc;
         const riseY1 = (1 - eIn1) * 16 * p.sc;
         const scIn1 = lerp(0.94, 1.0, eIn1);
         ctx.save();
         ctx.translate(p.sx, p.sy + riseY1 + floatY1);
-        ctx.rotate(0.272184 * DEG + cam.rotRad);
+        ctx.rotate((a1Right ? -0.27 : 0.27) * DEG + cam.rotRad);
         ctx.font = `500 ${fSz.toFixed(1)}px ${FONT_BODY}`;
         const a1Lines = wrapLyricLines(ctx, a1.text, 250 * p.sc, 3);
         const maxW1 = Math.max(...a1Lines.map((ln) => measureTracked(ctx, ln, -fSz * 0.07)));
         const fit = maxW1 > 250 * p.sc ? (250 * p.sc) / maxW1 : 1;
         ctx.scale(fit * scIn1, fit * scIn1);
-        ctx.fillStyle = hexToRgba(palette.main, p.fade * coverExitFade * blinkA1);
-        const lh1 = fSz * 1.12;
+        const lh1 = fSz * 1.14;
         const y1Base = -((a1Lines.length - 1) * lh1) * 0.5;
-        drawWithDiagonalStripes(ctx, -maxW1 * 0.58, 0, maxW1 + 32, fSz * (2.2 + a1Lines.length * 0.9), reveal, 14, 45, () => {
-          for (let li = 0; li < a1Lines.length; li++) {
-            drawTrackedText(ctx, a1Lines[li], -maxW1 * 0.08, y1Base + li * lh1, -fSz * 0.07, { align: 'right' });
-          }
+        const wipeCx = a1Right ? maxW1 * 0.58 : -maxW1 * 0.58;
+        const a1Style = plan.aStyles[1] || 0;
+        drawWithDiagonalStripes(ctx, wipeCx, 0, maxW1 + 48, fSz * (2.4 + a1Lines.length * 0.9), a1Style === 0 ? reveal : 1, 14, 45, () => {
+          drawStageALines(ctx, {
+            lines: a1Lines, maxW: maxW1, fSz, lh: lh1, yBase: y1Base,
+            align: a1Align, style: a1Style, inP: a1Style === 0 ? 1 : inP1, sc: p.sc,
+            color: hexToRgba(palette.main, p.fade * coverExitFade * blinkA1)
+          });
         });
         ctx.restore();
       }
     }
   }
 
-  // 8. Stage B: Group 1 staggered 3-part diagonal lyric (6349799, u=0.358..0.582, cycles middle lines)
+  // 8. Stage B: cycles middle lines across 6 distinct editorial kinetic-typography layouts
   const bStartAll = stages.stageB.length ? stages.stageB[0].startSec : 1e9;
   const bEndAll = stages.lockupStartSec;
-  const bVisible = !staticMode && stages.stageB.length && (syncedMode
+  const bVisible = !staticMode && stageBState && (syncedMode
     ? (absAudioSec >= bStartAll - 0.06 && absAudioSec <= bEndAll + 0.06)
     : (u >= 0.352 && u <= 0.586));
   if (bVisible) {
-    const countB = stages.stageB.length;
-    let slot = 0;
-    let slotU = 0;
-    let slotElapsed = 0;
-    let slotDur = 1;
-    let slotStart = 0;
-    let slotEnd = 1;
-    if (syncedMode) {
-      for (let i = 0; i < countB; i++) {
-        if (absAudioSec >= stages.stageB[i].startSec - 0.05) slot = i;
-      }
-      slotStart = stages.stageB[slot].startSec;
-      slotEnd = slot + 1 < countB ? stages.stageB[slot + 1].startSec : bEndAll;
-      slotDur = Math.max(0.35, slotEnd - slotStart);
-      slotElapsed = absAudioSec - slotStart;
-      slotU = clamp(slotElapsed / slotDur, 0, 1);
-    } else {
-      const grpU = clamp((u - 0.3582) / 0.2238, 0, 1);
-      slot = Math.min(countB - 1, Math.floor(grpU * countB));
-      slotU = countB === 1 ? grpU : (grpU * countB - slot);
-      slotDur = Math.max(0.35, (mainDur * 0.2238) / countB);
-      slotElapsed = slotU * slotDur;
-    }
+    const { slot, slotU, slotElapsed, slotDur, slotStart, slotEnd } = stageBState;
     const entry = stages.stageB[slot];
     const { parts: [p1Txt, p2Txt, p3Txt], sec2, sec3 } = splitThreeChunks(entry.text, entry.item);
+    const variant = plan.bSeq[slot % plan.bSeq.length] || 0;
 
     const blinkUg = syncedMode ? clamp(slotElapsed / Math.min(slotDur, 1.4), 0, 1) : slotU;
     const blinkAg = amBlinkAlpha(slotElapsed, evalKf(KF_BLINK_GRP1, blinkUg), 0.78);
@@ -1359,97 +1864,52 @@ function drawWorld3D(ctx, {
         : 0;
       const f2 = syncedMode ? smooth01((absAudioSec - t2) / 0.45) : smooth01((slotU - 0.22) / 0.18);
       const f3 = syncedMode ? smooth01((absAudioSec - t3) / 0.45) : smooth01((slotU - 0.48) / 0.18);
-      const followX = (14 - f2 * 14 - f3 * 14) * pGrp.sc;
-      const followRot = (-0.85 + f2 * 0.85 + f3 * 0.85) * DEG;
+      const followX = (variant === 0 ? (14 - f2 * 14 - f3 * 14) : (variant === 3 ? (18 - f2 * 16 - f3 * 18) : (6 - f2 * 6 - f3 * 6))) * pGrp.sc;
+      const followRot = (-0.85 + f2 * 0.85 + f3 * 0.85) * DEG * plan.amp;
 
       const fSz = Math.max(15, AM_BASE_FONT * 0.96 * pGrp.sc);
       const grpBreath = (1 + bass * 0.026) * lerp(0.96, 1.05, slotU);
-      const grpTilt = Math.sin(ct * 1.35) * 0.72 * DEG + followRot;
+      const grpTilt = Math.sin(ct * 1.35) * 0.72 * DEG * plan.amp + followRot;
       const grpFloatY = Math.sin(ct * 1.85 + 0.5) * 4.2 * pGrp.sc;
+
+      const rev1 = syncedMode
+        ? CB_STRIPE_IN(clamp(slotElapsed / clamp(slotDur * 0.20, 0.16, 0.36), 0, 1))
+        : CB_STRIPE_IN(clamp(slotU / 0.291646, 0, 1));
+      const show2 = Boolean(p2Txt) && (syncedMode ? absAudioSec >= t2 - 0.02 : slotU >= 0.067);
+      let pos2 = 0; let op2 = 0;
+      if (show2) {
+        if (syncedMode) {
+          const p2In = clamp((absAudioSec - t2) / clamp(slotDur * 0.18, 0.16, 0.34), 0, 1);
+          pos2 = CB_GRP1_P2(p2In);
+          op2 = CB_TXT_XFORM(p2In);
+        } else {
+          const u2 = clamp((slotU - 0.067) / 0.933, 0, 1);
+          pos2 = CB_GRP1_P2(clamp(u2 / 0.419839, 0, 1));
+          op2 = CB_TXT_XFORM(clamp((u2 - 0.008579) / (0.402145 - 0.008579), 0, 1));
+        }
+      }
+      const show3 = Boolean(p3Txt) && (syncedMode ? absAudioSec >= t3 - 0.02 : slotU >= 0.44);
+      let pos3 = 0; let op3 = 0;
+      if (show3) {
+        if (syncedMode) {
+          const p3In = clamp((absAudioSec - t3) / clamp(slotDur * 0.18, 0.16, 0.34), 0, 1);
+          pos3 = CB_GRP1_P3(p3In);
+          op3 = CB_GRP1_P3_OP(p3In);
+        } else {
+          const u3 = clamp((slotU - 0.44) / 0.56, 0, 1);
+          pos3 = CB_GRP1_P3(clamp(u3 / 0.741587, 0, 1));
+          op3 = CB_GRP1_P3_OP(clamp(u3 / 0.741587, 0, 1));
+        }
+      }
+      const exitAlpha = clamp(exitWipe * 1.25, 0, 1) * blinkAg;
       ctx.save();
       ctx.translate(pGrp.sx + followX, pGrp.sy + grpFloatY);
       ctx.rotate(cam.rotRad + grpTilt);
-      ctx.font = `500 ${fSz.toFixed(1)}px ${FONT_BODY}`;
-      const w1 = measureTracked(ctx, p1Txt, -fSz * 0.06);
-      const w2 = measureTracked(ctx, p2Txt, -fSz * 0.06);
-      const w3 = measureTracked(ctx, p3Txt, -fSz * 0.06);
-      const gap = fSz * 0.36;
-      const totW = w1 + (w2 ? gap + w2 : 0) + (w3 ? gap + w3 : 0);
-      const maxSpan = 540 * pGrp.sc;
-      const fit = totW > maxSpan ? maxSpan / totW : 1;
-      ctx.scale(fit * grpBreath, fit * grpBreath);
-
-      const exitAlpha = clamp(exitWipe * 1.25, 0, 1) * blinkAg;
-      drawWithDiagonalStripes(ctx, 0, 0, totW + 110, fSz * 4.0, exitWipe, 10, 45, () => {
-        ctx.fillStyle = hexToRgba(activeAccent, pGrp.fade * exitAlpha);
-        // Chunk 1: left-upper, diagonal stripes reveal + subtle upward settle (6349794)
-        const x1 = -totW * 0.5 + w1 * 0.5;
-        const y1 = -fSz * 0.34;
-        const rev1 = syncedMode
-          ? CB_STRIPE_IN(clamp(slotElapsed / clamp(slotDur * 0.22, 0.16, 0.38), 0, 1))
-          : CB_STRIPE_IN(clamp(slotU / 0.291646, 0, 1));
-        const e1 = CB_TXT_XFORM(rev1);
-        const sc1 = lerp(0.93, 1.0, e1);
-        const dy1 = (1 - e1) * 14 * pGrp.sc + Math.sin(ct * 2.0) * 1.8 * pGrp.sc;
-        drawWithDiagonalStripes(ctx, x1, y1, w1 + 28, fSz * 2.1, rev1, 14, 45, () => {
-          ctx.save();
-          ctx.translate(x1, y1 + dy1);
-          ctx.scale(sc1, sc1);
-          drawTrackedText(ctx, p1Txt, 0, 0, -fSz * 0.06, { align: 'center' });
-          ctx.restore();
-        });
-
-        // Chunk 2: tilted +26.34 deg, diagonal slide from bottom-right (6349795)
-        const show2 = p2Txt && (syncedMode ? absAudioSec >= t2 - 0.02 : slotU >= 0.067);
-        if (show2) {
-          let pos2;
-          let op2;
-          if (syncedMode) {
-            const p2In = clamp((absAudioSec - t2) / clamp(slotDur * 0.18, 0.16, 0.34), 0, 1);
-            pos2 = CB_GRP1_P2(p2In);
-            op2 = CB_TXT_XFORM(p2In);
-          } else {
-            const u2 = clamp((slotU - 0.067) / 0.933, 0, 1);
-            pos2 = CB_GRP1_P2(clamp(u2 / 0.419839, 0, 1));
-            op2 = CB_TXT_XFORM(clamp((u2 - 0.008579) / (0.402145 - 0.008579), 0, 1));
-          }
-          const x2 = x1 + w1 * 0.5 + gap * 0.95 + w2 * 0.5 + (1 - pos2) * 32.6 * pGrp.sc;
-          const y2 = fSz * 0.24 + (1 - pos2) * 35.5 * pGrp.sc;
-          const rot2 = lerp(35.0, 26.341463, pos2) + Math.cos(ct * 2.1) * 1.05;
-          const sc2 = lerp(0.88, 1.0, pos2);
-          ctx.save();
-          ctx.translate(x2, y2);
-          ctx.rotate(rot2 * DEG);
-          ctx.scale(sc2, sc2);
-          ctx.globalAlpha = pGrp.fade * op2 * exitAlpha;
-          drawTrackedText(ctx, p2Txt, 0, 0, -fSz * 0.06, { align: 'center' });
-          ctx.restore();
-        }
-
-        // Chunk 3: horizontal slide from right (6349796)
-        const show3 = p3Txt && (syncedMode ? absAudioSec >= t3 - 0.02 : slotU >= 0.44);
-        if (show3) {
-          let pos3;
-          let op3;
-          if (syncedMode) {
-            const p3In = clamp((absAudioSec - t3) / clamp(slotDur * 0.18, 0.16, 0.34), 0, 1);
-            pos3 = CB_GRP1_P3(p3In);
-            op3 = CB_GRP1_P3_OP(p3In);
-          } else {
-            const u3 = clamp((slotU - 0.44) / 0.56, 0, 1);
-            pos3 = CB_GRP1_P3(clamp(u3 / 0.741587, 0, 1));
-            op3 = CB_GRP1_P3_OP(clamp(u3 / 0.741587, 0, 1));
-          }
-          const x3 = totW * 0.5 - w3 * 0.5 + (1 - pos3) * 59.8 * pGrp.sc;
-          const y3 = fSz * 0.34;
-          const sc3 = lerp(0.90, 1.0, pos3);
-          ctx.save();
-          ctx.translate(x3, y3);
-          ctx.scale(sc3, sc3);
-          ctx.globalAlpha = pGrp.fade * op3 * exitAlpha;
-          drawTrackedText(ctx, p3Txt, 0, 0, -fSz * 0.06, { align: 'center' });
-          ctx.restore();
-        }
+      drawStageBVariant(ctx, {
+        variant, slot, slotU, ct, fSz, pSc: pGrp.sc, fade: pGrp.fade,
+        exitAlpha, exitWipe, p1Txt, p2Txt, p3Txt,
+        rev1, show2, pos2, op2, show3, pos3, op3,
+        activeAccent, activeLine, grpBreath
       });
       ctx.restore();
     }
@@ -1521,10 +1981,29 @@ function drawWorld3D(ctx, {
         const subFit = subLW > maxSubLW ? maxSubLW / subLW : 1;
         const clipW = Math.max(effHeroW, subLW * subFit) + 180 * baseSc;
 
-        drawWithDiagonalStripes(ctx, 0, 0, clipW, heroSz * 2.9, openWipe, 14, 45, () => {
+        drawWithDiagonalStripes(ctx, 0, 0, clipW, heroSz * 4.2, openWipe, 14, 45, () => {
+          ctx.font = `800 ${heroSz.toFixed(1)}px ${FONT_DISPLAY}`;
+          // Stage C style 1: drifting hollow echo outlines above & below hero word
+          if (!staticMode && plan.cStyle === 1 && ps.dx === 0) {
+            const echoSpread = heroSz * lerp(0.68, 0.96, g2U) + bass * 8 * baseSc;
+            const echoA = pG2.fade * ps.a * 0.18 * (1 - warmMix * 0.35);
+            ctx.save();
+            ctx.strokeStyle = hexToRgba(activeAccent, echoA);
+            ctx.lineWidth = Math.max(1, 1.8 * baseSc);
+            drawTrackedText(ctx, heroWord, 0, -echoSpread, -heroSz * 0.06, { align: 'center', fill: false, stroke: true });
+            drawTrackedText(ctx, heroWord, 0, echoSpread, -heroSz * 0.06, { align: 'center', fill: false, stroke: true });
+            ctx.restore();
+          }
+          // Stage C style 2: expanding horizontal editorial band rules framing hero lockup (above subTop & below subLeft)
+          if (!staticMode && plan.cStyle === 2 && ps.dx === 0) {
+            const ruleW = Math.max(effHeroW * 1.18, 280 * baseSc) * CB_FLOW_OUT(clamp(g2U / 0.28, 0, 1)) * lerp(1, 1.18, g2U);
+            const ruleH = Math.max(1.2, 2.2 * baseSc);
+            ctx.fillStyle = hexToRgba(activeAccent, pG2.fade * ps.a * 0.58);
+            ctx.fillRect(-ruleW * 0.5, -heroSz * 0.88, ruleW, ruleH);
+            ctx.fillRect(-ruleW * 0.5, heroSz * 0.90, ruleW, ruleH);
+          }
           ctx.fillStyle = hexToRgba(activeAccent, pG2.fade * ps.a);
           // Giant bold center word ("when")
-          ctx.font = `800 ${heroSz.toFixed(1)}px ${FONT_DISPLAY}`;
           drawTrackedText(ctx, heroWord, 0, 0, -heroSz * 0.06, { align: 'center' });
 
           // Bottom-left secondary phrase ("the drink"), clamped to stay safely inside frame during close-up
@@ -1758,6 +2237,7 @@ export function createSession(env) {
   const showOutro = options.outro !== false;
   const showBgType = options.bgType !== false;
   const showFlash = options.flash !== false;
+  const motionMode = options.motion || 'auto';
 
   const norm = normalizeLines(items, meta.title);
   const rawLastEnd = getRawItemEndSec(norm[norm.length - 1]);
@@ -1773,6 +2253,7 @@ export function createSession(env) {
     lyricOffsetSec
   });
   const stages = resolveMographStages(norm, timings, meta, tl);
+  const motionPlan = buildMographMotionPlan(meta, stages.n, motionMode);
   const timeMap = buildMographTimeMap(stages, tl, hasTiming);
   const palette = resolvePalette(options.accent || 'sage', coverImg);
   const glyphs = buildBgGlyphs(meta);
@@ -1811,30 +2292,59 @@ export function createSession(env) {
 
       const hasIntroLead = showIntro && (tl.introEnd - tl.introStart >= 0.25);
 
-      // Phase 2: Continuous flowing dip-and-swell cover intro (never dead-frozen or blinked blank)
+      // Phase 2: 3 flowing intro cover variations (all converging seamlessly to Phase 3 handoff pose)
       if (hasIntroLead && absAudioSec >= tl.introStart && absAudioSec < tl.introEnd) {
         const iu = clamp((absAudioSec - tl.introStart) / Math.max(0.2, tl.introEnd - tl.introStart), 0, 1);
         const introIn = smooth01(iu / 0.14);
-        const scDip = lerp(0.84, 0.24, CB_INTRO_DIP(clamp(iu / 0.48, 0, 1)));
-        const scMidDrift = -Math.sin(clamp(iu, 0, 1) * Math.PI) * 0.03;
-        const scSwell = iu > 0.42 ? lerp(0, 0.41, CB_INTRO_SWELL(clamp((iu - 0.42) / 0.58, 0, 1))) : 0;
-        const sc = Math.max(0.18, scDip + scMidDrift + scSwell) * (1 + bass * 0.025);
-        const rotDeg = lerp(-6.2, 2.2, smooth01(iu / 0.52)) + lerp(0, -7.0, CB_INTRO_SWELL(clamp((iu - 0.52) / 0.48, 0, 1)));
+        const iStyle = motionPlan.introStyle;
+        let sc;
+        let rotDeg;
+        let offY = 0;
+        let stripeRev = 1;
+        if (iStyle === 1) {
+          // Swing Rise: glides up from below with pendulum arc + brisk diagonal stripe reveal
+          const riseP = CB_FLOW_OUT(clamp(iu / 0.62, 0, 1));
+          sc = lerp(0.28, 0.44, riseP) + lerp(0, 0.21, CB_INTRO_SWELL(clamp((iu - 0.56) / 0.44, 0, 1)));
+          rotDeg = lerp(-10.5, 3.6, smooth01(iu / 0.55)) + lerp(0, -8.4, CB_INTRO_SWELL(clamp((iu - 0.55) / 0.45, 0, 1)));
+          offY = (1 - riseP) * 95 * U;
+          stripeRev = CB_STRIPE_IN(clamp(iu / 0.36, 0, 1));
+        } else if (iStyle === 2) {
+          // Crisp Frame Expand: steady rise framed by an expanding/converging thin accent square outline
+          sc = lerp(0.20, 0.38, CB_FLOW_IN(clamp(iu / 0.55, 0, 1))) + lerp(0, 0.27, CB_INTRO_SWELL(clamp((iu - 0.50) / 0.50, 0, 1)));
+          rotDeg = lerp(5.4, -1.2, smooth01(iu / 0.55)) + lerp(0, -3.6, CB_INTRO_SWELL(clamp((iu - 0.55) / 0.45, 0, 1)));
+        } else {
+          // Dip & Swell (default)
+          const scDip = lerp(0.84, 0.24, CB_INTRO_DIP(clamp(iu / 0.48, 0, 1)));
+          const scMidDrift = -Math.sin(clamp(iu, 0, 1) * Math.PI) * 0.03;
+          const scSwell = iu > 0.42 ? lerp(0, 0.41, CB_INTRO_SWELL(clamp((iu - 0.42) / 0.58, 0, 1))) : 0;
+          sc = Math.max(0.18, scDip + scMidDrift + scSwell);
+          rotDeg = lerp(-6.2, 2.2, smooth01(iu / 0.52)) + lerp(0, -7.0, CB_INTRO_SWELL(clamp((iu - 0.52) / 0.48, 0, 1)));
+        }
+        sc *= (1 + bass * 0.025);
         const blinkFreq = evalKf(KF_INTRO_BLINK, iu);
         const blinkA = amBlinkAlpha(absAudioSec - tl.introStart, blinkFreq, 0.78);
         const side = Math.max(24, 920 * sc * U);
         const borderP = smooth01((iu - 0.76) / 0.24);
         ctx.save();
-        ctx.translate(W * 0.5 + lerp(2, 0, borderP) * U, H * 0.5 + lerp(8, -14, borderP) * U);
+        ctx.translate(W * 0.5 + lerp(2, -2.6, borderP) * U, H * 0.5 + lerp(8, -33, borderP) * U + offY * (1 - borderP));
         ctx.rotate(rotDeg * DEG);
         ctx.globalAlpha = introIn * blinkA;
+        if (iStyle === 2) {
+          const ringSide = side * lerp(1.65, 1.18, CB_FLOW_IN(iu));
+          ctx.strokeStyle = hexToRgba(palette.main, 0.55 * (1 - borderP * 0.6));
+          ctx.lineWidth = Math.max(1.2, 2.2 * U);
+          roundRectPath(ctx, -ringSide * 0.5, -ringSide * 0.5, ringSide, ringSide, ringSide * 0.08);
+          ctx.stroke();
+        }
         if (borderP > 0.01) {
           const pad = side * 0.09 * borderP;
           ctx.fillStyle = hexToRgba(palette.main, 0.48 * borderP);
           roundRectPath(ctx, -(side * 0.5 + pad), -(side * 0.5 + pad), side + pad * 2, side + pad * 2, (side + pad * 2) * 0.085);
           ctx.fill();
         }
-        drawCoverSquare(ctx, coverImg, side, side * lerp(0.03, 0.07, borderP), '#e6ede6', palette.main, glyphs.monogram);
+        drawWithDiagonalStripes(ctx, 0, 0, side * 1.15, side * 1.15, Math.max(0.08, stripeRev), 14, 45, () => {
+          drawCoverSquare(ctx, coverImg, side, side * lerp(0.03, 0.07, borderP), '#e6ede6', palette.main, glyphs.monogram);
+        });
         ctx.restore();
         return;
       }
@@ -1850,6 +2360,7 @@ export function createSession(env) {
           absAudioSec, hasTiming, tl,
           palette, glyphs, stages,
           showBgType, showFlash, hasIntroLead,
+          motionPlan,
           spriteCache, staticMode: false
         });
         if (hasOutroRoom) {
@@ -1890,6 +2401,16 @@ export function createSession(env) {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(outroText, 0, 0);
+      if (motionPlan.outroStyle === 1) {
+        const lw = 86 * U * titleIn;
+        ctx.fillStyle = hexToRgba(palette.main, 0.72 * titleIn);
+        ctx.fillRect(-lw * 0.5, 22 * U, lw, Math.max(1.2, 2 * U));
+      } else if (motionPlan.outroStyle === 2) {
+        ctx.fillStyle = hexToRgba(palette.main, 0.85 * titleIn);
+        ctx.beginPath();
+        ctx.arc(0, -22 * U, Math.max(2, 3.2 * U) * titleIn, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
 
       const wmIn = CB_TXT_XFORM(clamp((outroEl - 0.06) / Math.min(0.32, outroDur * 0.4), 0, 1));
