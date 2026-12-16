@@ -3,7 +3,7 @@ import { clamp, lerp, EASE_UI_SNAPPY, EASE_OUT } from '../core/easing.js';
 import { seg, buildLineTimings } from '../core/timeline.js';
 import { FONT_DISPLAY, FONT_BODY, createScale, drawCoverArt, truncateText, getTrackMeta, roundRectPath } from '../core/draw.js';
 import { buildLyricRows } from '../core/lyrics.js';
-import { sampleAmbientFloat, applyCamera } from '../core/camera.js';
+import { sampleAmbientFloat, applyCamera, resolveWordZoomStrength, collectLayoutWords, buildWordCameraTrack, evalWordCameraTrack, frameWorldPoint } from '../core/camera.js';
 import {
   drawCoverRect,
   createGlowCache,
@@ -73,6 +73,7 @@ function renderPaperSplitFrame(ctx, {
   layouts, timings, activeIdx,
   absAudioSec, elapsedSec, prog, bass, freqBins,
   highlightChoice, zoomEnabled, showIsland, splitSyllables,
+  wordZoom = 'medium', easingMode = 'relay', wordTrackCache = null,
   glowCache, staticMode, standalone = true
 }) {
   const s = createScale(W, H);
@@ -103,13 +104,73 @@ function renderPaperSplitFrame(ctx, {
   }
 
   const safeIdx = clamp(activeIdx, 0, Math.max(0, layouts.length - 1));
-  const activeMidY = listTop + (yOffsets[safeIdx] || 0) + (layouts[safeIdx]?.totalH || s(24)) * 0.5;
+  const maxListH = H - listTop - Math.round(s(32));
+  let sheetScrollY = 0;
+  if (accY > maxListH) {
+    const target = clamp((yOffsets[safeIdx] || 0) - maxListH * 0.42, 0, accY - maxListH);
+    sheetScrollY = target;
+    if (!staticMode && safeIdx > 0) {
+      const prevT = clamp((yOffsets[safeIdx - 1] || 0) - maxListH * 0.42, 0, accY - maxListH);
+      const sp = seg(absAudioSec, timings[safeIdx].startSec - 0.1, 0.36, EASE_UI_SNAPPY);
+      sheetScrollY = lerp(prevT, target, sp);
+    }
+  }
+  const activeMidY = listTop + (yOffsets[safeIdx] || 0) - sheetScrollY + (layouts[safeIdx]?.totalH || s(24)) * 0.5;
 
-  // Dynamic editorial zoom toward the right lyric sheet (starts wide showing torn photo + polaroid)
+  // Dynamic editorial zoom toward the right lyric sheet & active highlighted word
   let camScale = 1.0;
   let camX = 0;
   let camY = 0;
-  if (!staticMode && zoomEnabled) {
+  let camRot = 0;
+  const wzStr = staticMode ? 0 : resolveWordZoomStrength(wordZoom);
+
+  if (!staticMode && wzStr > 0 && layouts[safeIdx]) {
+    const lay = layouts[safeIdx];
+    const timing = timings[safeIdx] || { startSec: 0, endSec: 2 };
+    let track = wordTrackCache?.get(safeIdx);
+    if (!track) {
+      const words = collectLayoutWords(lay, {
+        x0: sheetX,
+        y0: listTop + (yOffsets[safeIdx] || 0),
+        align: 'left',
+        startSec: timing.startSec,
+        endSec: timing.endSec
+      });
+      track = buildWordCameraTrack(words, {
+        W, H,
+        lineStartSec: timing.startSec,
+        lineEndSec: timing.endSec,
+        baseX: sheetX + sheetW * 0.42,
+        baseY: listTop + (yOffsets[safeIdx] || 0) + lay.totalH * 0.5,
+        baseZoom: zoomEnabled ? 1.18 : 1.04,
+        minZoom: zoomEnabled ? 1.50 : 1.26,
+        maxZoom: zoomEnabled ? 1.92 : 1.56,
+        targetWidthFrac: 0.20,
+        strength: wzStr,
+        easingMode,
+        tiltAmp: 0.012,
+        lastWordBoost: 0.06,
+        seed: safeIdx
+      });
+      wordTrackCache?.set(safeIdx, track);
+    }
+    const zMix = zoomEnabled ? seg(prog, 0.06, 0.34, EASE_UI_SNAPPY) : 1.0;
+    const pose = evalWordCameraTrack(track, absAudioSec);
+    const targetSc = pose.scale;
+    const framed = frameWorldPoint(W, H, pose.x, pose.y - sheetScrollY, targetSc, pose.rot, {
+      anchorX: 0.54,
+      anchorY: 0.49,
+      panWeight: 0.86,
+      panWeightY: 0.78,
+      edgeMarginX: s(18),
+      edgeMarginY: s(18),
+      clampPan: true
+    });
+    camScale = lerp(1.0, targetSc, zMix);
+    camX = lerp(0, framed.x, zMix);
+    camY = lerp(0, framed.y, zMix);
+    camRot = lerp(0, pose.rot, zMix);
+  } else if (!staticMode && zoomEnabled) {
     const zMix = seg(prog, 0.22, 0.52, EASE_UI_SNAPPY);
     camScale = lerp(1.0, 1.42, zMix);
     const focusWorldX = sheetX + sheetW * 0.50;
@@ -126,7 +187,7 @@ function renderPaperSplitFrame(ctx, {
     x: camX + float.x,
     y: camY + float.y,
     scale: camScale + (staticMode ? 0 : bass * 0.005),
-    rot: float.rot
+    rot: camRot + float.rot
   });
 
   // Left vertical cover photo clipped by jagged torn-paper edge
@@ -199,18 +260,7 @@ function renderPaperSplitFrame(ctx, {
   ctx.fillStyle = '#18181b';
   ctx.fillText('[Lirik]', sheetX, headY + covSz + Math.round(s(19)));
 
-  // Scroll lyric sheet smoothly if user chose many lines
-  const maxListH = H - listTop - Math.round(s(32));
-  let sheetScrollY = 0;
-  if (accY > maxListH) {
-    const target = clamp((yOffsets[safeIdx] || 0) - maxListH * 0.42, 0, accY - maxListH);
-    sheetScrollY = target;
-    if (!staticMode && safeIdx > 0) {
-      const prevT = clamp((yOffsets[safeIdx - 1] || 0) - maxListH * 0.42, 0, accY - maxListH);
-      const sp = seg(absAudioSec, timings[safeIdx].startSec - 0.1, 0.36, EASE_UI_SNAPPY);
-      sheetScrollY = lerp(prevT, target, sp);
-    }
-  }
+  // sheetScrollY computed above for camera target framing
 
   ctx.save();
   ctx.beginPath();
@@ -317,11 +367,14 @@ export function createSession(env) {
   const zoomEnabled = options.zoom !== false;
   const showIsland = options.island !== false;
   const splitSyllables = options.unit === 'syllable';
+  const wordZoom = options.wordZoom ?? 'medium';
+  const easingMode = options.easing || 'relay';
 
   const norm = normalizeLines(items, meta.title);
   const timings = buildLineTimings(norm, clipStart, clipDur, hasTiming);
   const sheetW = W - Math.round(W * 0.535) - Math.round(W * 0.045);
   const glowCache = createGlowCache();
+  const wordTrackCache = new Map();
   let layouts = null;
 
   return {
@@ -348,11 +401,13 @@ export function createSession(env) {
         bass: frame.bass ?? 0,
         freqBins: frame.freqBins ?? null,
         highlightChoice, zoomEnabled, showIsland, splitSyllables,
+        wordZoom, easingMode, wordTrackCache,
         glowCache, staticMode: false, standalone
       });
     },
     dispose() {
       glowCache.dispose();
+      wordTrackCache.clear();
       layouts = null;
     }
   };

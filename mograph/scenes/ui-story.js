@@ -183,6 +183,7 @@ export function createSession(env) {
   const meta = getTrackMeta(track);
   const showIsland = options.island !== false;
   const easingMode = ['relay', 'ease-out', 'ease-in-out', 'spring'].includes(options.easing) ? options.easing : 'relay';
+  const wordZoom = options.wordZoom ?? 'medium';
   const baseTransDur = resolveTransitionDur(options.transSpeed);
   const includeOutro = options.outro !== false;
   const unit = options.unit === 'syllable' ? 'syllable' : 'word';
@@ -233,7 +234,7 @@ export function createSession(env) {
       isOutro: false,
       create() {
         const mod = SCENE_MODS[entry.sceneId] || uiAiReply;
-        const childOpts = { unit, island: showIsland };
+        const childOpts = { unit, island: showIsland, wordZoom, easing: easingMode };
         let childItems = entry.lineIndices.map((li) => stampedItems[li]);
         let childClipStart = startSec;
         let childClipEnd = Math.max(startSec + 0.25, endSec);
@@ -343,7 +344,7 @@ export function createSession(env) {
             clipStart: outroStart,
             clipDur: outroDur,
             hasTiming: true,
-            options: { content: 'title', unit, island: showIsland },
+            options: { content: 'title', unit, island: showIsland, wordZoom, easing: easingMode },
             standalone: false
           });
           return {

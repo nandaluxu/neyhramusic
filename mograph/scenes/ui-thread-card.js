@@ -3,7 +3,7 @@ import { spring01, EASE_UI_SNAPPY, EASE_OUT } from '../core/easing.js';
 import { seg, buildLineTimings } from '../core/timeline.js';
 import { FONT_DISPLAY, FONT_BODY, createScale, drawCoverArt, truncateText, getTrackMeta, roundRectPath } from '../core/draw.js';
 import { buildLyricRows } from '../core/lyrics.js';
-import { sampleAmbientFloat, applyCamera } from '../core/camera.js';
+import { sampleAmbientFloat, applyCamera, resolveWordZoomStrength, collectLayoutWords, buildWordCameraTrack, sampleWordCameraTransform } from '../core/camera.js';
 import { drawTypewriter, evalTypewriterProgress, wrapPlainLines } from '../effects/text-typewriter.js';
 import {
   drawCoverRect,
@@ -56,6 +56,8 @@ function renderThreadFrame(ctx, {
   heroText, heroLocalSec,
   absAudioSec, elapsedSec, bass, freqBins,
   showIsland, splitSyllables,
+  wordZoom = 'medium', easingMode = 'relay', wordTrackCache = null, trackKey = 0,
+  heroTiming = null, isPair = false,
   glowCache, staticMode, standalone = true
 }) {
   const s = createScale(W, H);
@@ -66,25 +68,96 @@ function renderThreadFrame(ctx, {
   ctx.fillStyle = '#18191c';
   ctx.fillRect(0, 0, W, H);
 
-  const float = staticMode ? { x: 0, y: 0, rot: 0 } : sampleAmbientFloat(elapsedSec + 0.7, { ampX: s(3), ampY: s(4), ampRot: 0.004, speed: 0.85 });
-  ctx.save();
-  applyCamera(ctx, W, H, {
-    x: float.x,
-    y: float.y,
-    scale: staticMode ? 1 : 1 + bass * 0.01,
-    rot: -0.028 + float.rot
-  });
-
   const padX = Math.round(W * 0.068);
   const cardW = W - padX * 2;
   const cardH = Math.round(isSq ? H * 0.62 : H * 0.56);
   const blockH = Math.round(s(98)) + cardH;
   const topY = Math.round(Math.max(s(76), (H - blockH) * 0.5 + s(18)));
-
-  // Top message row (avatar + handle + badge + timestamp + typed lyric)
   const avSz = Math.round(s(50));
   const msgX = padX + avSz + Math.round(s(14));
   const msgMaxW = cardW - avSz - Math.round(s(18));
+  const msgFontSz = Math.round(s(23));
+  const msgLineH = Math.round(msgFontSz * 1.24);
+  const cardY = topY + Math.round(s(96));
+  const innerPad = Math.round(s(20));
+  const photoW = Math.round((cardW - innerPad * 3) * 0.48);
+  const rightCx = padX + innerPad + photoW + innerPad + (cardW - innerPad * 3 - photoW) * 0.5;
+
+  const float = staticMode ? { x: 0, y: 0, rot: 0 } : sampleAmbientFloat(elapsedSec + 0.7, { ampX: s(3), ampY: s(4), ampRot: 0.004, speed: 0.85 });
+  let camX = 0;
+  let camY = 0;
+  let camScale = staticMode ? 1 : 1 + bass * 0.01;
+  let camRot = -0.028;
+
+  const wzStr = staticMode ? 0 : resolveWordZoomStrength(wordZoom);
+  if (wzStr > 0 && msgLayout) {
+    let track = wordTrackCache?.get(trackKey);
+    if (!track) {
+      const hT = heroTiming || msgTiming;
+      const lineDur = Math.max(0.4, (hT.endSec || msgTiming.endSec) - (msgTiming.startSec || 0));
+      const words = collectLayoutWords(msgLayout, {
+        x0: msgX,
+        y0: topY + Math.round(s(44)) - msgLineH * 0.5,
+        align: 'left',
+        startSec: msgTiming.startSec,
+        endSec: msgTiming.endSec
+      });
+      // Finish with a crisp focus onto the bold hero word card on the right
+      const heroStart = isPair
+        ? (hT.startSec ?? msgTiming.endSec)
+        : Math.max((msgTiming.startSec || 0) + lineDur * 0.72, (words[words.length - 1]?.startSec ?? 0) + 0.14);
+      const targets = words.length ? words.slice() : [];
+      targets.push({
+        text: String(heroText || ''),
+        x: rightCx,
+        y: cardY + cardH * 0.46,
+        w: (cardW - innerPad * 3 - photoW) * 0.62,
+        h: s(64),
+        startSec: heroStart,
+        endSec: Math.max(heroStart + 0.35, hT.endSec || heroStart + 0.35),
+        zoomBoost: 0.06,
+        rotOffset: 0.014 * wzStr
+      });
+      track = buildWordCameraTrack(targets, {
+        W, H,
+        lineStartSec: msgTiming.startSec,
+        lineEndSec: hT.endSec || msgTiming.endSec,
+        baseX: W * 0.5,
+        baseY: H * 0.5,
+        baseZoom: 1.0,
+        baseRot: -0.028,
+        minZoom: 1.24,
+        maxZoom: 1.50,
+        targetWidthFrac: 0.27,
+        strength: wzStr,
+        easingMode,
+        tiltAmp: 0.014,
+        lastWordBoost: 0.04,
+        seed: Number(trackKey) || 0
+      });
+      wordTrackCache?.set(trackKey, track);
+    }
+    const cam = sampleWordCameraTransform(track, absAudioSec, W, H, {
+      anchorX: 0.50,
+      anchorY: 0.46,
+      panWeight: 0.78,
+      panWeightY: 0.66,
+      edgeMarginX: W * 0.16,
+      edgeMarginY: H * 0.14
+    });
+    camX = cam.x;
+    camY = cam.y;
+    camScale = cam.scale + bass * 0.008;
+    camRot = cam.rot;
+  }
+
+  ctx.save();
+  applyCamera(ctx, W, H, {
+    x: camX + float.x,
+    y: camY + float.y,
+    scale: camScale,
+    rot: camRot + float.rot
+  });
 
   drawCoverArt(ctx, coverImg, padX, topY, avSz, avSz * 0.5, 'rgba(255,255,255,0.12)');
   // Subtle online ring dot
@@ -131,7 +204,6 @@ function renderThreadFrame(ctx, {
   ctx.fillText('Hari ini · 18:13', badgeX + badgeW + Math.round(s(10)), metaY + 0.5);
 
   // Message lyric line
-  const msgFontSz = Math.round(s(23));
   const msgFont = `500 ${msgFontSz}px ${FONT_BODY}`;
   const tw = evalTypewriterProgress(msgLayout, absAudioSec, msgTiming.startSec, msgTiming.endSec, splitSyllables);
   drawTypewriter(ctx, tw.text || String(msgItem?.text || ''), {
@@ -150,7 +222,6 @@ function renderThreadFrame(ctx, {
   });
 
   // Large crisp white split card below the message (flips horizontally on change)
-  const cardY = topY + Math.round(s(96));
   const cardR = Math.round(s(26));
   const flipP = staticMode ? 1 : seg(heroLocalSec, 0.0, 0.34, EASE_UI_SNAPPY);
   const flipScaleX = staticMode ? 1 : Math.max(0.08, Math.sin(flipP * Math.PI * 0.5));
@@ -171,8 +242,7 @@ function renderThreadFrame(ctx, {
   ctx.fillStyle = '#ffffff';
   ctx.fill();
 
-  const innerPad = Math.round(s(20));
-  const photoW = Math.round((cardW - innerPad * 3) * 0.48);
+  // innerPad & photoW computed above for camera target framing
   const photoH = cardH - innerPad * 2;
   const photoX = padX + innerPad;
   const photoY = cardY + innerPad;
@@ -197,7 +267,6 @@ function renderThreadFrame(ctx, {
   // Right bold hero headline + angled arrow pointing to photo
   const rightX = photoX + photoW + innerPad;
   const rightW = cardW - innerPad * 3 - photoW;
-  const rightCx = rightX + rightW * 0.5;
   const safeHero = String(heroText || meta.title).trim();
 
   let hSz = Math.round(s(safeHero.length <= 6 ? 68 : (safeHero.length <= 12 ? 52 : 38)));
@@ -301,11 +370,14 @@ export function createSession(env) {
   const cardStyle = options.cardStyle || 'hero';
   const showIsland = options.island !== false;
   const splitSyllables = options.unit === 'syllable';
+  const wordZoom = options.wordZoom ?? 'medium';
+  const easingMode = options.easing || 'relay';
 
   const norm = normalizeLines(items, meta.title);
   const timings = buildLineTimings(norm, clipStart, clipDur, hasTiming);
   const glowCache = createGlowCache();
   const layouts = new Map();
+  const wordTrackCache = new Map();
 
   function getLayout(ctx, idx) {
     if (layouts.has(idx)) return layouts.get(idx);
@@ -346,6 +418,12 @@ export function createSession(env) {
         freqBins: frame.freqBins ?? null,
         showIsland,
         splitSyllables,
+        wordZoom,
+        easingMode,
+        wordTrackCache,
+        trackKey: activeIdx,
+        heroTiming: timings[activeIdx],
+        isPair: usePair,
         glowCache,
         staticMode: false,
         standalone
@@ -354,6 +432,7 @@ export function createSession(env) {
     dispose() {
       glowCache.dispose();
       layouts.clear();
+      wordTrackCache.clear();
     }
   };
 }

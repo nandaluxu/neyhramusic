@@ -3,6 +3,7 @@ import { clamp, EASE_OUT } from '../core/easing.js';
 import { seg, buildLineTimings } from '../core/timeline.js';
 import { FONT_BODY, createScale, getTrackMeta } from '../core/draw.js';
 import { buildLyricRows } from '../core/lyrics.js';
+import { applyCamera, resolveWordZoomStrength, collectLayoutWords, buildWordCameraTrack, sampleWordCameraTransform } from '../core/camera.js';
 import { drawTypewriter, evalTypewriterProgress } from '../effects/text-typewriter.js';
 import {
   drawStatusIsland,
@@ -15,6 +16,7 @@ function renderOutroFrame(ctx, {
   text, layout, timing,
   absAudioSec, elapsedSec, prog,
   contentMode, showIsland, splitSyllables,
+  wordZoom = 'medium', easingMode = 'relay', wordTrackCache = null, trackKey = 0,
   staticMode, standalone = true
 }) {
   const s = createScale(W, H);
@@ -44,11 +46,57 @@ function renderOutroFrame(ctx, {
   const outFade = staticMode ? 1 : (1 - seg(prog, 0.82, 0.18, EASE_OUT));
   const localFade = (staticMode || contentMode === 'title') ? 1 : clamp(seg(absAudioSec, timing.startSec - 0.02, 0.16, EASE_OUT), 0, 1);
 
+  const lineH = Math.round(fontSz * 1.42);
+  const wzStr = staticMode ? 0 : resolveWordZoomStrength(wordZoom);
+  ctx.save();
+  if (wzStr > 0) {
+    if (contentMode === 'title') {
+      const sc = 1 + 0.04 * wzStr * clamp(prog, 0, 1);
+      applyCamera(ctx, W, H, { scale: sc });
+    } else if (layout) {
+      let track = wordTrackCache?.get(trackKey);
+      if (!track) {
+        const words = collectLayoutWords(layout, {
+          x0: x,
+          y0: y - lineH * 0.5,
+          align: 'left',
+          startSec: timing.startSec,
+          endSec: timing.endSec
+        });
+        track = buildWordCameraTrack(words, {
+          W, H,
+          lineStartSec: timing.startSec,
+          lineEndSec: timing.endSec,
+          baseX: W * 0.5,
+          baseY: H * 0.5,
+          baseZoom: 1.0,
+          minZoom: 1.16,
+          maxZoom: 1.38,
+          targetWidthFrac: 0.26,
+          strength: wzStr,
+          easingMode,
+          tiltAmp: 0.008,
+          lastWordBoost: 0.04,
+          seed: Number(trackKey) || 0
+        });
+        wordTrackCache?.set(trackKey, track);
+      }
+      const cam = sampleWordCameraTransform(track, absAudioSec, W, H, {
+        anchorX: 0.50,
+        anchorY: 0.50,
+        panWeight: 0.72,
+        panWeightY: 0.58,
+        edgeMarginX: W * 0.16,
+        edgeMarginY: H * 0.12
+      });
+      applyCamera(ctx, W, H, cam);
+    }
+  }
   drawTypewriter(ctx, display, {
     x, y, maxW,
     fontStr,
     fontSize: fontSz,
-    lineH: Math.round(fontSz * 1.42),
+    lineH,
     maxLines: 3,
     color: 'rgba(244,244,246,0.92)',
     caretColor: 'rgba(244,244,246,0.68)',
@@ -57,6 +105,7 @@ function renderOutroFrame(ctx, {
     showCaret: !staticMode && typeProg < 0.99,
     alpha: outFade * localFade
   });
+  ctx.restore();
 
   if (standalone && showIsland) {
     drawStatusIsland(ctx, {
@@ -108,10 +157,13 @@ export function createSession(env) {
   const contentMode = options.content || 'lyric';
   const showIsland = options.island !== false;
   const splitSyllables = options.unit === 'syllable';
+  const wordZoom = options.wordZoom ?? 'medium';
+  const easingMode = options.easing || 'relay';
 
   const norm = normalizeLines(items, meta.title);
   const timings = buildLineTimings(norm, clipStart, clipDur, hasTiming);
   const layouts = new Map();
+  const wordTrackCache = new Map();
 
   function getLayout(ctx, idx) {
     if (layouts.has(idx)) return layouts.get(idx);
@@ -141,11 +193,13 @@ export function createSession(env) {
         elapsedSec: frame.elapsedSec ?? 0,
         prog: frame.prog ?? 0,
         contentMode, showIsland, splitSyllables,
+        wordZoom, easingMode, wordTrackCache, trackKey: idx,
         staticMode: false, standalone
       });
     },
     dispose() {
       layouts.clear();
+      wordTrackCache.clear();
     }
   };
 }

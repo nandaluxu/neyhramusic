@@ -4,7 +4,7 @@ import { seg, buildLineTimings } from '../core/timeline.js';
 import { hexToRgba } from '../core/color.js';
 import { FONT_DISPLAY, FONT_BODY, createScale, drawCoverArt, truncateText, getTrackMeta, roundRectPath } from '../core/draw.js';
 import { buildLyricRows } from '../core/lyrics.js';
-import { sampleAmbientFloat, applyCamera } from '../core/camera.js';
+import { sampleAmbientFloat, applyCamera, resolveWordZoomStrength, collectLayoutWords, buildWordCameraTrack, sampleWordCameraTransform } from '../core/camera.js';
 import {
   createGlowCache,
   drawStatusIsland,
@@ -122,6 +122,7 @@ function renderThoughtFrame(ctx, {
   item, layout, timing,
   absAudioSec, localSec, elapsedSec, bass, freqBins,
   accentPop, showIsland, splitSyllables,
+  wordZoom = 'medium', easingMode = 'relay', wordTrackCache = null, trackKey = 0,
   glowCache, staticMode, standalone = true
 }) {
   const s = createScale(W, H);
@@ -136,13 +137,73 @@ function renderThoughtFrame(ctx, {
   const avDiam = Math.round(s(isSq ? 298 : 340));
   const avCx = W * 0.5;
   const avCy = Math.round(H * (isSq ? 0.585 : 0.56));
+  const padX = Math.round(s(36));
+  const padY = Math.round(s(22));
+  const bubW = clamp(Math.ceil(layout.widest + padX * 2), Math.round(s(210)), Math.round(W * 0.86));
+  const bubH = clamp(Math.ceil(layout.totalH + padY * 2), Math.round(s(90)), Math.round(s(isSq ? 168 : 196)));
+  const bubR = Math.round(Math.min(bubH * 0.40, s(32)));
+  const bubCx = W * 0.5;
+  const bubBotY = avCy - avDiam * 0.5 - Math.round(s(30));
+  const bubY = Math.max(Math.round(s(74)), bubBotY - bubH);
+  const bubX = Math.round(bubCx - bubW * 0.5);
+
+  let camX = 0;
+  let camY = 0;
+  let camScale = staticMode ? 1 : 1 + bass * 0.012;
+  let camRot = 0;
+
+  const wzStr = staticMode ? 0 : resolveWordZoomStrength(wordZoom);
+  if (wzStr > 0 && layout) {
+    let track = wordTrackCache?.get(trackKey);
+    if (!track) {
+      const words = collectLayoutWords(layout, {
+        x0: bubCx,
+        y0: bubY + (bubH - layout.totalH) * 0.5,
+        align: 'center',
+        startSec: timing.startSec,
+        endSec: timing.endSec,
+        pivotX: bubCx,
+        pivotY: bubY + bubH * 0.5,
+        rot: -0.028
+      });
+      track = buildWordCameraTrack(words, {
+        W, H,
+        lineStartSec: timing.startSec,
+        lineEndSec: timing.endSec,
+        baseX: W * 0.5,
+        baseY: H * 0.5,
+        baseZoom: 1.0,
+        minZoom: 1.28,
+        maxZoom: 1.62,
+        targetWidthFrac: 0.28,
+        strength: wzStr,
+        easingMode,
+        tiltAmp: 0.018,
+        lastWordBoost: 0.14,
+        seed: Number(trackKey) || 0
+      });
+      wordTrackCache?.set(trackKey, track);
+    }
+    const cam = sampleWordCameraTransform(track, absAudioSec, W, H, {
+      anchorX: 0.50,
+      anchorY: 0.46,
+      panWeight: 0.86,
+      panWeightY: 0.76,
+      edgeMarginX: W * 0.14,
+      edgeMarginY: H * 0.12
+    });
+    camX = cam.x;
+    camY = cam.y;
+    camScale = cam.scale + bass * 0.010;
+    camRot = cam.rot;
+  }
 
   ctx.save();
   applyCamera(ctx, W, H, {
-    x: float.x,
-    y: float.y,
-    scale: staticMode ? 1 : 1 + bass * 0.012,
-    rot: float.rot
+    x: camX + float.x,
+    y: camY + float.y,
+    scale: camScale,
+    rot: camRot + float.rot
   });
 
   // Large circular cover avatar with white ring & soft diffused drop shadow
@@ -170,15 +231,7 @@ function renderThoughtFrame(ctx, {
 
   // Thought bubble pill hovering above the avatar
   const bubEnter = staticMode ? 1 : spring01(Math.max(0, localSec + 0.02), { stiffness: 300, damping: 23 });
-  const padX = Math.round(s(36));
-  const padY = Math.round(s(22));
-  const bubW = clamp(Math.ceil(layout.widest + padX * 2), Math.round(s(210)), Math.round(W * 0.86));
-  const bubH = clamp(Math.ceil(layout.totalH + padY * 2), Math.round(s(90)), Math.round(s(isSq ? 168 : 196)));
-  const bubR = Math.round(Math.min(bubH * 0.40, s(32)));
-  const bubCx = W * 0.5;
-  const bubBotY = avCy - avDiam * 0.5 - Math.round(s(30));
-  const bubY = Math.max(Math.round(s(74)), bubBotY - bubH);
-  const bubX = Math.round(bubCx - bubW * 0.5);
+  // Bubble geometry computed above for camera target framing
 
   ctx.save();
   ctx.translate(bubCx, bubY + bubH * 0.5 + (1 - bubEnter) * s(18));
@@ -331,11 +384,14 @@ export function createSession(env) {
   const accentPop = options.accentPop || 'redgreen';
   const showIsland = options.island !== false;
   const splitSyllables = options.unit === 'syllable';
+  const wordZoom = options.wordZoom ?? 'medium';
+  const easingMode = options.easing || 'relay';
 
   const norm = normalizeLines(items, meta.title);
   const timings = buildLineTimings(norm, clipStart, clipDur, hasTiming);
   const glowCache = createGlowCache();
   const layouts = new Map();
+  const wordTrackCache = new Map();
 
   function getLayout(ctx, idx) {
     if (layouts.has(idx)) return layouts.get(idx);
@@ -368,12 +424,14 @@ export function createSession(env) {
         bass: frame.bass ?? 0,
         freqBins: frame.freqBins ?? null,
         accentPop, showIsland, splitSyllables,
+        wordZoom, easingMode, wordTrackCache, trackKey: idx,
         glowCache, staticMode: false, standalone
       });
     },
     dispose() {
       glowCache.dispose();
       layouts.clear();
+      wordTrackCache.clear();
     }
   };
 }

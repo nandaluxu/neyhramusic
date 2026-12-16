@@ -41,6 +41,21 @@ const OPT_BENTO_EASING = {
   ]
 };
 
+const OPT_WORD_ZOOM = {
+  key: 'wordZoom',
+  label: 'Zoom Per Kata',
+  desc: 'Kamera mendekat dan mengikuti kata yang sedang dinyanyikan',
+  type: 'segmented',
+  stack: true,
+  default: 'medium',
+  choices: [
+    { value: 'off', label: 'Mati' },
+    { value: 'soft', label: 'Halus' },
+    { value: 'medium', label: 'Pas' },
+    { value: 'strong', label: 'Dekat' }
+  ]
+};
+
 const OPT_CURSOR = {
   key: 'showCursor',
   label: 'Kursor',
@@ -110,6 +125,7 @@ export const SCENES_META = [
     fixedTheme: true,
     supportsIsland: true,
     options: [
+      OPT_WORD_ZOOM,
       OPT_BENTO_EASING,
       OPT_TRANS_SPEED,
       OPT_UNIT,
@@ -189,6 +205,7 @@ export const SCENES_META = [
         type: 'toggle',
         default: true
       },
+      OPT_WORD_ZOOM,
       OPT_UNIT
     ]
   },
@@ -213,6 +230,7 @@ export const SCENES_META = [
           { value: 'pair', label: 'Pasangan' }
         ]
       },
+      OPT_WORD_ZOOM,
       OPT_UNIT
     ]
   },
@@ -239,6 +257,7 @@ export const SCENES_META = [
           { value: 'white', label: 'Putih' }
         ]
       },
+      OPT_WORD_ZOOM,
       OPT_UNIT
     ]
   },
@@ -263,6 +282,7 @@ export const SCENES_META = [
           { value: 'reply', label: 'Balasan' }
         ]
       },
+      OPT_WORD_ZOOM,
       OPT_CURSOR,
       OPT_UNIT
     ]
@@ -284,6 +304,7 @@ export const SCENES_META = [
         type: 'toggle',
         default: true
       },
+      OPT_WORD_ZOOM,
       OPT_UNIT
     ]
   },
@@ -318,6 +339,7 @@ export const SCENES_META = [
         type: 'toggle',
         default: true
       },
+      OPT_WORD_ZOOM,
       OPT_UNIT
     ]
   },
@@ -342,6 +364,7 @@ export const SCENES_META = [
           { value: 'title', label: 'Judul Lagu' }
         ]
       },
+      OPT_WORD_ZOOM,
       OPT_UNIT
     ]
   }

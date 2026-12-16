@@ -4,7 +4,7 @@ import { seg, buildLineTimings } from '../core/timeline.js';
 import { mixHex } from '../core/color.js';
 import { FONT_BODY, createScale, drawCoverArt, truncateText, getTrackMeta, roundRectPath } from '../core/draw.js';
 import { buildLyricRows } from '../core/lyrics.js';
-import { sampleAmbientFloat, applyCamera } from '../core/camera.js';
+import { sampleAmbientFloat, applyCamera, resolveWordZoomStrength, collectLayoutWords, buildWordCameraTrack, evalWordCameraTrack, frameWorldPoint } from '../core/camera.js';
 import { wrapPlainLines, evalTypewriterProgress } from '../effects/text-typewriter.js';
 import {
   drawChatBubblePath,
@@ -162,6 +162,7 @@ function renderChatFrame(ctx, {
   rows, timings, activeIdx,
   absAudioSec, elapsedSec, bass, freqBins,
   mode, tiltEnabled, showIsland, splitSyllables,
+  wordZoom = 'medium', easingMode = 'relay', wordTrackCache = null,
   glowCache, staticMode, standalone = true
 }) {
   const s = createScale(W, H);
@@ -232,14 +233,83 @@ function renderChatFrame(ctx, {
     }
   }
 
+  const marginX = Math.round(W * 0.068);
+  const firstFocusIdx = mode === 'focus' ? 0 : focusStartIdx;
   const float = staticMode ? { x: 0, y: 0, rot: 0 } : sampleAmbientFloat(elapsedSec, { ampX: s(2.5), ampY: s(3.5), ampRot: 0.0035, speed: 0.8 });
+
+  let camX = targetPanX;
+  let camY = 0;
+  let camScale = targetZoom;
+  let camRot = targetTilt;
+
+  const wzStr = staticMode ? 0 : resolveWordZoomStrength(wordZoom);
+  if (wzStr > 0 && rows[safeIdx]) {
+    const curRow = rows[safeIdx];
+    const curTiming = timings[safeIdx] || { startSec: 0, endSec: 2 };
+    const isCurFocused = focusMix > 0.08 && safeIdx >= firstFocusIdx;
+    const isCurRight = curRow.side === 'right' || isCurFocused;
+    const trKey = `${safeIdx}_${isCurFocused ? 1 : 0}_${isCurRight ? 1 : 0}`;
+    let track = wordTrackCache?.get(trKey);
+    if (!track) {
+      const y0 = curRow.y + (curRow.bh - curRow.layout.totalH) * 0.5;
+      const finalBx = isCurRight ? W - marginX - curRow.bw : marginX;
+      let words = collectLayoutWords(curRow.layout, {
+        x0: finalBx + curRow.padX,
+        y0,
+        align: 'left',
+        startSec: curTiming.startSec,
+        endSec: curTiming.endSec
+      });
+      if (isCurFocused && words.length) {
+        // Track the live right-anchored expanding bubble as each word is typed
+        let maxRowRight = 0;
+        words = words.map((wd) => {
+          const relLeft = wd.x - wd.w * 0.5 - (finalBx + curRow.padX);
+          maxRowRight = Math.max(maxRowRight, relLeft + wd.w);
+          const bwAt = clamp(Math.ceil(maxRowRight + curRow.padX * 2), Math.round(s(96)), curRow.bw);
+          const bxAt = W - marginX - bwAt;
+          return { ...wd, x: bxAt + curRow.padX + relLeft + wd.w * 0.5 };
+        });
+      }
+      track = buildWordCameraTrack(words, {
+        W, H,
+        lineStartSec: curTiming.startSec,
+        lineEndSec: curTiming.endSec,
+        baseX: finalBx + curRow.bw * 0.5,
+        baseY: curRow.y + curRow.bh * 0.5,
+        baseZoom: 1.04,
+        minZoom: isCurFocused ? 1.28 : 1.22,
+        maxZoom: isCurFocused ? 1.58 : 1.48,
+        targetWidthFrac: 0.25,
+        strength: wzStr,
+        easingMode,
+        tiltAmp: tiltEnabled ? 0.018 : 0.008,
+        lastWordBoost: isCurFocused ? 0.08 : 0.04,
+        seed: safeIdx
+      });
+      wordTrackCache?.set(trKey, track);
+    }
+    const pose = evalWordCameraTrack(track, absAudioSec);
+    camScale = pose.scale + (tiltEnabled ? bass * 0.008 : 0);
+    camRot = targetTilt * 0.65 + pose.rot;
+    const framed = frameWorldPoint(W, H, pose.x, pose.y - targetScrollY, camScale, camRot, {
+      anchorX: 0.50,
+      anchorY: lerp(0.50, 0.54, focusMix),
+      panWeight: 0.80,
+      panWeightY: 0.72,
+      edgeMarginX: W * 0.16,
+      edgeMarginY: H * 0.12
+    });
+    camX = framed.x;
+    camY = framed.y;
+  }
 
   ctx.save();
   applyCamera(ctx, W, H, {
-    x: targetPanX + float.x,
-    y: float.y,
-    scale: targetZoom,
-    rot: targetTilt + float.rot
+    x: camX + float.x,
+    y: camY + float.y,
+    scale: camScale,
+    rot: camRot + float.rot
   });
 
   // Top iMessage-style frosted glass header (scrolls away cleanly with conversation)
@@ -257,9 +327,7 @@ function renderChatFrame(ctx, {
     ctx.restore();
   }
 
-  const marginX = Math.round(W * 0.068);
   const bubbleR = Math.round(s(22));
-  const firstFocusIdx = mode === 'focus' ? 0 : focusStartIdx;
 
   // Pass 1: Subtle "Today 9:41" separator when side switches for the first time
   for (let i = 1; i <= safeIdx; i++) {
@@ -442,11 +510,14 @@ export function createSession(env) {
   const tiltEnabled = options.tilt !== false;
   const showIsland = options.island !== false;
   const splitSyllables = options.unit === 'syllable';
+  const wordZoom = options.wordZoom ?? 'medium';
+  const easingMode = options.easing || 'relay';
 
   const norm = normalizeLines(items, meta.title);
   const timings = buildLineTimings(norm, clipStart, clipDur, hasTiming);
   const sides = assignSides(norm.length, sideMode, norm);
   const glowCache = createGlowCache();
+  const wordTrackCache = new Map();
   let rows = null;
 
   return {
@@ -464,11 +535,13 @@ export function createSession(env) {
         bass: frame.bass ?? 0,
         freqBins: frame.freqBins ?? null,
         mode, tiltEnabled, showIsland, splitSyllables,
+        wordZoom, easingMode, wordTrackCache,
         glowCache, staticMode: false, standalone
       });
     },
     dispose() {
       glowCache.dispose();
+      wordTrackCache.clear();
       rows = null;
     }
   };

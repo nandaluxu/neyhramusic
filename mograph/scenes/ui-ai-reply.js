@@ -3,7 +3,7 @@ import { clamp, lerp, spring01, EASE_UI_SNAPPY, EASE_OUT } from '../core/easing.
 import { seg, buildLineTimings } from '../core/timeline.js';
 import { FONT_BODY, createScale, drawCoverArt, truncateText, getTrackMeta, roundRectPath } from '../core/draw.js';
 import { buildLyricRows } from '../core/lyrics.js';
-import { sampleAmbientFloat, applyCamera } from '../core/camera.js';
+import { sampleAmbientFloat, applyCamera, resolveWordZoomStrength, collectLayoutWords, buildWordCameraTrack, sampleWordCameraTransform } from '../core/camera.js';
 import { drawCursor } from '../ui/cursor.js';
 import { evalTypewriterProgress, wrapPlainLines } from '../effects/text-typewriter.js';
 import {
@@ -189,6 +189,7 @@ function renderAiFrame(ctx, {
   replyItem, replyLayout, replyTiming,
   absAudioSec, localSec, elapsedSec, bass, freqBins,
   showCursor, showIsland, splitSyllables,
+  wordZoom = 'medium', easingMode = 'relay', wordTrackCache = null, trackKey = 0,
   glowCache, staticMode, standalone = true
 }) {
   const s = createScale(W, H);
@@ -202,13 +203,90 @@ function renderAiFrame(ctx, {
 
   const panP = staticMode ? 1 : seg(localSec, 0, 0.44, EASE_UI_SNAPPY);
   const float = staticMode ? { x: 0, y: 0, rot: 0 } : sampleAmbientFloat(elapsedSec + 2.0, { ampX: s(2.5), ampY: s(3.5), ampRot: 0.003, speed: 0.75 });
+  const basePanX = isReply ? lerp(s(22), 0, panP) : lerp(-s(18), 0, panP);
+  const basePanY = isReply ? lerp(s(18), 0, panP) : 0;
+
+  let camX = basePanX;
+  let camY = basePanY;
+  let camScale = staticMode ? 1 : 1 + bass * 0.008;
+  let camRot = 0;
+
+  const wzStr = staticMode ? 0 : resolveWordZoomStrength(wordZoom);
+  const activeLay = isReply ? replyLayout : promptLayout;
+  const activeTim = isReply ? replyTiming : promptTiming;
+  if (wzStr > 0 && activeLay && activeTim) {
+    const trKey = `${isReply ? 'r' : 'p'}_${trackKey}`;
+    let track = wordTrackCache?.get(trKey);
+    if (!track) {
+      let words = [];
+      let baseX = W * 0.5;
+      let baseYPos = H * 0.5;
+      if (isReply) {
+        const lx = Math.round(W * 0.14);
+        const by = Math.round(H * 0.52 - activeLay.totalH * 0.5);
+        words = collectLayoutWords(activeLay, {
+          x0: lx, y0: by, align: 'left',
+          startSec: activeTim.startSec, endSec: activeTim.endSec
+        });
+      } else {
+        const rightEdge = W - Math.round(s(44));
+        const pPadX = Math.round(s(22));
+        const pPadY = Math.round(s(14));
+        const maxBubW = Math.round(W * 0.72);
+        const pScale = clamp(s(24) / Math.max(12, activeLay.fontSize || s(24)), 0.45, 1.0);
+        const raw = collectLayoutWords(activeLay, {
+          x0: 0, y0: Math.round(H * 0.28) + pPadY, align: 'left',
+          startSec: activeTim.startSec, endSec: activeTim.endSec,
+          scale: pScale
+        });
+        let maxR = 0;
+        words = raw.map((wd) => {
+          const relLeft = wd.x - wd.w * 0.5;
+          maxR = Math.max(maxR, relLeft + wd.w);
+          const bwAt = clamp(Math.ceil(maxR + pPadX * 2), Math.round(s(88)), maxBubW);
+          return { ...wd, x: rightEdge - bwAt + pPadX + relLeft + wd.w * 0.5 };
+        });
+        baseX = rightEdge - maxBubW * 0.4;
+        baseYPos = Math.round(H * 0.34);
+      }
+      track = buildWordCameraTrack(words, {
+        W, H,
+        lineStartSec: activeTim.startSec,
+        lineEndSec: activeTim.endSec,
+        baseX,
+        baseY: baseYPos,
+        baseZoom: 1.0,
+        minZoom: isReply ? 1.26 : 1.24,
+        maxZoom: isReply ? 1.60 : 1.54,
+        targetWidthFrac: 0.28,
+        strength: wzStr,
+        easingMode,
+        tiltAmp: isReply ? 0.016 : 0.014,
+        lastWordBoost: isReply ? 0.08 : 0.04,
+        seed: Number(trackKey) || 0
+      });
+      wordTrackCache?.set(trKey, track);
+    }
+    const cam = sampleWordCameraTransform(track, absAudioSec, W, H, {
+      anchorX: 0.50,
+      anchorY: isReply ? 0.50 : 0.44,
+      panWeight: isReply ? 0.86 : 0.80,
+      panWeightY: 0.74,
+      edgeMarginX: W * 0.16,
+      edgeMarginY: H * 0.14
+    });
+    camX = cam.x + basePanX * 0.35;
+    camY = cam.y + basePanY * 0.35;
+    camScale = cam.scale + bass * 0.008;
+    camRot = cam.rot;
+  }
 
   ctx.save();
   applyCamera(ctx, W, H, {
-    x: float.x + (isReply ? lerp(s(22), 0, panP) : lerp(-s(18), 0, panP)),
-    y: float.y + (isReply ? lerp(s(18), 0, panP) : 0),
-    scale: staticMode ? 1 : 1 + bass * 0.008,
-    rot: float.rot
+    x: camX + float.x,
+    y: camY + float.y,
+    scale: camScale,
+    rot: camRot + float.rot
   });
 
   if (!isReply) {
@@ -437,11 +515,14 @@ export function createSession(env) {
   const showCursor = options.showCursor !== false;
   const showIsland = options.island !== false;
   const splitSyllables = options.unit === 'syllable';
+  const wordZoom = options.wordZoom ?? 'medium';
+  const easingMode = options.easing || 'relay';
 
   const norm = normalizeLines(items, meta.title);
   const timings = buildLineTimings(norm, clipStart, clipDur, hasTiming);
   const glowCache = createGlowCache();
   const layouts = new Map();
+  const wordTrackCache = new Map();
 
   function getLayout(ctx, idx) {
     if (layouts.has(idx)) return layouts.get(idx);
@@ -481,12 +562,14 @@ export function createSession(env) {
         bass: frame.bass ?? 0,
         freqBins: frame.freqBins ?? null,
         showCursor, showIsland, splitSyllables,
+        wordZoom, easingMode, wordTrackCache, trackKey: idx,
         glowCache, staticMode: false, standalone
       });
     },
     dispose() {
       glowCache.dispose();
       layouts.clear();
+      wordTrackCache.clear();
     }
   };
 }

@@ -3,6 +3,7 @@ import { clamp, lerp, EASE_UI_SNAPPY } from '../core/easing.js';
 import { seg, buildLineTimings } from '../core/timeline.js';
 import { FONT_DISPLAY, FONT_BODY, createScale, drawCoverArt, truncateText, getTrackMeta, roundRectPath } from '../core/draw.js';
 import { buildLyricRows } from '../core/lyrics.js';
+import { sampleAmbientFloat, applyCamera, resolveWordZoomStrength, collectLayoutWords, buildWordCameraTrack, evalWordCameraTrack, frameWorldPoint } from '../core/camera.js';
 import { wrapPlainLines } from '../effects/text-typewriter.js';
 import {
   createGlowCache,
@@ -27,6 +28,7 @@ function renderLyricPlayerFrame(ctx, {
   layouts, timings, activeIdx,
   absAudioSec, elapsedSec, barProg, bass, freqBins,
   showGlow, showIsland, splitSyllables,
+  wordZoom = 'medium', easingMode = 'relay', wordTrackCache = null,
   glowCache, staticMode, standalone = true
 }) {
   const s = createScale(W, H);
@@ -42,10 +44,90 @@ function renderLyricPlayerFrame(ctx, {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
-  // Top track metadata row (cover art + stacked bold title + muted artist)
+  // Precompute vertical layout metrics so the per-word camera can track the active glowing line
   const topY = Math.round(s(showIsland ? 76 : 48));
   const covSz = Math.round(s(122));
   const covR = Math.round(s(18));
+  const waveY = topY + covSz + Math.round(s(isSq ? 58 : 74));
+  const listTop = waveY + Math.round(s(isSq ? 62 : 76));
+  const listBot = H - Math.round(s(28));
+  const listH = Math.max(120, listBot - listTop);
+  const lineGap = Math.round(s(14));
+
+  const yOffsets = [];
+  let accY = 0;
+  for (let i = 0; i < layouts.length; i++) {
+    yOffsets.push(accY);
+    accY += layouts[i].totalH + lineGap + (layouts[i].bgText ? Math.round(s(22)) : 0);
+  }
+
+  const safeIdx = clamp(activeIdx, 0, Math.max(0, layouts.length - 1));
+  const anchorY = listH * 0.38;
+  const desiredFor = (idx) => {
+    const mid = yOffsets[idx] + layouts[idx].totalH * 0.5;
+    const maxScroll = Math.max(0, accY - listH + s(24));
+    return clamp(mid - anchorY, 0, maxScroll);
+  };
+
+  let scrollY = desiredFor(safeIdx);
+  if (!staticMode && safeIdx > 0) {
+    const tSwap = timings[safeIdx]?.startSec ?? 0;
+    const sp = seg(absAudioSec, tSwap - 0.12, 0.40, EASE_UI_SNAPPY);
+    scrollY = lerp(desiredFor(safeIdx - 1), desiredFor(safeIdx), sp);
+  }
+
+  const wzStr = staticMode ? 0 : resolveWordZoomStrength(wordZoom);
+  ctx.save();
+  if (wzStr > 0 && layouts[safeIdx]) {
+    const lay = layouts[safeIdx];
+    const timing = timings[safeIdx] || { startSec: 0, endSec: 2 };
+    let track = wordTrackCache?.get(safeIdx);
+    if (!track) {
+      const words = collectLayoutWords(lay, {
+        x0: padX,
+        y0: listTop + yOffsets[safeIdx],
+        align: 'left',
+        startSec: timing.startSec,
+        endSec: timing.endSec
+      });
+      track = buildWordCameraTrack(words, {
+        W, H,
+        lineStartSec: timing.startSec,
+        lineEndSec: timing.endSec,
+        baseX: W * 0.5,
+        baseY: H * 0.54,
+        baseZoom: 1.0,
+        minZoom: 1.24,
+        maxZoom: 1.56,
+        targetWidthFrac: 0.28,
+        strength: wzStr,
+        easingMode,
+        tiltAmp: 0.014,
+        lastWordBoost: 0.06,
+        seed: safeIdx
+      });
+      wordTrackCache?.set(safeIdx, track);
+    }
+    const pose = evalWordCameraTrack(track, absAudioSec);
+    const camScale = pose.scale + bass * 0.008;
+    const framed = frameWorldPoint(W, H, pose.x, pose.y - scrollY, camScale, pose.rot, {
+      anchorX: 0.48,
+      anchorY: 0.54,
+      panWeight: 0.84,
+      panWeightY: 0.76,
+      edgeMarginX: W * 0.16,
+      edgeMarginY: H * 0.14
+    });
+    const float = sampleAmbientFloat(elapsedSec + 1.6, { ampX: s(2), ampY: s(2.5), ampRot: 0.0025, speed: 0.75 });
+    applyCamera(ctx, W, H, {
+      x: framed.x + float.x,
+      y: framed.y + float.y,
+      scale: camScale,
+      rot: pose.rot + float.rot
+    });
+  }
+
+  // Top track metadata row (cover art + stacked bold title + muted artist)
   if (glowCache) {
     const sh = glowCache.getRectGlow(`lp_cov_${covSz}`, covSz, covSz, covR, 'rgba(0,0,0,0.48)', Math.round(s(22)), Math.round(s(10)), 0.38);
     glowCache.drawGlow(ctx, sh, padX, topY, 1);
@@ -74,7 +156,6 @@ function renderLyricPlayerFrame(ctx, {
   ctx.restore();
 
   // Middle full-width audio bar strip (white played portion, muted remaining)
-  const waveY = topY + covSz + Math.round(s(isSq ? 58 : 74));
   const maxBarH = Math.round(s(50));
   const barStep = innerW / BAR_COUNT;
   const barW = Math.max(2.5, barStep * 0.34);
@@ -96,33 +177,7 @@ function renderLyricPlayerFrame(ctx, {
     ctx.fill();
   }
 
-  // Stacked multiline synced lyrics region
-  const listTop = waveY + Math.round(s(isSq ? 62 : 76));
-  const listBot = H - Math.round(s(28));
-  const listH = Math.max(120, listBot - listTop);
-  const lineGap = Math.round(s(14));
-
-  const yOffsets = [];
-  let accY = 0;
-  for (let i = 0; i < layouts.length; i++) {
-    yOffsets.push(accY);
-    accY += layouts[i].totalH + lineGap + (layouts[i].bgText ? Math.round(s(22)) : 0);
-  }
-
-  const safeIdx = clamp(activeIdx, 0, Math.max(0, layouts.length - 1));
-  const anchorY = listH * 0.38;
-  const desiredFor = (idx) => {
-    const mid = yOffsets[idx] + layouts[idx].totalH * 0.5;
-    const maxScroll = Math.max(0, accY - listH + s(24));
-    return clamp(mid - anchorY, 0, maxScroll);
-  };
-
-  let scrollY = desiredFor(safeIdx);
-  if (!staticMode && safeIdx > 0) {
-    const tSwap = timings[safeIdx]?.startSec ?? 0;
-    const sp = seg(absAudioSec, tSwap - 0.12, 0.40, EASE_UI_SNAPPY);
-    scrollY = lerp(desiredFor(safeIdx - 1), desiredFor(safeIdx), sp);
-  }
+  // Stacked multiline synced lyrics region (geometry precomputed above)
 
   ctx.save();
   ctx.beginPath();
@@ -201,6 +256,8 @@ function renderLyricPlayerFrame(ctx, {
   ctx.fillRect(0, listBot - s(48), W, s(60));
   ctx.restore();
 
+  ctx.restore();
+
   if (standalone && showIsland) {
     drawStatusIsland(ctx, {
       W, H, coverImg,
@@ -253,12 +310,15 @@ export function createSession(env) {
   const showGlow = options.glow !== false;
   const showIsland = options.island !== false;
   const splitSyllables = options.unit === 'syllable';
+  const wordZoom = options.wordZoom ?? 'medium';
+  const easingMode = options.easing || 'relay';
 
   const norm = normalizeLines(items, meta.title);
   const timings = buildLineTimings(norm, clipStart, clipDur, hasTiming);
   const totalSec = meta.durationSec > 5 ? meta.durationSec : Math.max(clipStart + clipDur, clipDur);
   const maxW = W - Math.round(W * 0.056) * 2;
   const glowCache = createGlowCache();
+  const wordTrackCache = new Map();
   let layouts = null;
 
   return {
@@ -289,11 +349,13 @@ export function createSession(env) {
         bass: frame.bass ?? 0,
         freqBins: frame.freqBins ?? null,
         showGlow, showIsland, splitSyllables,
+        wordZoom, easingMode, wordTrackCache,
         glowCache, staticMode: false, standalone
       });
     },
     dispose() {
       glowCache.dispose();
+      wordTrackCache.clear();
       layouts = null;
     }
   };
