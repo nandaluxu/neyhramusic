@@ -26,6 +26,21 @@ const OPT_TRANS_SPEED = {
   ]
 };
 
+const OPT_BENTO_EASING = {
+  key: 'easing',
+  label: 'Gaya Gerak',
+  desc: 'Pola percepatan perpindahan, sama seperti di Bento Type',
+  type: 'segmented',
+  stack: true,
+  default: 'relay',
+  choices: [
+    { value: 'relay', label: 'Estafet' },
+    { value: 'ease-out', label: 'Ease Out' },
+    { value: 'ease-in-out', label: 'In-Out' },
+    { value: 'spring', label: 'Spring' }
+  ]
+};
+
 const OPT_CURSOR = {
   key: 'showCursor',
   label: 'Kursor',
@@ -38,14 +53,6 @@ const OPT_BG_GRID = {
   key: 'bgGrid',
   label: 'Pola Latar',
   desc: 'Titik tipis rapi yang bergerak pelan di latar belakang',
-  type: 'toggle',
-  default: true
-};
-
-const OPT_ISLAND = {
-  key: 'island',
-  label: 'Bilah Atas',
-  desc: 'Tampilkan jam, ikon status, dan kapsul pemutar di bagian atas',
   type: 'toggle',
   default: true
 };
@@ -94,6 +101,28 @@ export const SCENES_META = [
     ]
   },
   {
+    id: 'ui_story',
+    name: 'UI Story',
+    badge: 'Baru',
+    wordSyncedOnly: false,
+    isMograph: true,
+    verifiedOnly: true,
+    fixedTheme: true,
+    supportsIsland: true,
+    options: [
+      OPT_BENTO_EASING,
+      OPT_TRANS_SPEED,
+      OPT_UNIT,
+      {
+        key: 'outro',
+        label: 'Layar Penutup',
+        desc: 'Tampilkan judul lagu singkat di latar gelap pada akhir video',
+        type: 'toggle',
+        default: true
+      }
+    ]
+  },
+  {
     id: 'ui_player_card',
     name: 'UI Player',
     wordSyncedOnly: false,
@@ -124,6 +153,8 @@ export const SCENES_META = [
     wordSyncedOnly: false,
     isMograph: true,
     verifiedOnly: true,
+    fixedTheme: true,
+    supportsIsland: true,
     options: [
       {
         key: 'mode',
@@ -158,8 +189,7 @@ export const SCENES_META = [
         type: 'toggle',
         default: true
       },
-      OPT_UNIT,
-      OPT_ISLAND
+      OPT_UNIT
     ]
   },
   {
@@ -169,6 +199,8 @@ export const SCENES_META = [
     wordSyncedOnly: false,
     isMograph: true,
     verifiedOnly: true,
+    fixedTheme: true,
+    supportsIsland: true,
     options: [
       {
         key: 'cardStyle',
@@ -181,8 +213,7 @@ export const SCENES_META = [
           { value: 'pair', label: 'Pasangan' }
         ]
       },
-      OPT_UNIT,
-      OPT_ISLAND
+      OPT_UNIT
     ]
   },
   {
@@ -192,6 +223,8 @@ export const SCENES_META = [
     wordSyncedOnly: false,
     isMograph: true,
     verifiedOnly: true,
+    fixedTheme: true,
+    supportsIsland: true,
     options: [
       {
         key: 'accentPop',
@@ -202,12 +235,11 @@ export const SCENES_META = [
         default: 'redgreen',
         choices: [
           { value: 'redgreen', label: 'Merah-Hijau' },
-          { value: 'theme', label: 'Ikut Tema' },
+          { value: 'blue', label: 'Biru' },
           { value: 'white', label: 'Putih' }
         ]
       },
-      OPT_UNIT,
-      OPT_ISLAND
+      OPT_UNIT
     ]
   },
   {
@@ -217,6 +249,8 @@ export const SCENES_META = [
     wordSyncedOnly: false,
     isMograph: true,
     verifiedOnly: true,
+    fixedTheme: true,
+    supportsIsland: true,
     options: [
       {
         key: 'mode',
@@ -230,8 +264,7 @@ export const SCENES_META = [
         ]
       },
       OPT_CURSOR,
-      OPT_UNIT,
-      OPT_ISLAND
+      OPT_UNIT
     ]
   },
   {
@@ -241,6 +274,8 @@ export const SCENES_META = [
     wordSyncedOnly: false,
     isMograph: true,
     verifiedOnly: true,
+    fixedTheme: true,
+    supportsIsland: true,
     options: [
       {
         key: 'glow',
@@ -249,8 +284,7 @@ export const SCENES_META = [
         type: 'toggle',
         default: true
       },
-      OPT_UNIT,
-      OPT_ISLAND
+      OPT_UNIT
     ]
   },
   {
@@ -260,6 +294,8 @@ export const SCENES_META = [
     wordSyncedOnly: false,
     isMograph: true,
     verifiedOnly: true,
+    fixedTheme: true,
+    supportsIsland: true,
     options: [
       {
         key: 'highlight',
@@ -272,7 +308,7 @@ export const SCENES_META = [
           { value: 'yellow', label: 'Kuning' },
           { value: 'green', label: 'Hijau' },
           { value: 'blue', label: 'Biru' },
-          { value: 'theme', label: 'Tema' }
+          { value: 'pink', label: 'Merah Muda' }
         ]
       },
       {
@@ -282,8 +318,7 @@ export const SCENES_META = [
         type: 'toggle',
         default: true
       },
-      OPT_UNIT,
-      OPT_ISLAND
+      OPT_UNIT
     ]
   },
   {
@@ -293,6 +328,8 @@ export const SCENES_META = [
     wordSyncedOnly: false,
     isMograph: true,
     verifiedOnly: true,
+    fixedTheme: true,
+    supportsIsland: true,
     options: [
       {
         key: 'content',
@@ -305,8 +342,7 @@ export const SCENES_META = [
           { value: 'title', label: 'Judul Lagu' }
         ]
       },
-      OPT_UNIT,
-      OPT_ISLAND
+      OPT_UNIT
     ]
   }
 ];
@@ -315,6 +351,7 @@ const META_MAP = new Map(SCENES_META.map((m) => [m.id, m]));
 
 const LOADERS = {
   ui_mix: () => import('./scenes/ui-mix.js'),
+  ui_story: () => import('./scenes/ui-story.js'),
   ui_player_card: () => import('./scenes/ui-player-card.js'),
   ui_toast_stack: () => import('./scenes/ui-toast-stack.js'),
   ui_search_prompt: () => import('./scenes/ui-search-prompt.js'),

@@ -49,10 +49,10 @@ export function createSequencer({ W, H, segments = [], onChrome = null }) {
     const prev = segments[idx - 1];
     const cur = segments[idx];
     const nextEnd = idx + 1 < segments.length ? segments[idx + 1].swapT : cur.endSec;
-    return computeSwapWindow(cur.swapT, prev.swapT, nextEnd, cur.transitionDur ?? 0.54, 0.5);
+    return computeSwapWindow(cur.swapT, prev.swapT, nextEnd, cur.transitionDur ?? 0.54, cur.midX ?? 0.5);
   }
 
-  const transitionState = { active: false, fromIdx: -1, toIdx: -1, kind: 'none', u: 0 };
+  const transitionState = { active: false, fromIdx: -1, toIdx: -1, kind: 'none', u: 0, midX: 0.5 };
 
   function draw(ctx, frame) {
     if (!segments.length) return;
@@ -69,9 +69,21 @@ export function createSequencer({ W, H, segments = [], onChrome = null }) {
 
     let trans = null;
     if (winIn && t >= winIn.tStart && t <= winIn.tEnd) {
-      trans = { fromIdx: activeIdx - 1, toIdx: activeIdx, u: (t - winIn.tStart) / Math.max(1e-4, winIn.dur), kind: segments[activeIdx].transition || 'slide-up' };
+      trans = {
+        fromIdx: activeIdx - 1,
+        toIdx: activeIdx,
+        u: (t - winIn.tStart) / Math.max(1e-4, winIn.dur),
+        kind: segments[activeIdx].transition || 'slide-up',
+        midX: winIn.midX
+      };
     } else if (winOut && t >= winOut.tStart && t <= winOut.tEnd) {
-      trans = { fromIdx: activeIdx, toIdx: activeIdx + 1, u: (t - winOut.tStart) / Math.max(1e-4, winOut.dur), kind: segments[activeIdx + 1].transition || 'slide-up' };
+      trans = {
+        fromIdx: activeIdx,
+        toIdx: activeIdx + 1,
+        u: (t - winOut.tStart) / Math.max(1e-4, winOut.dur),
+        kind: segments[activeIdx + 1].transition || 'slide-up',
+        midX: winOut.midX
+      };
     }
 
     if (activeIdx !== lastActiveIdx) {
@@ -82,7 +94,24 @@ export function createSequencer({ W, H, segments = [], onChrome = null }) {
     }
     wasInTrans = Boolean(trans);
 
-    if (trans) {
+    if (trans && trans.kind === 'cut') {
+      const fromSeg = segments[trans.fromIdx];
+      const toSeg = segments[trans.toIdx];
+      const useTo = trans.u >= (trans.midX ?? 0.5);
+      const targetIdx = useTo ? trans.toIdx : trans.fromIdx;
+      const targetSeg = useTo ? toSeg : fromSeg;
+      const targetSess = getSession(targetIdx);
+      if (targetSess) {
+        const targetAbs = useTo ? Math.max(t, toSeg.startSec) : Math.min(t, fromSeg.endSec);
+        targetSess.draw(ctx, { ...frame, absAudioSec: targetAbs, localSec: t - targetSeg.startSec, segmentIdx: targetIdx });
+      }
+      transitionState.active = true;
+      transitionState.fromIdx = trans.fromIdx;
+      transitionState.toIdx = trans.toIdx;
+      transitionState.kind = 'cut';
+      transitionState.u = trans.u;
+      transitionState.midX = trans.midX ?? 0.5;
+    } else if (trans) {
       ensureBuffers();
       const sFrom = getSession(trans.fromIdx);
       const sTo = getSession(trans.toIdx);
@@ -91,14 +120,28 @@ export function createSequencer({ W, H, segments = [], onChrome = null }) {
       // Freeze outgoing frame slightly past its swap point so its layout stays poised during exit
       const fromSeg = segments[trans.fromIdx];
       const toSeg = segments[trans.toIdx];
+      const nextSeg = segments[trans.toIdx + 1];
       if (sFrom) sFrom.draw(ctxA, { ...frame, absAudioSec: Math.min(t, fromSeg.endSec), localSec: t - fromSeg.startSec, segmentIdx: trans.fromIdx });
       if (sTo) sTo.draw(ctxB, { ...frame, absAudioSec: Math.max(t, toSeg.startSec - 0.12), localSec: t - toSeg.startSec, segmentIdx: trans.toIdx });
-      compositeTransition(ctx, bufA, bufB, { W, H, u: trans.u, kind: trans.kind });
+      compositeTransition(ctx, bufA, bufB, {
+        W, H,
+        u: trans.u,
+        kind: trans.kind,
+        easeFn: toSeg.transitionEase,
+        midX: trans.midX ?? toSeg.midX ?? 0.5,
+        fromLabel: fromSeg.label,
+        toLabel: toSeg.label,
+        nextLabel: nextSeg?.label,
+        fromAccent: fromSeg.badgeAccent,
+        toAccent: toSeg.badgeAccent,
+        nextAccent: nextSeg?.badgeAccent
+      });
       transitionState.active = true;
       transitionState.fromIdx = trans.fromIdx;
       transitionState.toIdx = trans.toIdx;
       transitionState.kind = trans.kind;
       transitionState.u = trans.u;
+      transitionState.midX = trans.midX ?? 0.5;
     } else {
       // Fast path: draw directly onto main ctx (zero extra full-frame blit outside transitions!)
       const segDef = segments[activeIdx];
@@ -109,6 +152,7 @@ export function createSequencer({ W, H, segments = [], onChrome = null }) {
       transitionState.toIdx = activeIdx;
       transitionState.kind = 'none';
       transitionState.u = 0;
+      transitionState.midX = 0.5;
     }
 
     if (typeof onChrome === 'function') {

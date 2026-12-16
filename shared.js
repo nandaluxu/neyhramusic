@@ -7296,7 +7296,7 @@
   // --- Shareable Lyric Card Modal (PNG 1080x1350) ---
   const fullCardBtn = $('#nmFullCardBtn');
   let cardBackdrop = null;
-  const cardState = { selected: new Set(), lines: [], items: [], synced: false, wordSynced: false, uiMode: 'simple', advSheetOpen: false, videoFps: 60, videoLayout: 'card', bentoCamera: 'zoom', bentoEasing: 'relay', bentoEndZoomOut: true, bentoTilt: true, bentoSoft: 'soft', bentoDensity: 'normal', bentoOrientation: 'mixed', bentoEcho: true, bentoUnderline: true, bentoGrid: true, bentoUpcoming: 'outline', bentoMotionBlur: true, bentoUnit: 'word', krTransition: 'slide', krUnit: 'word', krTransSpeed: 'normal', krSize: 'md', krBgVocal: true, krWaveform: true, krCamera: true, krBlur: true, krUnderline: true, krBgTex: true, linesPerView: 3, aspectRatio: '4:5', styleId: 'glass', fadeInSec: 1.0, fadeOutSec: 1.5, showSurrounding: false, themeId: 'obsidian', track: null, mographOpts: {}, videoAbort: null };
+  const cardState = { selected: new Set(), lines: [], items: [], synced: false, wordSynced: false, uiMode: 'simple', advSheetOpen: false, videoFps: 60, videoLayout: 'card', bentoCamera: 'zoom', bentoEasing: 'relay', bentoEndZoomOut: true, bentoTilt: true, bentoSoft: 'soft', bentoDensity: 'normal', bentoOrientation: 'mixed', bentoEcho: true, bentoUnderline: true, bentoGrid: true, bentoUpcoming: 'outline', bentoMotionBlur: true, bentoUnit: 'word', krTransition: 'slide', krUnit: 'word', krTransSpeed: 'normal', krSize: 'md', krBgVocal: true, krWaveform: true, krCamera: true, krBlur: true, krUnderline: true, krBgTex: true, linesPerView: 3, aspectRatio: '4:5', styleId: 'glass', fadeInSec: 1.0, fadeOutSec: 1.5, showSurrounding: false, showIsland: true, themeId: 'obsidian', track: null, mographOpts: {}, videoAbort: null };
 
   function getMographOpts(styleId) {
     const spec = window.NM_EXTRAS?.CARD_STYLES?.find((s) => s.id === styleId);
@@ -7304,7 +7304,9 @@
     if (Array.isArray(spec?.options)) {
       for (const o of spec.options) defaults[o.key] = o.default;
     }
-    return { ...defaults, ...(cardState.mographOpts?.[styleId] || {}) };
+    const merged = { ...defaults, ...(cardState.mographOpts?.[styleId] || {}) };
+    if (spec?.supportsIsland) merged.island = cardState.showIsland !== false;
+    return merged;
   }
 
   function isCardStyleAllowed(spec) {
@@ -7453,9 +7455,24 @@
               </div>
 
               <div class="nm-card-stab-panel" data-spanel="style" role="tabpanel">
-                <div class="nm-card-group">
+                <div class="nm-card-group" id="nmCardThemeGroup">
                   <div class="nm-card-group-title">Tema Warna</div>
                   <div class="nm-card-themes" id="nmCardThemes"></div>
+                </div>
+                <div class="nm-card-group" id="nmCardOverlayGroup" hidden>
+                  <div class="nm-card-group-title">Overlay</div>
+                  <div class="nm-card-adv-grid">
+                    <div class="nm-card-opt-item">
+                      <div class="nm-card-opt-meta">
+                        <span class="nm-card-opt-lbl">Bilah Atas</span>
+                        <span class="nm-card-opt-desc">Jam, ikon status, dan kapsul pemutar di atas layar</span>
+                      </div>
+                      <div class="nm-card-fps-group" id="nmCardIslandGroup" role="group" aria-label="Tampilkan bilah atas">
+                        <button type="button" class="nm-card-fps-btn" data-val="on" aria-pressed="true">Aktif</button>
+                        <button type="button" class="nm-card-fps-btn" data-val="off" aria-pressed="false">Mati</button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
                 <div class="nm-card-group">
                   <div class="nm-card-group-title">Gaya Kartu</div>
@@ -7950,8 +7967,21 @@
       const isKineticRow = cardState.styleId === 'kinetic_row';
       const isBentoBlocks = cardState.styleId === 'bento';
       const activeSpec = window.NM_EXTRAS?.CARD_STYLES?.find((s) => s.id === cardState.styleId);
-      const isMograph = Boolean(isCardStyleAllowed(activeSpec) && activeSpec?.isMograph);
+      const isAllowedSpec = isCardStyleAllowed(activeSpec);
+      const isMograph = Boolean(isAllowedSpec && activeSpec?.isMograph);
       const isSingleLineBento = isBentoType || isKineticRow || isBentoBlocks || isMograph;
+
+      const themeGrp = $('#nmCardThemeGroup');
+      const overlayGrp = $('#nmCardOverlayGroup');
+      if (themeGrp) themeGrp.hidden = Boolean(isAllowedSpec && activeSpec?.fixedTheme);
+      if (overlayGrp) overlayGrp.hidden = !Boolean(isAllowedSpec && activeSpec?.supportsIsland);
+      const islandGrp = $('#nmCardIslandGroup');
+      if (islandGrp) {
+        const curIslandVal = cardState.showIsland !== false ? 'on' : 'off';
+        islandGrp.querySelectorAll('.nm-card-fps-btn').forEach((b) => {
+          b.setAttribute('aria-pressed', String(b.dataset.val === curIslandVal));
+        });
+      }
 
       const layoutRow = grp?.closest('.nm-card-opt-item');
       const perViewRow = $('#nmCardPerViewGroup')?.closest('.nm-card-opt-item');
@@ -8116,6 +8146,10 @@
         });
       });
     };
+    bindSegmented('#nmCardIslandGroup', (val) => {
+      cardState.showIsland = val !== 'off';
+      redrawLyricCard();
+    });
     bindSegmented('#nmBentoEasingGroup', (val) => {
       cardState.bentoEasing = ['relay', 'ease-in-out', 'spring', 'ease-out'].includes(val) ? val : 'relay';
     });
@@ -8262,7 +8296,7 @@
         const result = await ext.exportLyricVideo({
           track: cardState.track,
           items: pickedItems,
-          themeId: cardState.themeId,
+          themeId: curSpec?.fixedTheme ? 'obsidian' : cardState.themeId,
           styleId: cardState.styleId,
           aspectRatio: cardState.aspectRatio,
           lyricAnim: P.lyricAnim || 'wipe',
@@ -8369,7 +8403,7 @@
     await ext.renderLyricCardCanvas(canvas, {
       track: cardState.track,
       lines: previewLines,
-      themeId: cardState.themeId,
+      themeId: (isCardStyleAllowed(curPreviewSpec) && curPreviewSpec?.fixedTheme) ? 'obsidian' : cardState.themeId,
       styleId: cardState.styleId,
       aspectRatio: cardState.aspectRatio,
       bentoOptions: {

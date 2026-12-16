@@ -32,6 +32,7 @@ function traceTornEdge(ctx, W, H, s, seamFrac = 0.50) {
 function resolveHighlightColor(choice, th) {
   if (choice === 'green') return '#c8ff52';
   if (choice === 'blue') return '#8ce0ff';
+  if (choice === 'pink') return '#ff9ee2';
   if (choice === 'theme') return (th?.accent && th.accent !== '#161513' && th.accent !== '#ffffff') ? th.accent : '#eaff38';
   return '#eaff38';
 }

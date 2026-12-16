@@ -225,6 +225,9 @@ function renderThoughtFrame(ctx, {
     const flipGreen = !staticMode && absAudioSec >= lastMid;
     accentCol = flipGreen ? '#2ee84a' : '#ff2e2e';
     accentGlow = flipGreen ? 'rgba(46,232,74,0.82)' : 'rgba(255,46,46,0.82)';
+  } else if (accentPop === 'blue') {
+    accentCol = '#3b90ff';
+    accentGlow = 'rgba(59,144,255,0.82)';
   } else if (accentPop === 'theme') {
     accentCol = (th?.accent && th.accent !== '#161513') ? th.accent : '#56c8ff';
     accentGlow = hexToRgba(accentCol, 0.78);

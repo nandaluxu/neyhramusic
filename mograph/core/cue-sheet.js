@@ -195,8 +195,8 @@ export function buildLyricCueSheet({
     out.push(`| \`${c.name}\` | \`${c.value}\` | ${c.feel} |`);
   }
   out.push('');
-  out.push('- **Scene:** `ui_chat`, `ui_thread_card`, `ui_thought_note`, `ui_ai_reply`, `ui_lyric_player`, `ui_paper_split`, `ui_outro_minimal`, `ui_player_card`, `ui_toast_stack`, `ui_search_prompt`, `kinetic_row`, `bento_type` *(atau tulis ide scene baru)*');
-  out.push('- **Transisi masuk:** `slide-up`, `slide-left`, `slide-right`, `slide-down`, `zoom-push`, `zoom-pull`, `cross-card`, `cut`, `fade`');
+  out.push('- **Scene:** `ui_story`, `ui_chat`, `ui_thread_card`, `ui_thought_note`, `ui_ai_reply`, `ui_lyric_player`, `ui_paper_split`, `ui_outro_minimal`, `ui_player_card`, `ui_toast_stack`, `ui_search_prompt`, `kinetic_row`, `bento_type` *(atau tulis ide scene baru)*');
+  out.push('- **Transisi masuk:** `card-drop`, `whip-left`, `drop-dark`, `app-switcher`, `push-up`, `slide-up`, `slide-left`, `slide-right`, `slide-down`, `zoom-push`, `zoom-pull`, `cross-card`, `cut`, `fade`');
   out.push('- **Efek teks:** `wipe`, `pop`, `rise`, `typewriter`, `blur-focus` · **Unit:** `kata`, `suku-kata`, `baris`');
   out.push('- **Bagian lagu:** `intro`, `verse`, `pre-chorus`, `chorus`, `post-chorus`, `bridge`, `drop`, `outro`');
   out.push('- **Titik tukar:** `0.50` *(tengah)* — `0.35` scene baru muncul lebih awal, `0.65` lebih akhir');
