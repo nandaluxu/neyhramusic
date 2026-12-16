@@ -951,17 +951,17 @@
   }
 
   let toastTimer = null;
-  function toast(msg) {
+  function toast(msg, durationMs = 2400) {
     const el = $('#nmToast');
     if (el && msg) {
       el.textContent = msg;
       el.classList.add('show');
       clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+      toastTimer = setTimeout(() => el.classList.remove('show'), Math.max(1200, Number(durationMs) || 2400));
     }
   }
 
-  function announce(msg, showToast = false) {
+  function announce(msg, showToast = false, durationMs = 2400) {
     const el = $('#nmAnnounce');
     if (el) {
       el.textContent = '';
@@ -969,7 +969,7 @@
         el.textContent = msg;
       }, 20);
     }
-    if (showToast) toast(msg);
+    if (showToast) toast(msg, durationMs);
   }
 
   function setPlayerStatus(msg) {
@@ -8354,10 +8354,15 @@
         setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
         announce('Video lirik berhasil disimpan!', true);
       } catch (err) {
-        if (err?.name === 'AbortError') {
+        if (ac.signal.aborted) {
           announce('Ekspor video lirik dibatalkan.', true);
         } else {
-          announce(err?.message || 'Gagal mengekspor video lirik.', true);
+          console.error('[NeyhraMusic export]', err);
+          const rawMsg = String(err?.message || '').trim();
+          const msg = (!rawMsg || err?.name === 'AbortError')
+            ? 'Proses ekspor video terhenti. Coba lagi atau ganti ke 30 FPS.'
+            : rawMsg;
+          announce(msg, true, 4800);
         }
       } finally {
         cardState.videoAbort = null;

@@ -3155,7 +3155,7 @@
     }
   }
 
-  async function fetchSameOriginAudioBlobUrl(trackId, { signal = null, onProgress = null } = {}) {
+  async function fetchSameOriginAudioBlobUrl(trackId, { signal = null, onProgress = null, skipCache = false } = {}) {
     if (!trackId) throw new Error('Audio lagu tidak ditemukan.');
     const checkAbort = () => {
       if (signal?.aborted) throw new DOMException('Dibatalkan', 'AbortError');
@@ -3167,7 +3167,7 @@
     };
 
     // 1. Check existing browser blob cache (offline or temp) -> 0ms (2.5s safety cap)
-    if (window.NM_API?.getCachedAudioBlobUrl) {
+    if (!skipCache && window.NM_API?.getCachedAudioBlobUrl) {
       const hit = await raceWithTimeout(
         window.NM_API.getCachedAudioBlobUrl(trackId).catch(() => null),
         2500,
@@ -3178,7 +3178,7 @@
     }
 
     // 2. Try quick preloadTrackAudio (capped at 9s so slow streams never freeze UI for 28s)
-    if (window.NM_API?.preloadTrackAudio) {
+    if (!skipCache && window.NM_API?.preloadTrackAudio) {
       emit(2, 'Mengambil audio lagu...');
       const pre = await raceWithTimeout(
         window.NM_API.preloadTrackAudio(trackId, { force: true, timeoutMs: 8500 }).catch(() => null),
@@ -3198,7 +3198,8 @@
     for (let guard = 0; guard < 18; guard++) {
       checkAbort();
       const end = totalBytes > 0 ? Math.min(offset + CHUNK_SIZE - 1, totalBytes - 1) : offset + CHUNK_SIZE - 1;
-      const chunkUrl = `/api/music/offline-chunk?id=${encodeURIComponent(trackId)}&start=${offset}&end=${end}`;
+      const refreshParam = skipCache && offset === 0 ? '&refresh=1' : '';
+      const chunkUrl = `/api/music/offline-chunk?id=${encodeURIComponent(trackId)}&start=${offset}&end=${end}${refreshParam}`;
       let fetched = null;
       let lastErr = null;
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -3207,7 +3208,7 @@
           fetched = await fetchChunkWithTimeout(chunkUrl, 12000, signal);
           break;
         } catch (err) {
-          if (err?.name === 'AbortError') throw err;
+          if (signal?.aborted) throw new DOMException('Dibatalkan', 'AbortError');
           lastErr = err;
           await new Promise((r) => setTimeout(r, 450));
         }
@@ -3435,7 +3436,7 @@
     }
   }
 
-  async function probeWebCodecs(W, H, targetFps, sampleRate, numberOfChannels) {
+  async function probeWebCodecs(W, H, targetFps, sampleRate, numberOfChannels, { accelList = ['prefer-hardware', 'no-preference', 'prefer-software'] } = {}) {
     if (
       typeof VideoEncoder !== 'function' ||
       typeof AudioEncoder !== 'function' ||
@@ -3448,10 +3449,13 @@
     if (!mux?.Muxer || !mux?.ArrayBufferTarget) return null;
 
     const bitrate = targetFps >= 60 ? 4800000 : 3000000;
-    const videoCodecs = ['avc1.42001f', 'avc1.4d0028', 'avc1.640028'];
+    // Level 3.1 (avc1.42001f) caps at 108k MB/s, exceeded by 720x900@60 (153.9k MB/s) & 720x720@60 (121.5k MB/s)
+    const videoCodecs = targetFps >= 50
+      ? ['avc1.4d0028', 'avc1.640028', 'avc1.420020', 'avc1.42001f']
+      : ['avc1.4d0028', 'avc1.640028', 'avc1.42001f'];
     let videoConfig = null;
     for (const c of videoCodecs) {
-      for (const accel of ['prefer-hardware', 'no-preference']) {
+      for (const accel of accelList) {
         const isIOSProbe = /iPhone|iPad|iPod/i.test(navigator.userAgent || '')
           || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
         const cfg = {
@@ -3468,6 +3472,7 @@
           const sup = await VideoEncoder.isConfigSupported(cfg);
           if (sup?.supported) {
             videoConfig = sup.config || cfg;
+            if (!videoConfig.hardwareAcceleration) videoConfig.hardwareAcceleration = accel;
             break;
           }
         } catch {}
@@ -3478,6 +3483,8 @@
 
     const audioCandidates = [
       { codec: 'mp4a.40.2', muxCodec: 'aac', sampleRate, numberOfChannels, bitrate: 128000 },
+      ...(sampleRate !== 48000 ? [{ codec: 'mp4a.40.2', muxCodec: 'aac', sampleRate: 48000, numberOfChannels, bitrate: 128000 }] : []),
+      ...(sampleRate !== 44100 ? [{ codec: 'mp4a.40.2', muxCodec: 'aac', sampleRate: 44100, numberOfChannels, bitrate: 128000 }] : []),
       { codec: 'opus', muxCodec: 'opus', sampleRate: 48000, numberOfChannels, bitrate: 128000 }
     ];
     let audioConfig = null;
@@ -3575,11 +3582,52 @@
     };
 
     notify({ stage: 'audio', pct: 0, label: 'Menyiapkan audio lagu...' });
-    const [audioBlobInfo, coverImg, brandIcon] = await Promise.all([
+    const [initAudioBlobInfo, coverImg, brandIcon] = await Promise.all([
       fetchSameOriginAudioBlobUrl(track.id, { signal, onProgress: notify }),
       loadCoverImage(track.img || ''),
       loadBrandIcon()
     ]);
+    let audioBlobInfo = initAudioBlobInfo;
+    let retriedFreshAudio = false;
+
+    const refreshAudioBlobOnce = async () => {
+      if (retriedFreshAudio || audioBlobInfo.shouldRevoke || signal?.aborted) return false;
+      retriedFreshAudio = true;
+      try { window.NM_API?.evictCachedAudio?.(track.id); } catch {}
+      notify({ stage: 'audio', pct: 3, label: 'Memuat ulang audio lagu...' });
+      audioBlobInfo = await fetchSameOriginAudioBlobUrl(track.id, { signal, onProgress: notify, skipCache: true });
+      return true;
+    };
+
+    const loadAudioElementMeta = async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (signal?.aborted) throw new DOMException('Dibatalkan', 'AbortError');
+        const el = new Audio();
+        el.src = audioBlobInfo.url;
+        el.preload = 'auto';
+        el.crossOrigin = 'anonymous';
+        try {
+          await new Promise((resolve, reject) => {
+            const onAbort = () => { clearTimeout(t); reject(new DOMException('Dibatalkan', 'AbortError')); };
+            const t = setTimeout(() => {
+              signal?.removeEventListener('abort', onAbort);
+              reject(new Error('Audio terlalu lama dimuat'));
+            }, 12000);
+            if (signal) signal.addEventListener('abort', onAbort, { once: true });
+            el.addEventListener('loadedmetadata', () => { clearTimeout(t); signal?.removeEventListener('abort', onAbort); resolve(); }, { once: true });
+            el.addEventListener('error', () => { clearTimeout(t); signal?.removeEventListener('abort', onAbort); reject(new Error('Gagal membaca metadata audio')); }, { once: true });
+            el.load();
+          });
+          return el;
+        } catch (err) {
+          try { el.pause(); el.removeAttribute('src'); el.load(); } catch {}
+          if (signal?.aborted) throw new DOMException('Dibatalkan', 'AbortError');
+          if (attempt === 0 && (await refreshAudioBlobOnce())) continue;
+          throw err;
+        }
+      }
+      throw new Error('Gagal membaca metadata audio');
+    };
 
     if (signal?.aborted) {
       if (audioBlobInfo.shouldRevoke) URL.revokeObjectURL(audioBlobInfo.url);
@@ -3594,14 +3642,28 @@
       let decCtx = null;
       try {
         notify({ stage: 'audio', pct: 5, label: 'Memproses audio lagu...' });
-        const rawBuf = await (await fetch(audioBlobInfo.url, { signal })).arrayBuffer();
-        decCtx = new Ctx();
-        decodedAudioBuf = await raceWithTimeout(decCtx.decodeAudioData(rawBuf), 12000, null);
-        if (decodedAudioBuf) {
-          audioDur = decodedAudioBuf.duration || audioDur;
+        let rawBuf = null;
+        try {
+          const blobRes = await fetch(audioBlobInfo.url, { signal });
+          if (!blobRes.ok) throw new Error('Audio cache tidak valid');
+          rawBuf = await blobRes.arrayBuffer();
+          if (!rawBuf || rawBuf.byteLength < 1024) throw new Error('Audio terlalu pendek');
+        } catch (fetchErr) {
+          if (signal?.aborted) throw new DOMException('Dibatalkan', 'AbortError');
+          if (await refreshAudioBlobOnce()) {
+            const retryRes = await fetch(audioBlobInfo.url, { signal });
+            if (retryRes.ok) rawBuf = await retryRes.arrayBuffer();
+          }
+        }
+        if (rawBuf && rawBuf.byteLength >= 1024) {
+          decCtx = new Ctx();
+          decodedAudioBuf = await raceWithTimeout(decCtx.decodeAudioData(rawBuf), 12000, null);
+          if (decodedAudioBuf) {
+            audioDur = decodedAudioBuf.duration || audioDur;
+          }
         }
       } catch (err) {
-        if (err?.name === 'AbortError' || signal?.aborted) throw new DOMException('Dibatalkan', 'AbortError');
+        if (signal?.aborted) throw new DOMException('Dibatalkan', 'AbortError');
         decodedAudioBuf = null;
       } finally {
         try { if (decCtx) await decCtx.close(); } catch {}
@@ -3610,16 +3672,12 @@
 
     let tempAudio = null;
     if (!decodedAudioBuf) {
-      tempAudio = new Audio();
-      tempAudio.src = audioBlobInfo.url;
-      tempAudio.preload = 'auto';
-      tempAudio.crossOrigin = 'anonymous';
-      await new Promise((resolve, reject) => {
-        const t = setTimeout(() => reject(new Error('Audio terlalu lama dimuat')), 12000);
-        tempAudio.addEventListener('loadedmetadata', () => { clearTimeout(t); resolve(); }, { once: true });
-        tempAudio.addEventListener('error', () => { clearTimeout(t); reject(new Error('Gagal membaca metadata audio')); }, { once: true });
-        tempAudio.load();
-      });
+      try {
+        tempAudio = await loadAudioElementMeta();
+      } catch (err) {
+        if (audioBlobInfo.shouldRevoke) { try { URL.revokeObjectURL(audioBlobInfo.url); } catch {} }
+        throw err;
+      }
       audioDur = Number.isFinite(tempAudio.duration) && tempAudio.duration > 0 ? tempAudio.duration : audioDur;
     }
 
@@ -3665,7 +3723,7 @@
     const canvas = document.createElement('canvas');
     canvas.width = W;
     canvas.height = H;
-    const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true }) || canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false }) || canvas.getContext('2d');
     const th = CARD_THEMES.find((x) => x.id === themeId) || CARD_THEMES[0];
     const isLight = th.id === 'paper';
 
@@ -5466,6 +5524,7 @@
 
     const lyricOffsetSec = (Number(lyricOffsetMs) || 0) / 1000;
     if (isMographStyle && mographBridge) {
+      notify({ stage: 'audio', pct: 5, label: 'Menyiapkan tampilan video...' });
       mographSession = await mographBridge.createSession(styleId, {
         W, H, isSq, th, isLight, coverImg, brandIcon, track,
         items: wrappedItems.slice(activeStartIdx, activeEndIdx + 1),
@@ -7148,62 +7207,96 @@
     if (decodedAudioBuf) {
       const numCh = Math.min(2, decodedAudioBuf.numberOfChannels || 1);
       const sr = decodedAudioBuf.sampleRate || 44100;
-      const wc = await probeWebCodecs(W, H, targetFps, sr, numCh);
-      if (wc) {
+      const ch0 = decodedAudioBuf.getChannelData(0);
+      const ch1 = numCh > 1 ? decodedAudioBuf.getChannelData(1) : null;
+      const monoPcm = ch1 ? new Float32Array(ch0.length) : ch0;
+      if (ch1) {
+        for (let i = 0; i < ch0.length; i++) monoPcm[i] = (ch0[i] + ch1[i]) * 0.5;
+      }
+      const resampleLinear = (src, fromSr, toSr, startIdx, outLen) => {
+        const out = new Float32Array(outLen);
+        const ratio = fromSr / toSr;
+        const maxIdx = Math.max(0, src.length - 1);
+        for (let i = 0; i < outLen; i++) {
+          const pos = startIdx + i * ratio;
+          const i0 = Math.floor(pos);
+          const i1 = i0 < maxIdx ? i0 + 1 : maxIdx;
+          const frac = pos - i0;
+          out[i] = i0 <= maxIdx ? (src[i0] + (src[i1] - src[i0]) * frac) : 0;
+        }
+        return out;
+      };
+
+      notify({ stage: 'audio', pct: 6, label: 'Menyiapkan pembuat video...' });
+      const accelPasses = [['prefer-hardware', 'no-preference', 'prefer-software']];
+      let triedSoftware = false;
+      for (let pass = 0; pass < accelPasses.length; pass++) {
+        const wc = await probeWebCodecs(W, H, targetFps, sr, numCh, { accelList: accelPasses[pass] });
+        if (!wc) break;
         const { mux, videoConfig, audioConfig, audioMuxCodec } = wc;
+        if (videoConfig.hardwareAcceleration === 'prefer-software') triedSoftware = true;
         let vEnc = null;
         let aEnc = null;
         try {
           if (signal?.aborted) throw new DOMException('Dibatalkan', 'AbortError');
+          if (pass > 0) {
+            btLastLineIdx = -1; btPrevLineIdx = -1; btLastLnLabelIdx = -1; btLastTimeSecInt = -1;
+            btCamVelValid = false; btExitCamValid = false;
+            krLastLineIdx = -1; krPrevLineIdx = -1; krCamValid = false; krExitCamValid = false;
+          }
 
+          const encSr = audioConfig.sampleRate || sr;
           const target = new mux.ArrayBufferTarget();
           const mp4Muxer = new mux.Muxer({
             target,
             video: { codec: 'avc', width: W, height: H },
-            audio: { codec: audioMuxCodec, numberOfChannels: numCh, sampleRate: audioConfig.sampleRate || sr },
+            audio: { codec: audioMuxCodec, numberOfChannels: numCh, sampleRate: encSr },
             fastStart: 'in-memory',
             firstTimestampBehavior: 'offset'
           });
 
           let encoderErr = null;
           vEnc = new VideoEncoder({
-            output: (chunk, meta) => mp4Muxer.addVideoChunk(chunk, meta),
-            error: (e) => { encoderErr = e; }
+            output: (chunk, meta) => { try { mp4Muxer.addVideoChunk(chunk, meta); } catch (e) { encoderErr = encoderErr || e; } },
+            error: (e) => { encoderErr = encoderErr || e; }
           });
           vEnc.configure(videoConfig);
 
           aEnc = new AudioEncoder({
-            output: (chunk, meta) => mp4Muxer.addAudioChunk(chunk, meta),
-            error: (e) => { encoderErr = e; }
+            output: (chunk, meta) => { try { mp4Muxer.addAudioChunk(chunk, meta); } catch (e) { encoderErr = encoderErr || e; } },
+            error: (e) => { encoderErr = encoderErr || e; }
           });
           aEnc.configure(audioConfig);
 
-          // Build mono PCM mix for fast offline FFT visualizer
-          const ch0 = decodedAudioBuf.getChannelData(0);
-          const ch1 = numCh > 1 ? decodedAudioBuf.getChannelData(1) : null;
-          const monoPcm = ch1 ? new Float32Array(ch0.length) : ch0;
-          if (ch1) {
-            for (let i = 0; i < ch0.length; i++) monoPcm[i] = (ch0[i] + ch1[i]) * 0.5;
-          }
-
-          // Phase 1: Encode sliced audio PCM (takes < 0.4s)
+          // Phase 1: Encode sliced audio PCM (resampled if encoder chose a different rate, e.g. Opus 48 kHz)
           notify({ stage: 'recording', pct: 6, label: 'Menyiapkan audio video...' });
-          const startSample = Math.max(0, Math.floor(clipStart * sr));
-          const totalAudioSamples = Math.min(ch0.length - startSample, Math.max(1, Math.floor(clipDur * sr)));
+          const startSampleSrc = Math.max(0, Math.floor(clipStart * sr));
+          const availDurSec = Math.max(0.05, Math.min(clipDur, (ch0.length - startSampleSrc) / sr));
+          const totalAudioSamples = Math.max(1, Math.floor(availDurSec * encSr));
+          const encCh0 = encSr === sr
+            ? ch0.subarray(startSampleSrc, startSampleSrc + totalAudioSamples)
+            : resampleLinear(ch0, sr, encSr, startSampleSrc, totalAudioSamples);
+          const encCh1 = (numCh > 1 && ch1)
+            ? (encSr === sr
+              ? ch1.subarray(startSampleSrc, startSampleSrc + totalAudioSamples)
+              : resampleLinear(ch1, sr, encSr, startSampleSrc, totalAudioSamples))
+            : null;
+          const safeTotalAudio = encCh0.length;
           const chunkSamples = 4096;
-          for (let off = 0; off < totalAudioSamples; off += chunkSamples) {
+          for (let off = 0; off < safeTotalAudio; off += chunkSamples) {
             if (signal?.aborted) throw new DOMException('Dibatalkan', 'AbortError');
             if (encoderErr) throw encoderErr;
-            const n = Math.min(chunkSamples, totalAudioSamples - off);
+            if (aEnc.state !== 'configured') throw new Error('Pemrosesan audio terhenti.');
+            const n = Math.min(chunkSamples, safeTotalAudio - off);
             const planar = new Float32Array(n * numCh);
-            planar.set(ch0.subarray(startSample + off, startSample + off + n), 0);
-            if (numCh > 1 && ch1) {
-              planar.set(ch1.subarray(startSample + off, startSample + off + n), n);
+            planar.set(encCh0.subarray(off, off + n), 0);
+            if (numCh > 1 && encCh1) {
+              planar.set(encCh1.subarray(off, off + n), n);
             }
             if (fadeIn > 0.01 || fadeOut > 0.01) {
-              const fadeInSamples = Math.round(fadeIn * sr);
-              const fadeOutSamples = Math.round(fadeOut * sr);
-              const fadeOutStart = totalAudioSamples - fadeOutSamples;
+              const fadeInSamples = Math.round(fadeIn * encSr);
+              const fadeOutSamples = Math.round(fadeOut * encSr);
+              const fadeOutStart = safeTotalAudio - fadeOutSamples;
               for (let s = 0; s < n; s++) {
                 const gIdx = off + s;
                 let gain = 1;
@@ -7211,30 +7304,33 @@
                   gain *= 0.5 * (1 - Math.cos(Math.PI * (gIdx / fadeInSamples)));
                 }
                 if (fadeOutSamples > 0 && gIdx >= fadeOutStart) {
-                  const rem = Math.max(0, totalAudioSamples - gIdx);
+                  const rem = Math.max(0, safeTotalAudio - gIdx);
                   gain *= 0.5 * (1 - Math.cos(Math.PI * (rem / fadeOutSamples)));
                 }
                 if (gain < 0.9999) {
                   planar[s] *= gain;
-                  if (numCh > 1 && ch1) planar[n + s] *= gain;
+                  if (numCh > 1 && encCh1) planar[n + s] *= gain;
                 }
               }
             }
             const ad = new AudioData({
               format: 'f32-planar',
-              sampleRate: sr,
+              sampleRate: encSr,
               numberOfFrames: n,
               numberOfChannels: numCh,
-              timestamp: Math.round((off / sr) * 1_000_000),
+              timestamp: Math.round((off / encSr) * 1_000_000),
               data: planar
             });
             aEnc.encode(ad);
             ad.close();
-            while (aEnc.encodeQueueSize > 8) {
+            while (aEnc.encodeQueueSize > 8 && aEnc.state === 'configured' && !encoderErr && !signal?.aborted) {
               await new Promise((r) => setTimeout(r, 4));
             }
           }
-          await aEnc.flush();
+          if (aEnc.state === 'configured') {
+            await raceWithTimeout(aEnc.flush(), 10000, null);
+          }
+          if (encoderErr) throw encoderErr;
 
           // Phase 2: Deterministic offline frame-by-frame video render (0 dropped frames + iOS VideoToolbox anti-stall!)
           const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent || '')
@@ -7308,6 +7404,7 @@
           if (vEnc.state === 'configured') {
             await raceWithTimeout(vEnc.flush().catch(() => {}), 6000, null);
           }
+          if (encoderErr) throw encoderErr;
           try { vEnc.close(); } catch {}
           try { aEnc.close(); } catch {}
           mp4Muxer.finalize();
@@ -7322,26 +7419,39 @@
         } catch (err) {
           try { vEnc?.close(); } catch {}
           try { aEnc?.close(); } catch {}
-          if (err?.name === 'AbortError' || signal?.aborted) {
+          if (signal?.aborted) {
             btReleaseAllSprites();
             if (audioBlobInfo.shouldRevoke) {
               try { URL.revokeObjectURL(audioBlobInfo.url); } catch {}
             }
             throw new DOMException('Dibatalkan', 'AbortError');
           }
-          // If WebCodecs failed mid-way and MediaRecorder is unavailable, surface error; else fall through to fallback
+          console.warn('[NeyhraMusic export] WebCodecs gagal pada percobaan', pass + 1, err);
+          if (!triedSoftware) {
+            triedSoftware = true;
+            accelPasses.push(['prefer-software']);
+            continue;
+          }
+          // If WebCodecs failed and MediaRecorder is unavailable, surface error; else fall through to Path B
           if (!codec) {
             btReleaseAllSprites();
             if (audioBlobInfo.shouldRevoke) {
               try { URL.revokeObjectURL(audioBlobInfo.url); } catch {}
             }
-            throw err;
+            throw err?.name === 'AbortError'
+              ? new Error('Proses pembuatan video terhenti. Coba lagi atau ganti ke 30 FPS.')
+              : err;
           }
         }
       }
     }
 
     // ========== PATH B: HARDENED MEDIARECORDER FALLBACK (FOR BROWSERS WITHOUT WEBCODECS) ==========
+    if (signal?.aborted) {
+      btReleaseAllSprites();
+      if (audioBlobInfo.shouldRevoke) { try { URL.revokeObjectURL(audioBlobInfo.url); } catch {} }
+      throw new DOMException('Dibatalkan', 'AbortError');
+    }
     if (!codec) {
       btReleaseAllSprites();
       if (audioBlobInfo.shouldRevoke) {
@@ -7349,6 +7459,7 @@
       }
       throw new Error('Browser ini belum mendukung perekaman video.');
     }
+    notify({ stage: 'recording', pct: 6, label: 'Menyiapkan perekam video...' });
     btLastLineIdx = -1;
     btPrevLineIdx = -1;
     btLastLnLabelIdx = -1;
@@ -7360,16 +7471,13 @@
     krCamValid = false;
     krExitCamValid = false;
     if (!tempAudio) {
-      tempAudio = new Audio();
-      tempAudio.src = audioBlobInfo.url;
-      tempAudio.preload = 'auto';
-      tempAudio.crossOrigin = 'anonymous';
-      await new Promise((resolve, reject) => {
-        const t = setTimeout(() => { btReleaseAllSprites(); reject(new Error('Audio terlalu lama dimuat')); }, 12000);
-        tempAudio.addEventListener('loadedmetadata', () => { clearTimeout(t); resolve(); }, { once: true });
-        tempAudio.addEventListener('error', () => { clearTimeout(t); btReleaseAllSprites(); reject(new Error('Gagal membaca metadata audio')); }, { once: true });
-        tempAudio.load();
-      });
+      try {
+        tempAudio = await loadAudioElementMeta();
+      } catch (err) {
+        btReleaseAllSprites();
+        if (audioBlobInfo.shouldRevoke) { try { URL.revokeObjectURL(audioBlobInfo.url); } catch {} }
+        throw err;
+      }
     }
 
     tempAudio.currentTime = clipStart;
