@@ -141,10 +141,11 @@ export const SCENES_META = [
   {
     id: 'mograph',
     name: 'Mograph',
-    badge: 'Baru',
+    badge: 'Eksperimental',
+    badgeIcon: 'experimental',
     wordSyncedOnly: false,
     isMograph: true,
-    verifiedOnly: true,
+    verifiedOnly: false,
     fixedTheme: true,
     supportsIsland: false,
     options: [

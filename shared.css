@@ -10637,6 +10637,9 @@ body.card-studio-open {
 }
 
 .nm-card-style-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   font-size: 0.62rem;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -10648,8 +10651,25 @@ body.card-studio-open {
   line-height: 1.1;
 }
 
+.nm-card-style-badge-ico {
+  flex: 0 0 auto;
+  display: block;
+}
+
+.nm-card-style-badge.is-experimental {
+  background: rgba(245, 179, 66, 0.16);
+  color: #f6c465;
+  border: 1px solid rgba(245, 179, 66, 0.34);
+}
+
 .nm-card-theme-chip[aria-pressed="true"] .nm-card-style-badge {
   background: rgba(0, 0, 0, 0.14);
+}
+
+.nm-card-theme-chip[aria-pressed="true"] .nm-card-style-badge.is-experimental {
+  background: rgba(180, 108, 0, 0.14);
+  color: #8a4f00;
+  border-color: rgba(138, 79, 0, 0.34);
 }
 
 /* Video Settings Clean Hairline Rows */

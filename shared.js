@@ -7136,8 +7136,8 @@
   /* ---------- Lazy-loaded Extras: Ambience Mixer & Shareable Lyric Card PNG ---------- */
   let extrasModulePromise = null;
   let extrasModuleIncludesMograph = false;
-  function ensureExtrasModule() {
-    const wantMograph = isVerifiedUser();
+  function ensureExtrasModule(opts = {}) {
+    const wantMograph = isVerifiedUser() || Boolean(opts?.includeMograph);
     if (window.NM_EXTRAS && (!wantMograph || window.NM_MOGRAPH)) return Promise.resolve(window.NM_EXTRAS);
     if (extrasModulePromise && (!wantMograph || extrasModuleIncludesMograph)) return extrasModulePromise;
     const loadLegacy = () => {
@@ -7331,7 +7331,11 @@
     }
     stylesEl.innerHTML = visibleStyles.map((st) => {
       const locked = Boolean(st.wordSyncedOnly && !cardState.wordSynced);
-      const badgeHtml = st.badge ? `<span class="nm-card-style-badge">${esc(st.badge)}</span>` : '';
+      const isExpBadge = st.badgeIcon === 'experimental' || String(st.badge || '').toLowerCase() === 'eksperimental';
+      const expSvg = isExpBadge
+        ? '<svg class="nm-card-style-badge-ico" aria-hidden="true" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6"/><path d="M10 3v6.2L4.9 18.1A2 2 0 0 0 6.6 21h10.8a2 2 0 0 0 1.7-2.9L14 9.2V3"/><path d="M8.5 14h7"/></svg>'
+        : '';
+      const badgeHtml = st.badge ? `<span class="nm-card-style-badge${isExpBadge ? ' is-experimental' : ''}">${expSvg}<span>${esc(st.badge)}</span></span>` : '';
       return `
       <button type="button" class="nm-card-theme-chip" data-card-style="${esc(st.id)}" aria-pressed="${!locked && st.id === cardState.styleId}" ${locked ? 'disabled title="Khusus lagu dengan lirik per kata"' : ''}>
         <span>${esc(st.name)}</span>${badgeHtml}
@@ -8535,7 +8539,7 @@
     }
     let ext;
     try {
-      ext = await ensureExtrasModule();
+      ext = await ensureExtrasModule({ includeMograph: true });
     } catch {
       announce('Gagal memuat pembuat kartu lirik.', true);
       return;
