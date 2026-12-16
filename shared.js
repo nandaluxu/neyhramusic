@@ -468,6 +468,9 @@
   }
 
   let cloudSessionActive = false;
+  let cloudVerified = false;
+  let authMePromise = null;
+  const isVerifiedUser = () => Boolean(cloudSessionActive && cloudVerified);
   let cloudSyncTimer = null;
 
   function scheduleCloudSync(immediate = false) {
@@ -1828,9 +1831,13 @@
       });
       $('#nmLogoutBtn')?.addEventListener('click', () => {
         S.user = null;
+        cloudSessionActive = false;
+        cloudVerified = false;
+        if (loadProfile().verified) saveProfile({ verified: false });
         save();
         fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
         renderAuthArea();
+        syncVerifiedCardAccess();
         announce('Berhasil keluar dari akun.');
       });
     } else {
@@ -1890,9 +1897,12 @@
         : generateAccountId();
     const displayName = authMode === 'register' && nickname ? nickname : username;
     S.user = displayName;
-    saveProfile({ name: displayName, handle: cleanHandle, accountId });
+    cloudSessionActive = false;
+    cloudVerified = false;
+    saveProfile({ name: displayName, handle: cleanHandle, accountId, verified: false });
     save();
     renderAuthArea();
+    syncVerifiedCardAccess();
     authDialog.close();
     toast(`Masuk sebagai ${displayName} (ID: ${accountId})`);
     announce(`Masuk sebagai ${displayName}.`);
@@ -1905,12 +1915,21 @@
     const authErr = new URLSearchParams(window.location.search).get('auth_error');
     if (authErr) toast(authErr);
 
-    fetch('/api/auth/me', { cache: 'no-store' })
+    authMePromise = fetch('/api/auth/me', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (!data?.user) return;
+        if (!data?.user) {
+          if (data) {
+            cloudSessionActive = false;
+            cloudVerified = false;
+            if (loadProfile().verified) saveProfile({ verified: false });
+            syncVerifiedCardAccess();
+          }
+          return;
+        }
         cloudSessionActive = true;
         const u = data.user;
+        cloudVerified = Boolean(u.verified);
         S.user = u.name || u.email || 'User';
         const curP = loadProfile();
         saveProfile({
@@ -1919,7 +1938,7 @@
           handle: (u.name || S.user).toLowerCase().replace(/\s+/g, ''),
           accountId: u.accountId || curP.accountId || generateAccountId(),
           avatar: typeof u.avatar === 'string' ? u.avatar : curP.avatar,
-          verified: Boolean(u.verified || curP.verified)
+          verified: cloudVerified
         });
         window.dispatchEvent(new CustomEvent('nm:profile-updated'));
         if (Array.isArray(u.playlists) && u.playlists.length) {
@@ -1965,6 +1984,7 @@
         const tasteChanged = mergeCloudTaste(u.taste, u.playlists || S.playlists, u.following, u.history);
         save();
         renderAuthArea();
+        syncVerifiedCardAccess();
         /* Push merged state back so cloud always has up-to-date taste across devices */
         scheduleCloudSync(false);
         if (tasteChanged) {
@@ -2037,7 +2057,7 @@
         return `
       <li>
         <a class="playlist-btn${isActive ? ' active' : ''}" href="/playlist?id=${encodeURIComponent(pl.id)}"${isActive ? ' aria-current="page"' : ''}>
-          <span class="playlist-thumb">${customCover ? `<img src="${esc(customCover)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:2px">` : I.note}</span>
+          <span class="playlist-thumb">${customCover ? `<img src="${esc(customCover)}" alt="" loading="lazy" decoding="async">` : I.note}</span>
           <span class="playlist-meta">
             <span class="playlist-name">${esc(pl.name)}</span>
             <span class="playlist-count">${(pl.tracks || []).length} lagu</span>
@@ -7115,20 +7135,49 @@
 
   /* ---------- Lazy-loaded Extras: Ambience Mixer & Shareable Lyric Card PNG ---------- */
   let extrasModulePromise = null;
+  let extrasModuleIncludesMograph = false;
   function ensureExtrasModule() {
-    if (window.NM_EXTRAS) return Promise.resolve(window.NM_EXTRAS);
-    if (extrasModulePromise) return extrasModulePromise;
-    extrasModulePromise = new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = '/extras.js';
-      s.async = true;
-      s.onload = () => (window.NM_EXTRAS ? resolve(window.NM_EXTRAS) : reject(new Error('NM_EXTRAS missing')));
-      s.onerror = () => {
+    const wantMograph = isVerifiedUser();
+    if (window.NM_EXTRAS && (!wantMograph || window.NM_MOGRAPH)) return Promise.resolve(window.NM_EXTRAS);
+    if (extrasModulePromise && (!wantMograph || extrasModuleIncludesMograph)) return extrasModulePromise;
+    const loadLegacy = () => {
+      if (window.NM_EXTRAS) return Promise.resolve(window.NM_EXTRAS);
+      return new Promise((resolve, reject) => {
+        const existing = document.querySelector('script[src="/extras.js"]');
+        if (existing) {
+          if (window.NM_EXTRAS) return resolve(window.NM_EXTRAS);
+          existing.addEventListener('load', () => (window.NM_EXTRAS ? resolve(window.NM_EXTRAS) : reject(new Error('NM_EXTRAS missing'))), { once: true });
+          existing.addEventListener('error', () => reject(new Error('Gagal memuat modul ekstra')), { once: true });
+          return;
+        }
+        const s = document.createElement('script');
+        s.src = '/extras.js';
+        s.async = true;
+        s.onload = () => (window.NM_EXTRAS ? resolve(window.NM_EXTRAS) : reject(new Error('NM_EXTRAS missing')));
+        s.onerror = () => reject(new Error('Gagal memuat modul ekstra'));
+        document.head.appendChild(s);
+      });
+    };
+    if (!wantMograph) {
+      extrasModuleIncludesMograph = false;
+      extrasModulePromise = loadLegacy().catch((err) => {
         extrasModulePromise = null;
-        reject(new Error('Gagal memuat modul ekstra'));
-      };
-      document.head.appendChild(s);
-    });
+        throw err;
+      });
+      return extrasModulePromise;
+    }
+    extrasModuleIncludesMograph = true;
+    extrasModulePromise = import('/mograph/index.js')
+      .then((mod) => (typeof mod?.initMograph === 'function' ? mod.initMograph() : loadLegacy()))
+      .catch(() => {
+        extrasModuleIncludesMograph = false;
+        return loadLegacy();
+      })
+      .catch((err) => {
+        extrasModulePromise = null;
+        extrasModuleIncludesMograph = false;
+        throw err;
+      });
     return extrasModulePromise;
   }
 
@@ -7247,7 +7296,85 @@
   // --- Shareable Lyric Card Modal (PNG 1080x1350) ---
   const fullCardBtn = $('#nmFullCardBtn');
   let cardBackdrop = null;
-  const cardState = { selected: new Set(), lines: [], items: [], synced: false, wordSynced: false, uiMode: 'simple', advSheetOpen: false, videoFps: 60, videoLayout: 'card', linesPerView: 3, aspectRatio: '4:5', styleId: 'glass', fadeInSec: 1.0, fadeOutSec: 1.5, showSurrounding: false, themeId: 'obsidian', track: null, videoAbort: null };
+  const cardState = { selected: new Set(), lines: [], items: [], synced: false, wordSynced: false, uiMode: 'simple', advSheetOpen: false, videoFps: 60, videoLayout: 'card', bentoCamera: 'zoom', bentoEasing: 'relay', bentoEndZoomOut: true, bentoTilt: true, bentoSoft: 'soft', bentoDensity: 'normal', bentoOrientation: 'mixed', bentoEcho: true, bentoUnderline: true, bentoGrid: true, bentoUpcoming: 'outline', bentoMotionBlur: true, bentoUnit: 'word', krTransition: 'slide', krUnit: 'word', krTransSpeed: 'normal', krSize: 'md', krBgVocal: true, krWaveform: true, krCamera: true, krBlur: true, krUnderline: true, krBgTex: true, linesPerView: 3, aspectRatio: '4:5', styleId: 'glass', fadeInSec: 1.0, fadeOutSec: 1.5, showSurrounding: false, themeId: 'obsidian', track: null, mographOpts: {}, videoAbort: null };
+
+  function getMographOpts(styleId) {
+    const spec = window.NM_EXTRAS?.CARD_STYLES?.find((s) => s.id === styleId);
+    const defaults = {};
+    if (Array.isArray(spec?.options)) {
+      for (const o of spec.options) defaults[o.key] = o.default;
+    }
+    return { ...defaults, ...(cardState.mographOpts?.[styleId] || {}) };
+  }
+
+  function isCardStyleAllowed(spec) {
+    if (!spec) return false;
+    if (spec.verifiedOnly && !isVerifiedUser()) return false;
+    return true;
+  }
+
+  function renderCardStyleChips(ext) {
+    const stylesEl = $('#nmCardStyles');
+    if (!stylesEl || !Array.isArray(ext?.CARD_STYLES)) return;
+    const visibleStyles = ext.CARD_STYLES.filter((st) => isCardStyleAllowed(st));
+    const activeSpec = visibleStyles.find((st) => st.id === cardState.styleId);
+    if (!activeSpec || (activeSpec.wordSyncedOnly && !cardState.wordSynced)) {
+      cardState.styleId = 'glass';
+    }
+    stylesEl.innerHTML = visibleStyles.map((st) => {
+      const locked = Boolean(st.wordSyncedOnly && !cardState.wordSynced);
+      const badgeHtml = st.badge ? `<span class="nm-card-style-badge">${esc(st.badge)}</span>` : '';
+      return `
+      <button type="button" class="nm-card-theme-chip" data-card-style="${esc(st.id)}" aria-pressed="${!locked && st.id === cardState.styleId}" ${locked ? 'disabled title="Khusus lagu dengan lirik per kata"' : ''}>
+        <span>${esc(st.name)}</span>${badgeHtml}
+      </button>`;
+    }).join('');
+    stylesEl.querySelectorAll('.nm-card-theme-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (btn.disabled) return;
+        const picked = visibleStyles.find((st) => st.id === btn.dataset.cardStyle);
+        if (!isCardStyleAllowed(picked)) return;
+        cardState.styleId = btn.dataset.cardStyle;
+        stylesEl.querySelectorAll('.nm-card-theme-chip').forEach((b) => {
+          b.setAttribute('aria-pressed', String(!b.disabled && b.dataset.cardStyle === cardState.styleId));
+        });
+        if (typeof cardState._syncLayoutModeUi === 'function') cardState._syncLayoutModeUi();
+        if (typeof cardState._syncAdvSummary === 'function') cardState._syncAdvSummary();
+        redrawLyricCard();
+      });
+    });
+  }
+
+  function syncVerifiedCardAccess() {
+    const modalOpen = Boolean(cardBackdrop && !cardBackdrop.hidden);
+    const ext = window.NM_EXTRAS;
+    if (isVerifiedUser()) {
+      if (modalOpen && !window.NM_MOGRAPH) {
+        ensureExtrasModule()
+          .then((loaded) => {
+            if (!loaded || !cardBackdrop || cardBackdrop.hidden) return;
+            renderCardStyleChips(loaded);
+            cardState._syncLayoutModeUi?.();
+            cardState._syncAdvSummary?.();
+          })
+          .catch(() => {});
+      } else if (modalOpen && ext) {
+        renderCardStyleChips(ext);
+        cardState._syncLayoutModeUi?.();
+        cardState._syncAdvSummary?.();
+      }
+      return;
+    }
+    const curSpec = ext?.CARD_STYLES?.find((st) => st.id === cardState.styleId);
+    const wasBlocked = Boolean(curSpec && !isCardStyleAllowed(curSpec));
+    if (wasBlocked) cardState.styleId = 'glass';
+    if (modalOpen && ext) {
+      renderCardStyleChips(ext);
+      cardState._syncLayoutModeUi?.();
+      cardState._syncAdvSummary?.();
+      if (wasBlocked) redrawLyricCard();
+    }
+  }
 
   function closeLyricCardModal() {
     if (cardState.videoAbort) {
@@ -7275,7 +7402,7 @@
             </button>
             <div class="nm-card-head-text">
               <h3 class="nm-card-title" id="nmCardTitle">Ekspor Lirik</h3>
-              <p class="nm-card-sub" id="nmCardSub">Pilih 1–10 baris lirik · PNG HD &amp; Video MP4</p>
+              <p class="nm-card-sub" id="nmCardSub">Pilih 1–10 baris lirik untuk gambar atau video</p>
             </div>
           </div>
           <div class="nm-card-head-right">
@@ -7292,7 +7419,7 @@
             <div class="nm-card-stage">
               <canvas class="nm-card-canvas" id="nmLyricCardCanvas" width="1080" height="1350"></canvas>
             </div>
-            <div class="nm-card-spec-bar" id="nmCardSpecMeta">1080 × 1350 · 4:5 · Kartu · 60 FPS</div>
+            <div class="nm-card-spec-bar" id="nmCardSpecMeta">4:5 · Kartu · 60 FPS</div>
           </section>
 
           <section class="nm-card-inspector" aria-label="Pengaturan ekspor">
@@ -7327,7 +7454,7 @@
                   <div class="nm-card-opt-item">
                     <div class="nm-card-opt-meta">
                       <span class="nm-card-opt-lbl">Rasio</span>
-                      <span class="nm-card-opt-desc">Ukuran kanvas PNG &amp; MP4</span>
+                      <span class="nm-card-opt-desc">Ukuran gambar &amp; video</span>
                     </div>
                     <div class="nm-card-fps-group" id="nmCardRatioGroup" role="group" aria-label="Rasio ukuran kartu dan video">
                       <button type="button" class="nm-card-fps-btn" data-ratio="4:5" aria-pressed="true">4:5</button>
@@ -7337,7 +7464,7 @@
                   <div class="nm-card-opt-item">
                     <div class="nm-card-opt-meta">
                       <span class="nm-card-opt-lbl">Gaya Video</span>
-                      <span class="nm-card-opt-desc">Transisi baris saat diputar</span>
+                      <span class="nm-card-opt-desc" id="nmCardLayoutDesc">Transisi baris saat diputar</span>
                     </div>
                     <div class="nm-card-fps-group" id="nmCardLayoutGroup" role="group" aria-label="Gaya tampilan lirik video">
                       <button type="button" class="nm-card-fps-btn" data-layout="card" aria-pressed="true">Kartu</button>
@@ -7399,6 +7526,236 @@
                       <button type="button" class="nm-card-fps-btn" data-ctx="all" aria-pressed="false">Semua</button>
                     </div>
                   </div>
+                  <div class="nm-card-opt-item" data-bento-type-only="1" hidden>
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Satuan Teks</span>
+                      <span class="nm-card-opt-desc">Pisah blok per kata atau per suku kata</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmBentoUnitGroup" role="group" aria-label="Satuan teks Bento Type">
+                      <button type="button" class="nm-card-fps-btn" data-val="word" aria-pressed="true">Kata</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="syllable" aria-pressed="false">Suku Kata</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item nm-card-opt-item--stack" data-bento-type-only="1" hidden>
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Gaya Gerak</span>
+                      <span class="nm-card-opt-desc">Atur ritme perpindahan kamera antarkata</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmBentoEasingGroup" role="group" aria-label="Gaya gerak kamera">
+                      <button type="button" class="nm-card-fps-btn" data-val="relay" aria-pressed="true">Estafet</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="ease-out" aria-pressed="false">Ease Out</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="ease-in-out" aria-pressed="false">In-Out</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="spring" aria-pressed="false">Spring</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item" data-bento-type-only="1" data-bento-zoom-only="1" hidden>
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Zoom Out Akhir</span>
+                      <span class="nm-card-opt-desc">Tarik mundur halus saat akhir baris &amp; jeda</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmBentoEndZoomGroup" role="group" aria-label="Zoom out halus di akhir baris">
+                      <button type="button" class="nm-card-fps-btn" data-val="on" aria-pressed="true">Aktif</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="off" aria-pressed="false">Mati</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item" data-bento-type-only="1" data-bento-zoom-only="1" hidden>
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Miring Sudut</span>
+                      <span class="nm-card-opt-desc">Kamera miring mengikuti posisi &amp; arah kata</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmBentoTiltGroup" role="group" aria-label="Kemiringan sudut kamera">
+                      <button type="button" class="nm-card-fps-btn" data-val="on" aria-pressed="true">Aktif</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="off" aria-pressed="false">Mati</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item nm-card-opt-item--stack" data-bento-type-only="1" data-bento-zoom-only="1" hidden>
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Putaran Smooth</span>
+                      <span class="nm-card-opt-desc">Perhalus putaran kamera 90° saat berganti arah</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmBentoSoftGroup" role="group" aria-label="Kelembutan putaran kamera">
+                      <button type="button" class="nm-card-fps-btn" data-val="off" aria-pressed="false">Mati</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="soft" aria-pressed="true">Halus</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="extra" aria-pressed="false">Ekstra</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item nm-card-opt-item--stack" data-bento-type-only="1" hidden>
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Arah Teks</span>
+                      <span class="nm-card-opt-desc">Atur arah susunan kata pada layar</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmBentoOrientGroup" role="group" aria-label="Arah teks Bento Type">
+                      <button type="button" class="nm-card-fps-btn" data-val="mixed" aria-pressed="true">Campur</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="horizontal" aria-pressed="false">Horizontal</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="vertical" aria-pressed="false">Vertikal</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item nm-card-opt-item--stack" data-bento-type-only="1" hidden>
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Kerapatan</span>
+                      <span class="nm-card-opt-desc">Jarak antarkata dalam satu baris</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmBentoDensityGroup" role="group" aria-label="Kerapatan teks Bento Type">
+                      <button type="button" class="nm-card-fps-btn" data-val="tight" aria-pressed="false">Rapat</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="normal" aria-pressed="true">Pas</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="airy" aria-pressed="false">Lega</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item nm-card-opt-item--stack" data-bento-type-only="1" hidden>
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Teks Berikut</span>
+                      <span class="nm-card-opt-desc">Tampilan kata sebelum dinyanyikan</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmBentoUpcomingGroup" role="group" aria-label="Tampilan teks berikutnya">
+                      <button type="button" class="nm-card-fps-btn" data-val="outline" aria-pressed="true">Outline</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="dim" aria-pressed="false">Samar</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="hidden" aria-pressed="false">Sembunyi</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item" data-bento-type-only="1" hidden>
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Motion Blur</span>
+                      <span class="nm-card-opt-desc">Efek buram halus mengikuti kecepatan kamera</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmBentoMotionBlurGroup" role="group" aria-label="Efek Motion Blur">
+                      <button type="button" class="nm-card-fps-btn" data-val="on" aria-pressed="true">Aktif</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="off" aria-pressed="false">Mati</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item" data-bento-type-only="1" hidden>
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Echo</span>
+                      <span class="nm-card-opt-desc">Efek pantulan tipis saat kata muncul</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmBentoEchoGroup" role="group" aria-label="Efek Echo">
+                      <button type="button" class="nm-card-fps-btn" data-val="on" aria-pressed="true">Aktif</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="off" aria-pressed="false">Mati</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item" data-bento-type-only="1" hidden>
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Garis Bawah</span>
+                      <span class="nm-card-opt-desc">Garis berjalan di bawah kata yang dinyanyikan</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmBentoUnderlineGroup" role="group" aria-label="Garis bawah lirik">
+                      <button type="button" class="nm-card-fps-btn" data-val="on" aria-pressed="true">Aktif</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="off" aria-pressed="false">Mati</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item" data-bento-type-only="1" hidden>
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Latar Grid</span>
+                      <span class="nm-card-opt-desc">Pola titik &amp; garis bantu tipis di latar belakang</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmBentoGridGroup" role="group" aria-label="Latar pola titik">
+                      <button type="button" class="nm-card-fps-btn" data-val="on" aria-pressed="true">Aktif</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="off" aria-pressed="false">Mati</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item" data-kinetic-row-only="1" hidden>
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Muncul Teks</span>
+                      <span class="nm-card-opt-desc">Tampil utuh per kata atau muncul per suku kata</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmKrUnitGroup" role="group" aria-label="Cara muncul teks Kinetic Row">
+                      <button type="button" class="nm-card-fps-btn" data-val="word" aria-pressed="true">Kata</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="syllable" aria-pressed="false">Suku Kata</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item nm-card-opt-item--stack" data-kinetic-row-only="1" hidden>
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Transisi Baris</span>
+                      <span class="nm-card-opt-desc">Gaya perpindahan halus saat ganti baris</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmKrTransGroup" role="group" aria-label="Gaya transisi baris">
+                      <button type="button" class="nm-card-fps-btn" data-val="slide" aria-pressed="true">Geser</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="zoom" aria-pressed="false">Zoom</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="fade" aria-pressed="false">Pudar</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item nm-card-opt-item--stack" data-kinetic-row-only="1" hidden>
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Tempo Transisi</span>
+                      <span class="nm-card-opt-desc">Durasi perpindahan saat baris berganti</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmKrTransSpeedGroup" role="group" aria-label="Tempo transisi baris">
+                      <button type="button" class="nm-card-fps-btn" data-val="fast" aria-pressed="false">Cepat</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="normal" aria-pressed="true">Pas</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="slow" aria-pressed="false">Pelan</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item nm-card-opt-item--stack" data-kinetic-row-only="1" hidden>
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Ukuran Teks</span>
+                      <span class="nm-card-opt-desc">Skala ukuran huruf lirik di layar</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmKrSizeGroup" role="group" aria-label="Ukuran teks lirik">
+                      <button type="button" class="nm-card-fps-btn" data-val="sm" aria-pressed="false">Kecil</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="md" aria-pressed="true">Pas</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="lg" aria-pressed="false">Besar</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item" data-kinetic-row-only="1" hidden>
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Vokal Latar</span>
+                      <span class="nm-card-opt-desc">Tampilkan lirik dalam kurung di bawah baris utama</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmKrBgVocalGroup" role="group" aria-label="Tampilkan vokal latar">
+                      <button type="button" class="nm-card-fps-btn" data-val="on" aria-pressed="true">Aktif</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="off" aria-pressed="false">Mati</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item" data-kinetic-row-only="1" hidden>
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Gelombang Audio</span>
+                      <span class="nm-card-opt-desc">Garis gelombang yang bergerak mengikuti irama</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmKrWaveGroup" role="group" aria-label="Garis gelombang audio">
+                      <button type="button" class="nm-card-fps-btn" data-val="on" aria-pressed="true">Aktif</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="off" aria-pressed="false">Mati</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item" data-kinetic-row-only="1" hidden>
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Gerak Kamera</span>
+                      <span class="nm-card-opt-desc">Efek melayang &amp; zoom tipis mengikuti lagu</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmKrCamGroup" role="group" aria-label="Gerak kamera halus">
+                      <button type="button" class="nm-card-fps-btn" data-val="on" aria-pressed="true">Aktif</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="off" aria-pressed="false">Mati</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item" data-kinetic-row-only="1" hidden>
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Blur Gerak</span>
+                      <span class="nm-card-opt-desc">Efek buram halus saat kata &amp; baris berganti</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmKrBlurGroup" role="group" aria-label="Efek blur gerak">
+                      <button type="button" class="nm-card-fps-btn" data-val="on" aria-pressed="true">Aktif</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="off" aria-pressed="false">Mati</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item" data-kinetic-row-only="1" hidden>
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Garis Bawah</span>
+                      <span class="nm-card-opt-desc">Garis tipis berjalan di bawah kata yang dinyanyikan</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmKrUnderlineGroup" role="group" aria-label="Garis bawah kata aktif">
+                      <button type="button" class="nm-card-fps-btn" data-val="on" aria-pressed="true">Aktif</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="off" aria-pressed="false">Mati</button>
+                    </div>
+                  </div>
+                  <div class="nm-card-opt-item" data-kinetic-row-only="1" hidden>
+                    <div class="nm-card-opt-meta">
+                      <span class="nm-card-opt-lbl">Pola Latar</span>
+                      <span class="nm-card-opt-desc">Titik tipis &amp; tekstur halus di latar belakang</span>
+                    </div>
+                    <div class="nm-card-fps-group" id="nmKrBgTexGroup" role="group" aria-label="Pola tekstur latar">
+                      <button type="button" class="nm-card-fps-btn" data-val="on" aria-pressed="true">Aktif</button>
+                      <button type="button" class="nm-card-fps-btn" data-val="off" aria-pressed="false">Mati</button>
+                    </div>
+                  </div>
+                  <div id="nmCardDynOpts" hidden></div>
                 </div>
               </div>
             </div>
@@ -7457,36 +7814,159 @@
       const text = `${picked.join('\n')}\n\n— ${t?.title || 'Lagu'} · ${t?.artist || 'NeyhraMusic'}`;
       try {
         await navigator.clipboard.writeText(text);
-        announce('Teks lirik disalin ke clipboard.', true);
+        announce('Teks lirik berhasil disalin.', true);
       } catch {
         announce('Gagal menyalin teks lirik.', true);
       }
     });
 
-    $('#nmCardDownloadBtn')?.addEventListener('click', () => {
+    $('#nmCardDownloadBtn')?.addEventListener('click', async () => {
       const canvas = $('#nmLyricCardCanvas');
       if (!canvas) return;
+      const ext = window.NM_EXTRAS;
+      const curSpec = ext?.CARD_STYLES?.find((s) => s.id === cardState.styleId);
+      if (curSpec && !isCardStyleAllowed(curSpec)) {
+        cardState.styleId = 'glass';
+        renderCardStyleChips(ext);
+        cardState._syncLayoutModeUi?.();
+        cardState._syncAdvSummary?.();
+        await redrawLyricCard();
+        announce('Tampilan ini hanya tersedia untuk akun terverifikasi.', true);
+        return;
+      }
       const t = cardState.track;
       const slug = String(t?.title || 'kartu-lirik').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'kartu-lirik';
       const a = document.createElement('a');
       a.download = `neyhramusic-${slug}.png`;
       a.href = canvas.toDataURL('image/png');
       a.click();
-      announce('Kartu lirik PNG mulai diunduh.', true);
+      announce('Kartu lirik mulai diunduh.', true);
     });
 
+    let lastDynStyleId = null;
+    const renderDynamicSceneOptions = (spec) => {
+      const box = cardBackdrop?.querySelector('#nmCardDynOpts');
+      if (!box) return;
+      if (!isCardStyleAllowed(spec) || !spec?.isMograph || !Array.isArray(spec.options) || !spec.options.length) {
+        box.hidden = true;
+        if (lastDynStyleId !== null) { box.innerHTML = ''; lastDynStyleId = null; }
+        return;
+      }
+      box.hidden = false;
+      const curOpts = getMographOpts(spec.id);
+      if (lastDynStyleId === spec.id) {
+        box.querySelectorAll('[data-mg-key]').forEach((g) => {
+          const k = g.dataset.mgKey;
+          const isToggle = g.dataset.mgType === 'toggle';
+          const curVal = isToggle ? (curOpts[k] ? 'on' : 'off') : String(curOpts[k]);
+          g.querySelectorAll('.nm-card-fps-btn').forEach((b) => {
+            b.setAttribute('aria-pressed', String(b.dataset.val === curVal));
+          });
+        });
+        return;
+      }
+      lastDynStyleId = spec.id;
+      box.innerHTML = spec.options.map((opt) => {
+        const isToggle = opt.type === 'toggle';
+        const choices = isToggle ? [{ value: 'on', label: 'Aktif' }, { value: 'off', label: 'Mati' }] : (opt.choices || []);
+        const curVal = isToggle ? (curOpts[opt.key] ? 'on' : 'off') : String(curOpts[opt.key]);
+        const stackCls = opt.stack ? ' nm-card-opt-item--stack' : '';
+        const btnsHtml = choices.map((ch) => `<button type="button" class="nm-card-fps-btn" data-val="${esc(ch.value)}" aria-pressed="${String(String(ch.value) === curVal)}">${esc(ch.label)}</button>`).join('');
+        return `<div class="nm-card-opt-item${stackCls}" data-mograph-opt="1"><div class="nm-card-opt-meta"><span class="nm-card-opt-lbl">${esc(opt.label)}</span><span class="nm-card-opt-desc">${esc(opt.desc || '')}</span></div><div class="nm-card-fps-group" data-mg-key="${esc(opt.key)}" data-mg-type="${esc(opt.type || 'segmented')}" role="group" aria-label="${esc(opt.label)}">${btnsHtml}</div></div>`;
+      }).join('');
+      box.querySelectorAll('[data-mg-key]').forEach((g) => {
+        const k = g.dataset.mgKey;
+        const isToggle = g.dataset.mgType === 'toggle';
+        g.querySelectorAll('.nm-card-fps-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const nextVal = isToggle ? btn.dataset.val === 'on' : btn.dataset.val;
+            if (!cardState.mographOpts[spec.id]) cardState.mographOpts[spec.id] = {};
+            cardState.mographOpts[spec.id][k] = nextVal;
+            g.querySelectorAll('.nm-card-fps-btn').forEach((b) => {
+              b.setAttribute('aria-pressed', String(b === btn));
+            });
+            syncAdvSummary();
+            redrawLyricCard();
+          });
+        });
+      });
+    };
+
+    const syncLayoutModeUi = () => {
+      const grp = $('#nmCardLayoutGroup');
+      const desc = $('#nmCardLayoutDesc');
+      const isBentoType = cardState.styleId === 'bento_type';
+      const isKineticRow = cardState.styleId === 'kinetic_row';
+      const isBentoBlocks = cardState.styleId === 'bento';
+      const activeSpec = window.NM_EXTRAS?.CARD_STYLES?.find((s) => s.id === cardState.styleId);
+      const isMograph = Boolean(isCardStyleAllowed(activeSpec) && activeSpec?.isMograph);
+      const isSingleLineBento = isBentoType || isKineticRow || isBentoBlocks || isMograph;
+
+      const layoutRow = grp?.closest('.nm-card-opt-item');
+      const perViewRow = $('#nmCardPerViewGroup')?.closest('.nm-card-opt-item');
+      const ctxRow = $('#nmCardContextGroup')?.closest('.nm-card-opt-item');
+      if (layoutRow) layoutRow.hidden = isBentoBlocks || isKineticRow || isMograph;
+      if (perViewRow) perViewRow.hidden = isSingleLineBento;
+      if (ctxRow) ctxRow.hidden = isSingleLineBento;
+      const isBentoZoom = isBentoType && cardState.bentoCamera !== 'static';
+      cardBackdrop?.querySelectorAll('[data-bento-type-only="1"]').forEach((row) => {
+        row.hidden = row.dataset.bentoZoomOnly === '1' ? !isBentoZoom : !isBentoType;
+      });
+      cardBackdrop?.querySelectorAll('[data-kinetic-row-only="1"]').forEach((row) => {
+        row.hidden = !isKineticRow;
+      });
+      renderDynamicSceneOptions(activeSpec);
+
+      if (!grp) return;
+      const btns = grp.querySelectorAll('.nm-card-fps-btn');
+      if (isBentoType) {
+        if (desc) desc.textContent = 'Kamera fokus & zoom otomatis per kata';
+        if (btns[0]) {
+          btns[0].textContent = 'Diam';
+          btns[0].dataset.layout = 'static';
+          btns[0].setAttribute('aria-pressed', String(cardState.bentoCamera === 'static'));
+        }
+        if (btns[1]) {
+          btns[1].textContent = 'Auto Zoom';
+          btns[1].dataset.layout = 'zoom';
+          btns[1].setAttribute('aria-pressed', String(cardState.bentoCamera !== 'static'));
+        }
+      } else {
+        if (desc) desc.textContent = 'Transisi baris saat diputar';
+        if (btns[0]) {
+          btns[0].textContent = 'Kartu';
+          btns[0].dataset.layout = 'card';
+          btns[0].setAttribute('aria-pressed', String(cardState.videoLayout !== 'scroll'));
+        }
+        if (btns[1]) {
+          btns[1].textContent = 'Auto Scroll';
+          btns[1].dataset.layout = 'scroll';
+          btns[1].setAttribute('aria-pressed', String(cardState.videoLayout === 'scroll'));
+        }
+      }
+    };
+    cardState._syncLayoutModeUi = syncLayoutModeUi;
+
     const syncAdvSummary = () => {
-      const g = cardState.videoLayout === 'scroll' ? 'Auto Scroll' : 'Kartu';
+      const isBentoType = cardState.styleId === 'bento_type';
+      const isKineticRow = cardState.styleId === 'kinetic_row';
+      const activeSpec = window.NM_EXTRAS?.CARD_STYLES?.find((s) => s.id === cardState.styleId);
+      const isMograph = Boolean(isCardStyleAllowed(activeSpec) && activeSpec?.isMograph);
+      const g = isBentoType
+        ? (cardState.bentoCamera === 'static' ? 'Diam' : 'Auto Zoom')
+        : (isKineticRow ? 'Kinetic Row' : (isMograph ? activeSpec.name : (cardState.styleId === 'bento' ? 'Bento Blocks' : (cardState.videoLayout === 'scroll' ? 'Auto Scroll' : 'Kartu'))));
       const fi = cardState.fadeInSec > 0 ? `${cardState.fadeInSec.toFixed(1)}s` : 'Off';
       const fo = cardState.fadeOutSec > 0 ? `${cardState.fadeOutSec.toFixed(1)}s` : 'Off';
-      const ctxTag = cardState.showSurrounding ? ' · Lirik Sekitar' : '';
-      const dims = cardState.aspectRatio === '1:1' ? '1080 × 1080' : '1080 × 1350';
-      const sumText = `${cardState.aspectRatio} · ${g} · ${cardState.linesPerView} baris · ${cardState.videoFps} FPS · Fade ${fi}/${fo}${ctxTag}`;
+      const isSingle = isBentoType || isKineticRow || isMograph || cardState.styleId === 'bento';
+      const ctxTag = (!isSingle && cardState.showSurrounding) ? ' · Lirik Sekitar' : '';
+      const lineTag = isSingle ? '1 baris' : `${cardState.linesPerView} baris`;
+      const sumText = `${cardState.aspectRatio} · ${g} · ${lineTag} · ${cardState.videoFps} FPS · Fade ${fi}/${fo}${ctxTag}`;
       const sumEl = $('#nmCardAdvSummary');
       if (sumEl) sumEl.textContent = sumText;
       const specEl = $('#nmCardSpecMeta');
-      if (specEl) specEl.textContent = `${dims} · ${cardState.aspectRatio} · ${g} · ${cardState.videoFps} FPS`;
+      if (specEl) specEl.textContent = `${cardState.aspectRatio} · ${g} · ${cardState.videoFps} FPS`;
     };
+    cardState._syncAdvSummary = syncAdvSummary;
 
     const applyUiMode = (mode, switchTab = true) => {
       const isAdv = mode === 'advanced';
@@ -7522,11 +8002,17 @@
 
     $('#nmCardLayoutGroup')?.querySelectorAll('.nm-card-fps-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const mode = btn.dataset.layout === 'scroll' ? 'scroll' : 'card';
-        cardState.videoLayout = mode;
-        $('#nmCardLayoutGroup')?.querySelectorAll('.nm-card-fps-btn').forEach((b) => {
-          b.setAttribute('aria-pressed', String(b.dataset.layout === mode));
-        });
+        if (cardState.styleId === 'bento_type') {
+          const cam = btn.dataset.layout === 'static' ? 'static' : 'zoom';
+          cardState.bentoCamera = cam;
+          syncLayoutModeUi();
+        } else {
+          const mode = btn.dataset.layout === 'scroll' ? 'scroll' : 'card';
+          cardState.videoLayout = mode;
+          $('#nmCardLayoutGroup')?.querySelectorAll('.nm-card-fps-btn').forEach((b) => {
+            b.setAttribute('aria-pressed', String(b.dataset.layout === mode));
+          });
+        }
         syncAdvSummary();
       });
     });
@@ -7565,6 +8051,99 @@
       });
     });
 
+    const bindSegmented = (selector, onPick) => {
+      const grp = $(selector);
+      if (!grp) return;
+      grp.querySelectorAll('.nm-card-fps-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const val = btn.dataset.val;
+          grp.querySelectorAll('.nm-card-fps-btn').forEach((b) => {
+            b.setAttribute('aria-pressed', String(b.dataset.val === val));
+          });
+          onPick(val);
+          syncAdvSummary();
+        });
+      });
+    };
+    bindSegmented('#nmBentoEasingGroup', (val) => {
+      cardState.bentoEasing = ['relay', 'ease-in-out', 'spring', 'ease-out'].includes(val) ? val : 'relay';
+    });
+    bindSegmented('#nmBentoMotionBlurGroup', (val) => {
+      cardState.bentoMotionBlur = val !== 'off';
+    });
+    bindSegmented('#nmBentoEndZoomGroup', (val) => {
+      cardState.bentoEndZoomOut = val !== 'off';
+    });
+    bindSegmented('#nmBentoTiltGroup', (val) => {
+      cardState.bentoTilt = val !== 'off';
+    });
+    bindSegmented('#nmBentoSoftGroup', (val) => {
+      cardState.bentoSoft = ['off', 'extra'].includes(val) ? val : 'soft';
+    });
+    bindSegmented('#nmBentoOrientGroup', (val) => {
+      cardState.bentoOrientation = ['horizontal', 'vertical'].includes(val) ? val : 'mixed';
+      redrawLyricCard();
+    });
+    bindSegmented('#nmBentoDensityGroup', (val) => {
+      cardState.bentoDensity = ['tight', 'airy'].includes(val) ? val : 'normal';
+      redrawLyricCard();
+    });
+    bindSegmented('#nmBentoUpcomingGroup', (val) => {
+      cardState.bentoUpcoming = ['dim', 'hidden'].includes(val) ? val : 'outline';
+      redrawLyricCard();
+    });
+    bindSegmented('#nmBentoEchoGroup', (val) => {
+      cardState.bentoEcho = val !== 'off';
+    });
+    bindSegmented('#nmBentoUnderlineGroup', (val) => {
+      cardState.bentoUnderline = val !== 'off';
+      redrawLyricCard();
+    });
+    bindSegmented('#nmBentoGridGroup', (val) => {
+      cardState.bentoGrid = val !== 'off';
+      redrawLyricCard();
+    });
+    bindSegmented('#nmBentoUnitGroup', (val) => {
+      cardState.bentoUnit = val === 'syllable' ? 'syllable' : 'word';
+      redrawLyricCard();
+    });
+    bindSegmented('#nmKrUnitGroup', (val) => {
+      cardState.krUnit = val === 'syllable' ? 'syllable' : 'word';
+      redrawLyricCard();
+    });
+    bindSegmented('#nmKrTransGroup', (val) => {
+      cardState.krTransition = ['zoom', 'fade'].includes(val) ? val : 'slide';
+    });
+    bindSegmented('#nmKrTransSpeedGroup', (val) => {
+      cardState.krTransSpeed = ['fast', 'slow'].includes(val) ? val : 'normal';
+    });
+    bindSegmented('#nmKrSizeGroup', (val) => {
+      cardState.krSize = ['sm', 'lg'].includes(val) ? val : 'md';
+      redrawLyricCard();
+    });
+    bindSegmented('#nmKrBgVocalGroup', (val) => {
+      cardState.krBgVocal = val !== 'off';
+      redrawLyricCard();
+    });
+    bindSegmented('#nmKrWaveGroup', (val) => {
+      cardState.krWaveform = val !== 'off';
+      redrawLyricCard();
+    });
+    bindSegmented('#nmKrCamGroup', (val) => {
+      cardState.krCamera = val !== 'off';
+    });
+    bindSegmented('#nmKrBlurGroup', (val) => {
+      cardState.krBlur = val !== 'off';
+    });
+    bindSegmented('#nmKrUnderlineGroup', (val) => {
+      cardState.krUnderline = val !== 'off';
+      redrawLyricCard();
+    });
+    bindSegmented('#nmKrBgTexGroup', (val) => {
+      cardState.krBgTex = val !== 'off';
+      redrawLyricCard();
+    });
+
     const updateFadeLabels = () => {
       const inEl = $('#nmFadeInVal');
       const outEl = $('#nmFadeOutVal');
@@ -7601,6 +8180,16 @@
       const ext = window.NM_EXTRAS;
       if (!ext?.exportLyricVideo) return;
       if (cardState.videoAbort) return;
+      const curSpec = ext.CARD_STYLES?.find((s) => s.id === cardState.styleId);
+      if (curSpec && !isCardStyleAllowed(curSpec)) {
+        cardState.styleId = 'glass';
+        renderCardStyleChips(ext);
+        cardState._syncLayoutModeUi?.();
+        cardState._syncAdvSummary?.();
+        await redrawLyricCard();
+        announce('Tampilan ini hanya tersedia untuk akun terverifikasi.', true);
+        return;
+      }
 
       const idxs = Array.from(cardState.selected).sort((a, b) => a - b);
       const pickedItems = idxs.map((i) => cardState.items[i]).filter(Boolean);
@@ -7613,7 +8202,7 @@
 
       const ac = new AbortController();
       cardState.videoAbort = ac;
-      if (vidBtn) { vidBtn.disabled = true; vidBtn.textContent = 'Merekam...'; }
+      if (vidBtn) { vidBtn.disabled = true; vidBtn.textContent = 'Memproses...'; }
       if (progBox) progBox.hidden = false;
       if (progFill) progFill.style.width = '4%';
       if (progLbl) progLbl.textContent = 'Menyiapkan audio lagu...';
@@ -7629,6 +8218,30 @@
           lyricBlur: P.lyricBlur !== false,
           lyricOffsetMs: Number(P.lyricOffsetMs) || 0,
           videoLayout: cardState.videoLayout,
+          bentoCamera: cardState.bentoCamera,
+          bentoEasing: cardState.bentoEasing,
+          bentoEndZoomOut: cardState.bentoEndZoomOut,
+          bentoTilt: cardState.bentoTilt,
+          bentoSoft: cardState.bentoSoft,
+          bentoDensity: cardState.bentoDensity,
+          bentoOrientation: cardState.bentoOrientation,
+          bentoEcho: cardState.bentoEcho,
+          bentoUnderline: cardState.bentoUnderline,
+          bentoGrid: cardState.bentoGrid,
+          bentoUpcoming: cardState.bentoUpcoming,
+          bentoMotionBlur: cardState.bentoMotionBlur,
+          bentoUnit: cardState.bentoUnit,
+          krTransition: cardState.krTransition,
+          krUnit: cardState.krUnit,
+          krTransSpeed: cardState.krTransSpeed,
+          krSize: cardState.krSize,
+          krBgVocal: cardState.krBgVocal,
+          krWaveform: cardState.krWaveform,
+          krCamera: cardState.krCamera,
+          krBlur: cardState.krBlur,
+          krUnderline: cardState.krUnderline,
+          krBgTex: cardState.krBgTex,
+          sceneOptions: getMographOpts(cardState.styleId),
           linesPerView: cardState.linesPerView,
           fadeInSec: cardState.fadeInSec,
           fadeOutSec: cardState.fadeOutSec,
@@ -7654,7 +8267,7 @@
         a.href = blobUrl;
         a.click();
         setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
-        announce(`Video lirik ${cardState.videoFps}fps (.${result.ext}) berhasil diekspor!`, true);
+        announce('Video lirik berhasil disimpan!', true);
       } catch (err) {
         if (err?.name === 'AbortError') {
           announce('Ekspor video lirik dibatalkan.', true);
@@ -7691,13 +8304,40 @@
     const countEl = $('#nmCardCount');
     if (countEl) countEl.textContent = `${pickedItems.length} / 10`;
     canvas.classList.toggle('is-square', cardState.aspectRatio === '1:1');
-    const previewLines = (pickedItems.length ? pickedItems : [cardState.items[0] || { text: cardState.lines[0] || '' }]).slice(0, cardState.linesPerView);
+    let curPreviewSpec = ext.CARD_STYLES?.find((s) => s.id === cardState.styleId);
+    if (curPreviewSpec && !isCardStyleAllowed(curPreviewSpec)) {
+      cardState.styleId = 'glass';
+      renderCardStyleChips(ext);
+      cardState._syncLayoutModeUi?.();
+      cardState._syncAdvSummary?.();
+      curPreviewSpec = ext.CARD_STYLES?.find((s) => s.id === 'glass');
+    }
+    const isMographPreview = Boolean(isCardStyleAllowed(curPreviewSpec) && curPreviewSpec?.isMograph);
+    const previewLimit = isMographPreview ? Math.max(3, cardState.linesPerView) : cardState.linesPerView;
+    const previewLines = (pickedItems.length ? pickedItems : [cardState.items[0] || { text: cardState.lines[0] || '' }]).slice(0, previewLimit);
     await ext.renderLyricCardCanvas(canvas, {
       track: cardState.track,
       lines: previewLines,
       themeId: cardState.themeId,
       styleId: cardState.styleId,
-      aspectRatio: cardState.aspectRatio
+      aspectRatio: cardState.aspectRatio,
+      bentoOptions: {
+        density: cardState.bentoDensity,
+        orientation: cardState.bentoOrientation,
+        underline: cardState.bentoUnderline,
+        grid: cardState.bentoGrid,
+        upcoming: cardState.bentoUpcoming,
+        unit: cardState.bentoUnit
+      },
+      kineticOptions: {
+        size: cardState.krSize,
+        bgVocal: cardState.krBgVocal,
+        waveform: cardState.krWaveform,
+        underline: cardState.krUnderline,
+        bgTex: cardState.krBgTex,
+        unit: cardState.krUnit
+      },
+      sceneOptions: getMographOpts(cardState.styleId)
     });
   }
 
@@ -7717,12 +8357,55 @@
     }
 
     const isWordSynced = Boolean(F.lyrics.wordSynced);
+    const joinWordTokens = (list, fallbackText = '') => {
+      if (!Array.isArray(list) || !list.length) return '';
+      const rawConcat = list.map((w) => String(w?.text ?? '')).join('').replace(/\s+/g, ' ').trim();
+      const fb = String(fallbackText || '').replace(/\s+/g, ' ').trim();
+      // Matches live player & scraper contract: when tokens carry boundary spaces, join verbatim
+      // (LyricsPlus/KPoe sets part=false on every token while keeping trailing spaces inside text).
+      const hasSpaceMarker = list.some((w) => /^\s|\s$/.test(String(w?.text ?? '')));
+      if (hasSpaceMarker) return rawConcat;
+      if (fb && /\s/.test(fb)) {
+        const fbNoSp = fb.replace(/\s+/g, '');
+        const rawNoSp = rawConcat.replace(/\s+/g, '');
+        if (fbNoSp === rawNoSp || (fbNoSp.length === rawNoSp.length && fbNoSp.toLowerCase() === rawNoSp.toLowerCase())) {
+          return fb;
+        }
+      }
+      const hasTruePart = list.some((w) => w?.part === true);
+      if (!hasTruePart) return rawConcat;
+      let out = '';
+      for (let i = 0; i < list.length; i++) {
+        const cur = list[i];
+        const txt = String(cur?.text ?? '');
+        if (!txt) continue;
+        out += txt;
+        const nxt = list[i + 1];
+        if (!nxt) continue;
+        const nt = String(nxt?.text ?? '');
+        if (!nt || /\s$/.test(txt) || /^\s/.test(nt) || txt === '(' || txt === '（' || nt === ')' || nt === '）') continue;
+        const isCjkPair = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]$/.test(txt)
+          && /^[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]/.test(nt);
+        if (isCjkPair) continue;
+        if (cur?.part === false) out += ' ';
+      }
+      return out.replace(/\s+/g, ' ').trim();
+    };
+    const mapWordTok = (w) => {
+      const obj = {
+        text: String(w?.text ?? ''),
+        startSec: Number(w?.startMs || 0) / 1000,
+        endSec: Number(w?.endMs || w?.startMs || 0) / 1000
+      };
+      if (typeof w?.part === 'boolean') obj.part = w.part;
+      return obj;
+    };
     const rawObjs = (F.lyrics.lines || [])
       .map((l, idx, arr) => {
         const hasW = isWordSynced && Array.isArray(l?.words) && l.words.length >= 1;
         const hasBgW = isWordSynced && Array.isArray(l?.bgWords) && l.bgWords.length >= 1;
-        const wordsJoined = hasW ? l.words.map((w) => String(w?.text ?? '')).join('').trim() : '';
-        const bgWordsJoined = hasBgW ? l.bgWords.map((w) => String(w?.text ?? '')).join('').trim() : '';
+        const wordsJoined = hasW ? joinWordTokens(l.words, l?.text) : '';
+        const bgWordsJoined = hasBgW ? joinWordTokens(l.bgWords, l?.bgText) : '';
         const bgTextRaw = (bgWordsJoined || String(l?.bgText || '')).trim();
         const mainText = (wordsJoined || String(l?.text || '')).trim();
         const text = mainText || bgTextRaw;
@@ -7734,18 +8417,10 @@
         const nextMs = nextL?.timeMs ?? nextL?.startTimeMs ?? nextL?.ms;
         let endRaw = (Number(l?.endMs) > Number(rawMs || 0) ? Number(l.endMs) : null) ?? (Number(l?.endTimeMs) > 0 ? Number(l.endTimeMs) : null) ?? (Number(nextMs) > 0 ? Number(nextMs) : null);
         const words = hasW
-          ? l.words.map((w) => ({
-              text: String(w?.text ?? ''),
-              startSec: Number(w?.startMs || 0) / 1000,
-              endSec: Number(w?.endMs || w?.startMs || 0) / 1000
-            }))
-          : null;
+          ? l.words.map(mapWordTok)
+          : (!mainText && hasBgW ? l.bgWords.map(mapWordTok) : null);
         const bgWords = bgText && hasBgW
-          ? l.bgWords.map((w) => ({
-              text: String(w?.text ?? ''),
-              startSec: Number(w?.startMs || 0) / 1000,
-              endSec: Number(w?.endMs || w?.startMs || 0) / 1000
-            }))
+          ? l.bgWords.map(mapWordTok)
           : null;
         if (words?.length) {
           const lastWEndMs = words[words.length - 1].endSec * 1000;
@@ -7765,6 +8440,9 @@
       return;
     }
 
+    if (authMePromise) {
+      await Promise.race([authMePromise, new Promise((r) => setTimeout(r, 2500))]).catch(() => {});
+    }
     let ext;
     try {
       ext = await ensureExtrasModule();
@@ -7821,22 +8499,7 @@
       });
     }
 
-    const stylesEl = $('#nmCardStyles');
-    if (stylesEl && Array.isArray(ext.CARD_STYLES)) {
-      stylesEl.innerHTML = ext.CARD_STYLES.map((st) => `
-        <button type="button" class="nm-card-theme-chip" data-card-style="${esc(st.id)}" aria-pressed="${st.id === cardState.styleId}">
-          ${esc(st.name)}
-        </button>`).join('');
-      stylesEl.querySelectorAll('.nm-card-theme-chip').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          cardState.styleId = btn.dataset.cardStyle;
-          stylesEl.querySelectorAll('.nm-card-theme-chip').forEach((b) => {
-            b.setAttribute('aria-pressed', String(b.dataset.cardStyle === cardState.styleId));
-          });
-          redrawLyricCard();
-        });
-      });
-    }
+    renderCardStyleChips(ext);
 
     const listEl = $('#nmCardLinesList');
     if (listEl) {
@@ -7869,6 +8532,8 @@
       });
     }
 
+    if (typeof cardState._syncLayoutModeUi === 'function') cardState._syncLayoutModeUi();
+    if (typeof cardState._syncAdvSummary === 'function') cardState._syncAdvSummary();
     document.body.classList.add('card-studio-open');
     modal.hidden = false;
     await redrawLyricCard();

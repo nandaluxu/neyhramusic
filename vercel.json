@@ -32,6 +32,15 @@
       ]
     },
     {
+      "source": "/mograph/(.*)\\.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, no-cache, must-revalidate"
+        }
+      ]
+    },
+    {
       "source": "/(.*)\\.(css|js|svg|png|jpg|webp)",
       "headers": [
         {
