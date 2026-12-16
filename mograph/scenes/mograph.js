@@ -778,7 +778,10 @@ export function evalMographU(anchors, absAudioSec) {
     if (absAudioSec <= b[0]) {
       const span = b[0] - a[0];
       if (span <= 1e-6) return b[1];
-      return a[1] + ((absAudioSec - a[0]) / span) * (b[1] - a[1]);
+      const lin = (absAudioSec - a[0]) / span;
+      if (anchors.length <= 2) return a[1] + lin * (b[1] - a[1]);
+      const sm = lin * lin * (3 - 2 * lin);
+      return a[1] + lerp(lin, sm, 0.38) * (b[1] - a[1]);
     }
   }
   return last[1];
@@ -858,9 +861,42 @@ function drawWorld3D(ctx, {
 }) {
   const syncedMode = Boolean(!staticMode && hasTiming && tl && stages.n > 1 && Number.isFinite(absAudioSec));
   const U = isSq ? Math.min(W / REF_W, H / REF_H) * 1.08 : W / REF_W;
-  const cam = staticMode
-    ? { x: REF_W * 0.5, y: 420, z: 185, rotRad: 0 }
-    : evalNullChain(u);
+  const ct = Number.isFinite(absAudioSec) ? absAudioSec : (u * mainDur);
+  let cam;
+  if (staticMode) {
+    cam = { x: REF_W * 0.5, y: 420, z: 185, rotRad: 0 };
+  } else {
+    const rawCam = evalNullChain(u);
+    const driftAmp = u >= 0.86 ? 0.34 : 1.0;
+    const fx = (Math.sin(ct * 1.15) * 6.5 + Math.sin(ct * 2.41 + 1.3) * 2.5) * driftAmp;
+    const fy = (Math.cos(ct * 0.93 + 0.7) * 5.5 + Math.sin(ct * 2.07) * 2.0) * driftAmp;
+    const frDeg = (Math.sin(ct * 0.82 + 2.1) * 0.58 + Math.cos(ct * 1.91) * 0.20) * driftAmp;
+    const fz = (Math.sin(ct * 1.07 + 0.4) * 14 - bass * 24) * driftAmp;
+
+    // Damped spring recoil on the two step-zoom landmarks so cuts punch without feeling stiff
+    let recoilZ = 0;
+    let recoilRot = 0;
+    const tStepRef = syncedMode ? stages.stepZoomSec : (tl ? tl.mainStart + mainDur * 0.692 : mainDur * 0.692);
+    const tFlashRef = syncedMode ? stages.flashSec : (tl ? tl.mainStart + mainDur * 0.860 : mainDur * 0.860);
+    const dtStep = ct - tStepRef;
+    if (dtStep >= 0 && dtStep < 0.75) {
+      recoilZ -= 40 * Math.exp(-dtStep * 9.5) * Math.cos(dtStep * 15);
+      recoilRot -= 1.8 * Math.exp(-dtStep * 8.5);
+    }
+    const dtFlash = ct - tFlashRef;
+    if (dtFlash >= 0 && dtFlash < 0.85) {
+      recoilZ -= 14 * Math.exp(-dtFlash * 8.2);
+      recoilRot += 1.35 * Math.exp(-dtFlash * 7.2);
+    }
+    // Keep near-plane distance safely above the hollow square (wz=-85.25) during close-up
+    const safeZ = u >= 0.858 ? Math.max(-1004, rawCam.z + fz + recoilZ) : (rawCam.z + fz + recoilZ);
+    cam = {
+      x: rawCam.x + fx,
+      y: rawCam.y + fy,
+      z: safeZ,
+      rotRad: rawCam.rotRad + (frDeg + recoilRot) * DEG
+    };
+  }
   // Golden transition color wash (reproduces transisi 1.MP4 screen leak peaking at u=0.860)
   let warmMix = 0;
   let flashWhite = 0;
@@ -1012,7 +1048,8 @@ function drawWorld3D(ctx, {
   }
 
   // 6. Hero cover card: solid accent backing (6349775) + 45-deg diagonal-stripe photo reveal (6349776)
-  if (staticMode || u <= 0.525) {
+  const coverExitFade = staticMode ? 1 : clamp((0.44 - u) / 0.075, 0, 1);
+  if (coverExitFade > 0.005) {
     const heroU = staticMode ? 1 : clamp(u / 0.5223, 0, 1);
     const backP = staticMode
       ? { sx: W * 0.5, sy: H * 0.39, sc: U * 0.58, fade: 1 }
@@ -1021,15 +1058,17 @@ function drawWorld3D(ctx, {
       ? { sx: W * 0.5, sy: H * 0.39, sc: U * 0.58, fade: 1 }
       : projectPoint(0, -18.5, 0, cam, W, H, U);
 
-    const bassBump = staticMode ? 1 : (1 + bass * 0.012);
+    const bassBump = staticMode ? 1 : (1 + bass * 0.022);
+    const backBump = staticMode ? 1 : (1 + bass * 0.030);
+    const cardSway = staticMode ? 0 : (Math.sin(ct * 1.12) * 0.65 * DEG);
     if (backP) {
       const backBlink = staticMode ? true : amBlinkVisible(heroU * mainDur * 0.52, evalKf(KF_BLINK_FAST_IN, heroU));
       if (backBlink) {
-        const bSz = 540 * 1.18 * 0.565741 * backP.sc * bassBump;
+        const bSz = 540 * 1.18 * 0.565741 * backP.sc * backBump;
         ctx.save();
         ctx.translate(backP.sx, backP.sy);
-        ctx.rotate(cam.rotRad);
-        ctx.fillStyle = hexToRgba(palette.main, backP.fade);
+        ctx.rotate(cam.rotRad + cardSway);
+        ctx.fillStyle = hexToRgba(palette.main, backP.fade * coverExitFade);
         roundRectPath(ctx, -bSz * 0.5, -bSz * 0.5, bSz, bSz, bSz * 0.09);
         ctx.fill();
         ctx.restore();
@@ -1040,8 +1079,8 @@ function drawWorld3D(ctx, {
       const revealRaw = staticMode ? 1 : CB_STRIPE_IN(clamp(heroU / (syncedMode ? 0.195 : 0.253751), 0, 1));
       ctx.save();
       ctx.translate(frontP.sx, frontP.sy);
-      ctx.rotate(cam.rotRad);
-      ctx.globalAlpha = frontP.fade;
+      ctx.rotate(cam.rotRad + cardSway * 0.85);
+      ctx.globalAlpha = frontP.fade * coverExitFade;
       drawWithDiagonalStripes(ctx, 0, 0, fSz * 1.15, fSz * 1.15, revealRaw, 16, 45, () => {
         drawCoverSquare(ctx, coverImg, fSz, fSz * 0.07, '#eef3ee', palette.main, glyphs.monogram);
       });
@@ -1081,14 +1120,18 @@ function drawWorld3D(ctx, {
           reveal = Math.min(stripeIn, stripeOut);
         }
         const fSz = Math.max(12, AM_BASE_FONT * 0.72 * p.sc);
+        const eIn0 = CB_TXT_XFORM(riseP);
+        const floatY0 = Math.sin(ct * 1.8) * 3.5 * p.sc;
+        const slideX0 = -(1 - eIn0) * 14 * p.sc;
+        const scIn0 = lerp(0.95, 1.0, eIn0);
         ctx.save();
-        ctx.translate(p.sx, p.sy);
+        ctx.translate(p.sx + slideX0, p.sy + floatY0);
         ctx.rotate(0.272184 * DEG + cam.rotRad);
         ctx.font = `500 ${fSz.toFixed(1)}px ${FONT_BODY}`;
         const a0Lines = wrapLyricLines(ctx, a0.text, 240 * p.sc, 3);
         const maxW0 = Math.max(...a0Lines.map((ln) => measureTracked(ctx, ln, -fSz * 0.07)));
         const fit = maxW0 > 240 * p.sc ? (240 * p.sc) / maxW0 : 1;
-        ctx.scale(fit, fit);
+        ctx.scale(fit * scIn0, fit * scIn0);
         ctx.fillStyle = hexToRgba(palette.main, p.fade);
         const lh0 = fSz * 1.12;
         const y0Base = -((a0Lines.length - 1) * lh0) * 0.5;
@@ -1105,7 +1148,7 @@ function drawWorld3D(ctx, {
     const a1Visible = a1 && (syncedMode
       ? (absAudioSec >= a1.startSec - 0.03 && absAudioSec <= a1End + 0.18)
       : (u >= 0.188 && u <= 0.535));
-    if (a1Visible) {
+    if (a1Visible && coverExitFade > 0.005) {
       const span1 = syncedMode ? Math.max(0.35, a1End - a1.startSec) : Math.max(0.35, mainDur * 0.343);
       const el1 = syncedMode ? (absAudioSec - a1.startSec) : (u - 0.190) * mainDur;
       const lu = clamp(el1 / span1, 0, 1);
@@ -1117,15 +1160,19 @@ function drawWorld3D(ctx, {
           ? CB_STRIPE_IN(clamp(el1 / clamp(span1 * 0.24, 0.18, 0.45), 0, 1))
           : CB_STRIPE_IN(clamp(lu / 0.19015, 0, 1));
         const fSz = Math.max(12, AM_BASE_FONT * 0.72 * p.sc);
+        const eIn1 = CB_TXT_XFORM(clamp(reveal, 0, 1));
+        const floatY1 = Math.sin(ct * 1.65 + 1.0) * 3.5 * p.sc;
+        const riseY1 = (1 - eIn1) * 16 * p.sc;
+        const scIn1 = lerp(0.94, 1.0, eIn1);
         ctx.save();
-        ctx.translate(p.sx, p.sy);
+        ctx.translate(p.sx, p.sy + riseY1 + floatY1);
         ctx.rotate(0.272184 * DEG + cam.rotRad);
         ctx.font = `500 ${fSz.toFixed(1)}px ${FONT_BODY}`;
         const a1Lines = wrapLyricLines(ctx, a1.text, 250 * p.sc, 3);
         const maxW1 = Math.max(...a1Lines.map((ln) => measureTracked(ctx, ln, -fSz * 0.07)));
         const fit = maxW1 > 250 * p.sc ? (250 * p.sc) / maxW1 : 1;
-        ctx.scale(fit, fit);
-        ctx.fillStyle = hexToRgba(palette.main, p.fade);
+        ctx.scale(fit * scIn1, fit * scIn1);
+        ctx.fillStyle = hexToRgba(palette.main, p.fade * coverExitFade);
         const lh1 = fSz * 1.12;
         const y1Base = -((a1Lines.length - 1) * lh1) * 0.5;
         drawWithDiagonalStripes(ctx, -maxW1 * 0.58, 0, maxW1 + 32, fSz * (2.2 + a1Lines.length * 0.9), reveal, 14, 45, () => {
@@ -1184,9 +1231,12 @@ function drawWorld3D(ctx, {
         exitWipe = 1 - CB_STRIPE_OUT(clamp((slotU - 0.742371) / 0.257629, 0, 1));
       }
       const fSz = Math.max(14, AM_BASE_FONT * 0.8105 * pGrp.sc);
+      const grpBreath = (1 + bass * 0.024) * lerp(0.985, 1.02, slotU);
+      const grpTilt = Math.sin(ct * 1.35) * 0.55 * DEG;
+      const grpFloatY = Math.sin(ct * 1.9 + 0.5) * 3.0 * pGrp.sc;
       ctx.save();
-      ctx.translate(pGrp.sx, pGrp.sy);
-      ctx.rotate(cam.rotRad);
+      ctx.translate(pGrp.sx, pGrp.sy + grpFloatY);
+      ctx.rotate(cam.rotRad + grpTilt);
       ctx.font = `500 ${fSz.toFixed(1)}px ${FONT_BODY}`;
       const w1 = measureTracked(ctx, p1Txt, -fSz * 0.06);
       const w2 = measureTracked(ctx, p2Txt, -fSz * 0.06);
@@ -1195,7 +1245,7 @@ function drawWorld3D(ctx, {
       const totW = w1 + (w2 ? gap + w2 : 0) + (w3 ? gap + w3 : 0);
       const maxSpan = 375 * pGrp.sc;
       const fit = totW > maxSpan ? maxSpan / totW : 1;
-      ctx.scale(fit, fit);
+      ctx.scale(fit * grpBreath, fit * grpBreath);
 
       const t2 = syncedMode
         ? (Number.isFinite(sec2) ? clamp(sec2, slotStart + 0.08, slotEnd - 0.20) : (slotStart + slotDur * 0.18))
@@ -1204,16 +1254,24 @@ function drawWorld3D(ctx, {
         ? (Number.isFinite(sec3) ? clamp(sec3, t2 + 0.08, slotEnd - 0.16) : (slotStart + slotDur * 0.46))
         : 0;
 
+      const exitAlpha = clamp(exitWipe * 1.25, 0, 1);
       drawWithDiagonalStripes(ctx, 0, 0, totW + 90, fSz * 3.8, exitWipe, 10, 45, () => {
-        ctx.fillStyle = hexToRgba(activeAccent, pGrp.fade);
-        // Chunk 1: left-upper, diagonal stripes reveal (6349794)
+        ctx.fillStyle = hexToRgba(activeAccent, pGrp.fade * exitAlpha);
+        // Chunk 1: left-upper, diagonal stripes reveal + subtle upward settle (6349794)
         const x1 = -totW * 0.5 + w1 * 0.5;
         const y1 = -fSz * 0.34;
         const rev1 = syncedMode
           ? CB_STRIPE_IN(clamp(slotElapsed / clamp(slotDur * 0.22, 0.16, 0.38), 0, 1))
           : CB_STRIPE_IN(clamp(slotU / 0.291646, 0, 1));
-        drawWithDiagonalStripes(ctx, x1, y1, w1 + 24, fSz * 1.9, rev1, 14, 45, () => {
-          drawTrackedText(ctx, p1Txt, x1, y1, -fSz * 0.06, { align: 'center' });
+        const e1 = CB_TXT_XFORM(rev1);
+        const sc1 = lerp(0.93, 1.0, e1);
+        const dy1 = (1 - e1) * 14 * pGrp.sc + Math.sin(ct * 2.0) * 1.8 * pGrp.sc;
+        drawWithDiagonalStripes(ctx, x1, y1, w1 + 28, fSz * 2.1, rev1, 14, 45, () => {
+          ctx.save();
+          ctx.translate(x1, y1 + dy1);
+          ctx.scale(sc1, sc1);
+          drawTrackedText(ctx, p1Txt, 0, 0, -fSz * 0.06, { align: 'center' });
+          ctx.restore();
         });
 
         // Chunk 2: tilted +26.34 deg, diagonal slide from bottom-right (6349795)
@@ -1232,10 +1290,13 @@ function drawWorld3D(ctx, {
           }
           const x2 = x1 + w1 * 0.5 + gap * 0.95 + w2 * 0.5 + (1 - pos2) * 32.6 * pGrp.sc;
           const y2 = fSz * 0.24 + (1 - pos2) * 35.5 * pGrp.sc;
+          const rot2 = lerp(35.0, 26.341463, pos2) + Math.cos(ct * 2.1) * 1.05;
+          const sc2 = lerp(0.88, 1.0, pos2);
           ctx.save();
           ctx.translate(x2, y2);
-          ctx.rotate(26.341463 * DEG);
-          ctx.globalAlpha = pGrp.fade * op2;
+          ctx.rotate(rot2 * DEG);
+          ctx.scale(sc2, sc2);
+          ctx.globalAlpha = pGrp.fade * op2 * exitAlpha;
           drawTrackedText(ctx, p2Txt, 0, 0, -fSz * 0.06, { align: 'center' });
           ctx.restore();
         }
@@ -1256,9 +1317,12 @@ function drawWorld3D(ctx, {
           }
           const x3 = totW * 0.5 - w3 * 0.5 + (1 - pos3) * 59.8 * pGrp.sc;
           const y3 = fSz * 0.34;
+          const sc3 = lerp(0.90, 1.0, pos3);
           ctx.save();
-          ctx.globalAlpha = pGrp.fade * op3;
-          drawTrackedText(ctx, p3Txt, x3, y3, -fSz * 0.06, { align: 'center' });
+          ctx.translate(x3, y3);
+          ctx.scale(sc3, sc3);
+          ctx.globalAlpha = pGrp.fade * op3 * exitAlpha;
+          drawTrackedText(ctx, p3Txt, 0, 0, -fSz * 0.06, { align: 'center' });
           ctx.restore();
         }
       });
@@ -1306,11 +1370,19 @@ function drawWorld3D(ctx, {
         ]
         : [{ dx: 0, a: 1, sx: 1 }];
 
+      let cPunch = 1;
+      if (!staticMode) {
+        const dtOpen = syncedMode ? (absAudioSec - stages.lockupStartSec) : (u - 0.5784) * mainDur;
+        if (dtOpen >= 0 && dtOpen < 0.55) cPunch += 0.055 * Math.exp(-dtOpen * 8.5);
+        const dtSt = syncedMode ? (absAudioSec - stages.stepZoomSec) : (u - 0.692) * mainDur;
+        if (dtSt >= 0 && dtSt < 0.50) cPunch += 0.06 * Math.exp(-dtSt * 9.5);
+        cPunch *= lerp(0.985, 1.035, g2U) * (1 + bass * 0.015);
+      }
       for (const ps of passes) {
         ctx.save();
         ctx.translate(pG2.sx + ps.dx, pG2.sy);
         ctx.rotate(cam.rotRad);
-        ctx.scale(ps.sx, 1);
+        ctx.scale(ps.sx * cPunch, cPunch);
         ctx.font = `800 ${heroSz.toFixed(1)}px ${FONT_DISPLAY}`;
         const heroW = measureTracked(ctx, heroWord, -heroSz * 0.06);
         const maxHeroW = 390 * baseSc;
@@ -1335,23 +1407,28 @@ function drawWorld3D(ctx, {
             ? (subTopC || subTopB)
             : subTopB;
           const topX = Math.max(-heroW * 0.08, 34 * baseSc - measureTracked(ctx, activeTopB || subTopB || subTopA, -subTSz * 0.05) * 0.22);
+          const topYBase = -50 * baseSc;
           if (staticMode) {
             const stTop = subTopC || subTopB || subTopA;
-            if (stTop) drawTrackedText(ctx, stTop, topX, -42 * baseSc, -subTSz * 0.05, { align: 'left' });
+            if (stTop) drawTrackedText(ctx, stTop, topX, topYBase, -subTSz * 0.05, { align: 'left' });
           } else if (syncedMode) {
             const tStep = stages.stepZoomSec;
             const cSpanA = Math.max(0.25, tStep - stages.lockupStartSec);
             if (absAudioSec < tStep + 0.04 && subTopA) {
-              const uA = clamp((absAudioSec - stages.lockupStartSec) / cSpanA, 0, 1);
-              if (amBlinkVisible(absAudioSec - stages.lockupStartSec, evalKf(KF_BLINK_TOP_OUT, uA))) {
-                drawTrackedText(ctx, subTopA, topX, -42 * baseSc, -subTSz * 0.05, { align: 'left' });
+              const elA = absAudioSec - stages.lockupStartSec;
+              const uA = clamp(elA / cSpanA, 0, 1);
+              const riseA = (1 - CB_TXT_XFORM(clamp(elA / 0.26, 0, 1))) * 10 * baseSc;
+              if (amBlinkVisible(elA, evalKf(KF_BLINK_TOP_OUT, uA))) {
+                drawTrackedText(ctx, subTopA, topX, topYBase + riseA, -subTSz * 0.05, { align: 'left' });
               }
             }
             if (absAudioSec >= tStep - 0.03 && activeTopB) {
-              const elB = absAudioSec - tStep;
-              const uB = clamp(elB / Math.max(0.35, stages.flashSec - tStep), 0, 1);
-              const blinkB = absAudioSec >= stages.flashSec ? true : amBlinkVisible(elB, evalKf(KF_BLINK_TOP_IN, uB));
-              if (blinkB) drawTrackedText(ctx, activeTopB, topX, -42 * baseSc, -subTSz * 0.05, { align: 'left' });
+              const isC = absAudioSec >= stages.flashSec;
+              const elB = isC ? (absAudioSec - stages.flashSec) : (absAudioSec - tStep);
+              const uB = clamp((absAudioSec - tStep) / Math.max(0.35, stages.flashSec - tStep), 0, 1);
+              const riseB = (1 - CB_TXT_XFORM(clamp(elB / 0.24, 0, 1))) * 10 * baseSc;
+              const blinkB = isC ? true : amBlinkVisible(elB, evalKf(KF_BLINK_TOP_IN, uB));
+              if (blinkB) drawTrackedText(ctx, activeTopB, topX, topYBase + riseB, -subTSz * 0.05, { align: 'left' });
             }
           } else {
             const showA = g2U < 0.265;
@@ -1359,13 +1436,13 @@ function drawWorld3D(ctx, {
             if (showA && subTopA) {
               const uA = clamp(g2U / 0.265, 0, 1);
               if (amBlinkVisible(uA * mainDur * 0.11, evalKf(KF_BLINK_TOP_OUT, uA))) {
-                drawTrackedText(ctx, subTopA, topX, -42 * baseSc, -subTSz * 0.05, { align: 'left' });
+                drawTrackedText(ctx, subTopA, topX, topYBase, -subTSz * 0.05, { align: 'left' });
               }
             }
             if (showB && activeTopB) {
               const uB = clamp((g2U - 0.256) / 0.744, 0, 1);
               if (amBlinkVisible(uB * mainDur * 0.31, evalKf(KF_BLINK_TOP_IN, uB))) {
-                drawTrackedText(ctx, activeTopB, topX, -42 * baseSc, -subTSz * 0.05, { align: 'left' });
+                drawTrackedText(ctx, activeTopB, topX, topYBase, -subTSz * 0.05, { align: 'left' });
               }
             }
           }
@@ -1384,8 +1461,9 @@ function drawWorld3D(ctx, {
         if (vis && pOv) {
           const ovSz = Math.max(12, AM_BASE_FONT * 0.245 * pOv.sc);
           const ovX = clamp(pOv.sx, W * 0.24, W * 0.72);
+          const ovRise = (1 - CB_TXT_XFORM(clamp(ovElapsed / 0.26, 0, 1))) * 10 * U;
           ctx.save();
-          ctx.translate(ovX, pOv.sy);
+          ctx.translate(ovX, pOv.sy + ovRise);
           ctx.rotate(cam.rotRad);
           ctx.font = `500 ${ovSz.toFixed(1)}px ${FONT_BODY}`;
           const ovLines = wrapLyricLines(ctx, overlayText, Math.min(240 * pOv.sc, W * 0.46), 3);
@@ -1398,7 +1476,7 @@ function drawWorld3D(ctx, {
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           for (let i = 0; i < ovLines.length; i++) {
-            ctx.fillStyle = `rgba(18, 28, 20, ${(0.34 * pOv.fade).toFixed(3)})`;
+            ctx.fillStyle = `rgba(18, 28, 20, ${((0.36 + warmMix * 0.18) * pOv.fade).toFixed(3)})`;
             ctx.fillText(ovLines[i], 1.5, y0 + i * lh + 1.5);
             ctx.fillStyle = `rgba(255, 255, 255, ${(0.96 * pOv.fade).toFixed(3)})`;
             ctx.fillText(ovLines[i], 0, y0 + i * lh);
@@ -1457,6 +1535,43 @@ function drawWorld3D(ctx, {
   }
 }
 
+// Minimalist NeyhraMusic watermark drawn strictly at the end of the video (zero mid-video clutter)
+function drawEndWatermark(ctx, { W, H, U, brandIcon, accentHex, alpha, risePx = 0, align = 'center' }) {
+  const a = clamp(alpha, 0, 1);
+  if (a <= 0.008) return;
+  const label = 'NeyhraMusic';
+  const fontSz = Math.max(12, Math.round(18 * U));
+  const hasIcon = Boolean(brandIcon && brandIcon.width > 0 && brandIcon.height > 0);
+  const iconSz = hasIcon ? Math.round(21 * U) : Math.round(10 * U);
+  const gap = Math.round(8 * U);
+  const tracking = 0.45 * U;
+
+  ctx.save();
+  ctx.font = `700 ${fontSz}px ${FONT_DISPLAY}`;
+  const textW = measureTracked(ctx, label, tracking);
+  const totalW = iconSz + gap + textW;
+  const cy = (align === 'right' ? H * 0.945 : H * 0.905) + risePx;
+  const startX = align === 'right' ? (W * 0.945 - totalW) : (W * 0.5 - totalW * 0.5);
+
+  ctx.globalAlpha = a;
+  if (hasIcon) {
+    ctx.save();
+    roundRectPath(ctx, startX, cy - iconSz * 0.5, iconSz, iconSz, Math.round(5 * U));
+    ctx.clip();
+    ctx.drawImage(brandIcon, startX, cy - iconSz * 0.5, iconSz, iconSz);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = hexToRgba(accentHex || '#6db673', 0.92);
+    ctx.beginPath();
+    ctx.arc(startX + iconSz * 0.5, cy, iconSz * 0.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = 'rgba(14, 16, 20, 0.72)';
+  drawTrackedText(ctx, label, startX + iconSz + gap, cy + 0.5, tracking, { align: 'left' });
+  ctx.restore();
+}
+
 export function renderStatic(ctx, env) {
   const { W, H, isSq, coverImg, track, lines = [], options = {}, isMobile = false } = env;
   const meta = getTrackMeta(track);
@@ -1482,7 +1597,7 @@ export function renderStatic(ctx, env) {
 
 export function createSession(env) {
   const {
-    W, H, isSq, coverImg, track,
+    W, H, isSq, coverImg, brandIcon = null, track,
     items = [], clipStart = 0, clipDur = 12,
     hasTiming = false, isMobile = false,
     lyricOffsetSec = 0,
@@ -1523,15 +1638,24 @@ export function createSession(env) {
 
       drawStudioBackdrop(ctx, W, H);
 
-      // Phase 1: Pre-intro micro-credit (0..1.25s in reference video)
+      // Phase 1: Pre-intro micro-credit with gentle fade & drift (0..1.25s in reference video)
       if (showIntro && absAudioSec < tl.preEnd) {
         const credit = meta.artist || meta.title;
+        const preDur = Math.max(0.25, tl.preEnd - tl.t0);
+        const preEl = Math.max(0, absAudioSec - tl.t0);
+        const preU = clamp(preEl / preDur, 0, 1);
+        const fadeIn = CB_TXT_XFORM(clamp(preEl / Math.min(0.32, preDur * 0.4), 0, 1));
+        const fadeOut = clamp((tl.preEnd - absAudioSec) / Math.min(0.22, preDur * 0.28), 0, 1);
+        const rise = (1 - fadeIn) * 8 * U;
+        const sc = lerp(0.98, 1.02, preU);
         ctx.save();
+        ctx.translate(W * 0.5, H * 0.5 + rise);
+        ctx.scale(sc, sc);
         ctx.font = `500 ${Math.max(10, Math.round(14 * U))}px ${FONT_BODY}`;
-        ctx.fillStyle = 'rgba(20, 22, 24, 0.88)';
+        ctx.fillStyle = `rgba(20, 22, 24, ${(0.88 * fadeIn * fadeOut).toFixed(3)})`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(credit, W * 0.5, H * 0.5);
+        ctx.fillText(credit, 0, 0);
         ctx.restore();
         return;
       }
@@ -1541,7 +1665,7 @@ export function createSession(env) {
         const iu = clamp((absAudioSec - tl.introStart) / Math.max(0.2, tl.introEnd - tl.introStart), 0, 1);
         const blinkFreq = evalKf(KF_INTRO_BLINK, iu);
         if (amBlinkVisible(absAudioSec - tl.introStart, blinkFreq)) {
-          const sc = evalKf(KF_INTRO_SCALE, iu);
+          const sc = evalKf(KF_INTRO_SCALE, iu) * (1 + bass * 0.025);
           const rotDeg = evalKf(KF_INTRO_ROT, iu);
           const side = Math.max(18, 920 * sc * U);
           ctx.save();
@@ -1553,8 +1677,10 @@ export function createSession(env) {
         return;
       }
 
+      const hasOutroRoom = showOutro && (tl.outroEnd - tl.outroStart >= 0.45);
+
       // Phase 3: Main 3D perspective kinetic mograph world (4.47..13.40s)
-      if (absAudioSec < tl.mainEnd || !showOutro) {
+      if (absAudioSec < tl.mainEnd || !hasOutroRoom) {
         const u = evalMographU(timeMap, absAudioSec);
         drawWorld3D(ctx, {
           W, H, isSq, coverImg, meta,
@@ -1564,23 +1690,57 @@ export function createSession(env) {
           showBgType, showFlash,
           spriteCache, staticMode: false
         });
+        // If outro is disabled or tail is too short, reveal NeyhraMusic watermark only on the final 1.25s
+        if (!hasOutroRoom) {
+          const wmWin = Math.min(1.25, tl.mainDur * 0.35);
+          const wmStart = Math.max(tl.mainStart + tl.mainDur * 0.65, tl.outroEnd - wmWin);
+          if (absAudioSec >= wmStart) {
+            const k = CB_TXT_XFORM(clamp((absAudioSec - wmStart) / Math.min(0.36, wmWin * 0.45), 0, 1));
+            drawEndWatermark(ctx, { W, H, U, brandIcon, accentHex: palette.main, alpha: k * 0.88, risePx: (1 - k) * 8 * U, align: 'right' });
+          }
+        }
         return;
       }
 
-      // Phase 4: Clean studio outro micro-title (13.38..16.23s)
+      // Phase 4: Clean studio outro micro-title + NeyhraMusic watermark (13.38..16.23s)
+      const outroDur = Math.max(0.45, tl.outroEnd - tl.mainEnd);
+      const outroEl = Math.max(0, absAudioSec - tl.mainEnd);
+      const outroU = clamp(outroEl / outroDur, 0, 1);
+      const titleIn = CB_TXT_XFORM(clamp(outroEl / Math.min(0.28, outroDur * 0.35), 0, 1));
+      const outroSc = lerp(0.985, 1.015, outroU);
       const outroText = meta.artist
         ? `${meta.title.toLowerCase()} — ${meta.artist.toLowerCase()}`
         : meta.title.toLowerCase();
       ctx.save();
+      ctx.translate(W * 0.5 + 4 * U, H * 0.49 + 10 * U * (1 - titleIn));
+      ctx.scale(outroSc, outroSc);
       ctx.font = `500 ${Math.max(11, Math.round(AM_BASE_FONT * 0.396484 * U))}px ${FONT_BODY}`;
-      ctx.fillStyle = '#0c0d10';
+      ctx.fillStyle = `rgba(12, 13, 16, ${titleIn.toFixed(3)})`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(outroText, W * 0.5 + 4 * U, H * 0.5 + 14 * U);
+      ctx.fillText(outroText, 0, 0);
       ctx.restore();
+
+      const wmIn = CB_TXT_XFORM(clamp((outroEl - 0.06) / Math.min(0.32, outroDur * 0.4), 0, 1));
+      drawEndWatermark(ctx, {
+        W, H, U, brandIcon,
+        accentHex: palette.main,
+        alpha: wmIn,
+        risePx: (1 - wmIn) * 8 * U
+      });
     },
     dispose() {
       spriteCache.dispose();
     }
   };
 }
+
+export default {
+  id: 'mograph',
+  name: 'Mograph',
+  wordSyncedOnly: false,
+  isMograph: true,
+  verifiedOnly: true,
+  renderStatic,
+  createSession
+};
