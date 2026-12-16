@@ -8364,7 +8364,7 @@
       curPreviewSpec = ext.CARD_STYLES?.find((s) => s.id === 'glass');
     }
     const isMographPreview = Boolean(isCardStyleAllowed(curPreviewSpec) && curPreviewSpec?.isMograph);
-    const previewLimit = isMographPreview ? Math.max(3, cardState.linesPerView) : cardState.linesPerView;
+    const previewLimit = isMographPreview ? 10 : cardState.linesPerView;
     const previewLines = (pickedItems.length ? pickedItems : [cardState.items[0] || { text: cardState.lines[0] || '' }]).slice(0, previewLimit);
     await ext.renderLyricCardCanvas(canvas, {
       track: cardState.track,

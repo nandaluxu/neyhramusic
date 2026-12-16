@@ -29,7 +29,7 @@ const OPT_TRANS_SPEED = {
 const OPT_CURSOR = {
   key: 'showCursor',
   label: 'Kursor',
-  desc: 'Tampilkan gerakan panah kursor yang mengklik tombol',
+  desc: 'Tampilkan gerakan panah kursor yang berinteraksi',
   type: 'toggle',
   default: true
 };
@@ -38,6 +38,14 @@ const OPT_BG_GRID = {
   key: 'bgGrid',
   label: 'Pola Latar',
   desc: 'Titik tipis rapi yang bergerak pelan di latar belakang',
+  type: 'toggle',
+  default: true
+};
+
+const OPT_ISLAND = {
+  key: 'island',
+  label: 'Bilah Atas',
+  desc: 'Tampilkan jam, ikon status, dan kapsul pemutar di bagian atas',
   type: 'toggle',
   default: true
 };
@@ -108,6 +116,198 @@ export const SCENES_META = [
     isMograph: true,
     verifiedOnly: true,
     options: [OPT_UNIT, OPT_TRANS_SPEED, OPT_CURSOR, OPT_BG_GRID]
+  },
+  {
+    id: 'ui_chat',
+    name: 'UI Chat',
+    badge: 'Baru',
+    wordSyncedOnly: false,
+    isMograph: true,
+    verifiedOnly: true,
+    options: [
+      {
+        key: 'mode',
+        label: 'Suasana Chat',
+        desc: 'Mulai terang lalu meredup saat baris akhir, atau kunci satu gaya',
+        type: 'segmented',
+        stack: true,
+        default: 'auto',
+        choices: [
+          { value: 'auto', label: 'Otomatis' },
+          { value: 'light', label: 'Terang' },
+          { value: 'focus', label: 'Sorot' }
+        ]
+      },
+      {
+        key: 'side',
+        label: 'Posisi Balon',
+        desc: 'Atur gelembung pesan muncul di kiri, kanan, atau bergantian',
+        type: 'segmented',
+        stack: true,
+        default: 'alt',
+        choices: [
+          { value: 'alt', label: 'Gantian' },
+          { value: 'left', label: 'Kiri' },
+          { value: 'right', label: 'Kanan' }
+        ]
+      },
+      {
+        key: 'tilt',
+        label: 'Gerak Kamera',
+        desc: 'Miringkan dan geser sudut pandang tipis mengikuti pesan terbaru',
+        type: 'toggle',
+        default: true
+      },
+      OPT_UNIT,
+      OPT_ISLAND
+    ]
+  },
+  {
+    id: 'ui_thread_card',
+    name: 'UI Thread',
+    badge: 'Baru',
+    wordSyncedOnly: false,
+    isMograph: true,
+    verifiedOnly: true,
+    options: [
+      {
+        key: 'cardStyle',
+        label: 'Isi Kartu Besar',
+        desc: 'Tampilkan kata kunci baris aktif atau pasangkan dua baris berurutan',
+        type: 'segmented',
+        default: 'hero',
+        choices: [
+          { value: 'hero', label: 'Kata Kunci' },
+          { value: 'pair', label: 'Pasangan' }
+        ]
+      },
+      OPT_UNIT,
+      OPT_ISLAND
+    ]
+  },
+  {
+    id: 'ui_thought_note',
+    name: 'UI Pikiran',
+    badge: 'Baru',
+    wordSyncedOnly: false,
+    isMograph: true,
+    verifiedOnly: true,
+    options: [
+      {
+        key: 'accentPop',
+        label: 'Aksen Kata Akhir',
+        desc: 'Warna sorotan menyala pada kata penutup di dalam balon',
+        type: 'segmented',
+        stack: true,
+        default: 'redgreen',
+        choices: [
+          { value: 'redgreen', label: 'Merah-Hijau' },
+          { value: 'theme', label: 'Ikut Tema' },
+          { value: 'white', label: 'Putih' }
+        ]
+      },
+      OPT_UNIT,
+      OPT_ISLAND
+    ]
+  },
+  {
+    id: 'ui_ai_reply',
+    name: 'UI Balasan',
+    badge: 'Baru',
+    wordSyncedOnly: false,
+    isMograph: true,
+    verifiedOnly: true,
+    options: [
+      {
+        key: 'mode',
+        label: 'Alur Pesan',
+        desc: 'Bergantian antara balon pertanyaan dan balasan, atau langsung balasan',
+        type: 'segmented',
+        default: 'dialog',
+        choices: [
+          { value: 'dialog', label: 'Dialog' },
+          { value: 'reply', label: 'Balasan' }
+        ]
+      },
+      OPT_CURSOR,
+      OPT_UNIT,
+      OPT_ISLAND
+    ]
+  },
+  {
+    id: 'ui_lyric_player',
+    name: 'UI Lirik',
+    badge: 'Baru',
+    wordSyncedOnly: false,
+    isMograph: true,
+    verifiedOnly: true,
+    options: [
+      {
+        key: 'glow',
+        label: 'Cahaya Baris Aktif',
+        desc: 'Tambahkan pendaran cahaya lembut pada baris yang sedang dinyanyikan',
+        type: 'toggle',
+        default: true
+      },
+      OPT_UNIT,
+      OPT_ISLAND
+    ]
+  },
+  {
+    id: 'ui_paper_split',
+    name: 'UI Kertas',
+    badge: 'Baru',
+    wordSyncedOnly: false,
+    isMograph: true,
+    verifiedOnly: true,
+    options: [
+      {
+        key: 'highlight',
+        label: 'Warna Stabilo',
+        desc: 'Warna sorotan pena yang menyapu baris aktif di lembar lirik',
+        type: 'segmented',
+        stack: true,
+        default: 'yellow',
+        choices: [
+          { value: 'yellow', label: 'Kuning' },
+          { value: 'green', label: 'Hijau' },
+          { value: 'blue', label: 'Biru' },
+          { value: 'theme', label: 'Tema' }
+        ]
+      },
+      {
+        key: 'zoom',
+        label: 'Zoom Lembar',
+        desc: 'Dekatkan kamera perlahan ke bagian teks lirik saat video berjalan',
+        type: 'toggle',
+        default: true
+      },
+      OPT_UNIT,
+      OPT_ISLAND
+    ]
+  },
+  {
+    id: 'ui_outro_minimal',
+    name: 'UI Outro',
+    badge: 'Baru',
+    wordSyncedOnly: false,
+    isMograph: true,
+    verifiedOnly: true,
+    options: [
+      {
+        key: 'content',
+        label: 'Isi Teks',
+        desc: 'Tampilkan baris lirik yang dipilih atau judul beserta nama artis',
+        type: 'segmented',
+        default: 'lyric',
+        choices: [
+          { value: 'lyric', label: 'Lirik' },
+          { value: 'title', label: 'Judul Lagu' }
+        ]
+      },
+      OPT_UNIT,
+      OPT_ISLAND
+    ]
   }
 ];
 
@@ -117,7 +317,14 @@ const LOADERS = {
   ui_mix: () => import('./scenes/ui-mix.js'),
   ui_player_card: () => import('./scenes/ui-player-card.js'),
   ui_toast_stack: () => import('./scenes/ui-toast-stack.js'),
-  ui_search_prompt: () => import('./scenes/ui-search-prompt.js')
+  ui_search_prompt: () => import('./scenes/ui-search-prompt.js'),
+  ui_chat: () => import('./scenes/ui-chat.js'),
+  ui_thread_card: () => import('./scenes/ui-thread-card.js'),
+  ui_thought_note: () => import('./scenes/ui-thought-note.js'),
+  ui_ai_reply: () => import('./scenes/ui-ai-reply.js'),
+  ui_lyric_player: () => import('./scenes/ui-lyric-player.js'),
+  ui_paper_split: () => import('./scenes/ui-paper-split.js'),
+  ui_outro_minimal: () => import('./scenes/ui-outro-minimal.js')
 };
 
 const cache = new Map();
