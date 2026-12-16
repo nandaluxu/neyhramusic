@@ -7313,7 +7313,13 @@
     return true;
   }
 
+  function syncCueBarVisibility() {
+    const cueBar = cardBackdrop?.querySelector('#nmCardCueBar');
+    if (cueBar) cueBar.hidden = !isVerifiedUser();
+  }
+
   function renderCardStyleChips(ext) {
+    syncCueBarVisibility();
     const stylesEl = $('#nmCardStyles');
     if (!stylesEl || !Array.isArray(ext?.CARD_STYLES)) return;
     const visibleStyles = ext.CARD_STYLES.filter((st) => isCardStyleAllowed(st));
@@ -7346,6 +7352,7 @@
   }
 
   function syncVerifiedCardAccess() {
+    syncCueBarVisibility();
     const modalOpen = Boolean(cardBackdrop && !cardBackdrop.hidden);
     const ext = window.NM_EXTRAS;
     if (isVerifiedUser()) {
@@ -7434,6 +7441,13 @@
                 <div class="nm-card-panel-head">
                   <span>Pilih Baris Lirik</span>
                   <span class="nm-card-panel-hint">Ketuk untuk pilih (maks. 10)</span>
+                </div>
+                <div class="nm-card-panel-head" id="nmCardCueBar" hidden>
+                  <span>Skrip Gerak (Full Lagu)</span>
+                  <div class="nm-card-fps-group" role="group" aria-label="Ekspor skrip gerak lirik">
+                    <button type="button" class="nm-card-fps-btn" id="nmCardCueCopyBtn" aria-pressed="false">Salin</button>
+                    <button type="button" class="nm-card-fps-btn" id="nmCardCueDlBtn" aria-pressed="false">Unduh .md</button>
+                  </div>
                 </div>
                 <div class="nm-card-lines-list" id="nmCardLinesList"></div>
               </div>
@@ -7819,6 +7833,43 @@
         announce('Gagal menyalin teks lirik.', true);
       }
     });
+
+    const handleCueSheetExport = async (mode) => {
+      if (!isVerifiedUser()) return;
+      if (!cardState.items?.length) {
+        announce('Lirik belum tersedia untuk diekspor.', true);
+        return;
+      }
+      try {
+        if (!window.NM_MOGRAPH?.exportCueSheet) await ensureExtrasModule();
+        const exporter = window.NM_MOGRAPH?.exportCueSheet;
+        if (typeof exporter !== 'function') throw new Error('Modul skrip belum siap.');
+        const { filename, content } = await exporter({
+          track: cardState.track,
+          items: cardState.items,
+          synced: cardState.synced,
+          wordSynced: cardState.wordSynced,
+          selectedIndices: Array.from(cardState.selected).sort((a, b) => a - b)
+        });
+        if (mode === 'copy') {
+          await navigator.clipboard.writeText(content);
+          announce('Skrip gerak lirik berhasil disalin.', true);
+        } else {
+          const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.download = filename || 'neyhra-skrip.md';
+          a.href = url;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 10000);
+          announce('Skrip gerak lirik (.md) mulai diunduh.', true);
+        }
+      } catch {
+        announce('Gagal mengekspor skrip gerak lirik.', true);
+      }
+    };
+    $('#nmCardCueCopyBtn')?.addEventListener('click', () => handleCueSheetExport('copy'));
+    $('#nmCardCueDlBtn')?.addEventListener('click', () => handleCueSheetExport('download'));
 
     $('#nmCardDownloadBtn')?.addEventListener('click', async () => {
       const canvas = $('#nmLyricCardCanvas');

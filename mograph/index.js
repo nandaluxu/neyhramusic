@@ -50,7 +50,7 @@ export function attachMographToExtras(ext) {
   const helpers = ext.registerMographBridge(bridge);
   if (helpers) bindLegacyLyricHelpers(helpers);
   if (typeof window !== 'undefined') {
-    window.NM_MOGRAPH = { SCENES_META, hasScene, getSceneMeta, getDefaultOptions, loadScene, initMograph };
+    window.NM_MOGRAPH = { SCENES_META, hasScene, getSceneMeta, getDefaultOptions, loadScene, initMograph, exportCueSheet };
   }
   return ext;
 }
@@ -64,6 +64,21 @@ export function initMograph() {
       throw err;
     });
   return initPromise;
+}
+
+let cueSheetPromise = null;
+export async function exportCueSheet(opts) {
+  if (!cueSheetPromise) {
+    cueSheetPromise = import('./core/cue-sheet.js').catch((err) => {
+      cueSheetPromise = null;
+      throw err;
+    });
+  }
+  const mod = await cueSheetPromise;
+  return {
+    filename: mod.getCueSheetFilename(opts?.track),
+    content: mod.buildLyricCueSheet(opts)
+  };
 }
 
 export { SCENES_META, hasScene, getSceneMeta, getDefaultOptions, loadScene };
