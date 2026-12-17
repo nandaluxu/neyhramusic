@@ -5215,6 +5215,16 @@
     if (!window.NM_API || !S.queue.length) return;
     if (isSlowOrSaveData()) return;
     const currentId = cur()?.id || loadedTrackId;
+    // Warm-up resolve LANGSUNG (tanpa menunggu): cold resolve ~5 detik terjadi di background selagi lagu aktif diputar,
+    // jadi saat lagu berikutnya dimulai URL-nya sudah panas di VPS & cache browser. Hanya URL, bukan unduh audio.
+    if (S.playing && typeof NM_API.prefetchAudioUrl === 'function' && S.queue.length >= 2) {
+      const len0 = S.queue.length;
+      for (const off of [1, 2, 3]) {
+        if (off >= len0) break;
+        const nid = S.queue[(S.i + off) % len0]?.id;
+        if (nid && nid !== currentId) NM_API.prefetchAudioUrl(nid).catch(() => null);
+      }
+    }
     // Tunggu 4 detik agar buffer awal lagu aktif aman, lalu:
     // 1) Preload 2 lagu berikutnya di antrian (plus lirik next1 jika panel lirik aktif)
     // 2) Baru simpan lagu aktif ke browser Cache API (jika belum ter-cache) supaya habis refresh langsung instan tanpa muat ulang
@@ -5278,11 +5288,38 @@
     } catch {}
   }
 
-  async function recoverAudioStream(trackId, resumePos = 0) {
+  async function recoverAudioStream(trackId, resumePos = 0, opts = {}) {
     if (!trackId || cur()?.id !== trackId || !S.playing || isStartingPlayback) return;
     if (retryStage >= 3) return;
+    // Soft reconnect: pada percobaan pertama cukup buka ulang URL yang sama dari posisi terakhir (Range request).
+    // Ini TIDAK memicu cold resolve ~5 detik di VPS; baru kalau gagal lagi kita refresh URL.
+    const curSrc = audio.currentSrc || audio.src || '';
+    const canSoft = Boolean(opts.soft) && retryStage === 0 && /^https?:|^\//.test(curSrc) && !isDummySilentSrc();
     retryStage++;
     startBgAudioBridge();
+    if (canSoft) {
+      const softSeq = ++loadSeq;
+      isStartingPlayback = true;
+      pendingSeekPos = resumePos > 0 ? resumePos : (S.pos || 0);
+      setPlayerStatus('Menyambung ulang audio...');
+      try {
+        loadedTrackId = trackId;
+        audio.src = curSrc;
+        audio.load();
+        applyAudioVolume();
+        if (S.playing) await safeAudioPlay(softSeq);
+        if (softSeq === loadSeq) {
+          setPlayerStatus('');
+          paint();
+        }
+      } catch (err) {
+        if (softSeq !== loadSeq || isPlayInterruptError(err)) return;
+        setPlayerStatus('');
+      } finally {
+        if (softSeq === loadSeq) isStartingPlayback = false;
+      }
+      return;
+    }
     if (typeof window.NM_API?.evictCachedAudio === 'function') {
       window.NM_API.evictCachedAudio(trackId);
     } else if (typeof window.NM_API?.invalidateAudioUrl === 'function') {
@@ -5330,8 +5367,8 @@
       if (!S.playing || loadedTrackId !== stalledId || audio.paused || isStartingPlayback) return;
       // If playback progressed at all during the wait, it recovered on its own
       if (Math.abs((audio.currentTime || 0) - startPos) > 0.25) return;
-      recoverAudioStream(stalledId, audio.currentTime || S.pos || 0);
-    }, 15000);
+      recoverAudioStream(stalledId, audio.currentTime || S.pos || 0, { soft: true });
+    }, 7000);
   }
 
   async function startPlayback(seekStart = false) {
@@ -5670,7 +5707,7 @@
       audio.currentTime < audio.duration - 4 &&
       retryStage < 2
     ) {
-      recoverAudioStream(loadedTrackId, audio.currentTime);
+      recoverAudioStream(loadedTrackId, audio.currentTime, { soft: true });
       return;
     }
     if (isLoggedInUser() && listenStats.track) {
@@ -7008,7 +7045,7 @@
             recoverAudioStream(loadedTrackId, audio.currentTime || S.pos || 0);
           });
         } else if (audio.paused || audio.readyState < 2) {
-          recoverAudioStream(loadedTrackId, audio.currentTime || S.pos || 0);
+          recoverAudioStream(loadedTrackId, audio.currentTime || S.pos || 0, { soft: true });
         }
       }
     }
@@ -7016,7 +7053,7 @@
   window.addEventListener('online', () => {
     if (S.playing && !intentionalPause && loadedTrackId && !isStartingPlayback && (audio.paused || audio.readyState < 2)) {
       retryStage = 0;
-      recoverAudioStream(loadedTrackId, audio.currentTime || S.pos || 0);
+      recoverAudioStream(loadedTrackId, audio.currentTime || S.pos || 0, { soft: true });
     }
   });
 

@@ -8,9 +8,15 @@
      4. simpel-ytapi downloader-v2 (SSYouTube)
 */
 import { httpJson, HttpError, BROWSERS } from '../lib/http.js';
-import { downloadV1 } from './downloader-v1.js';
-import { downloadV2 } from './downloader-v2.js';
-import { downloadV3 } from './downloader-v3.js';
+/* Downloader fallback (ytdl-core dkk) berat saat di-load: di-import malas (lazy) supaya cold start Vercel
+   tidak membayar biayanya; baru dimuat saat tier fallback benar-benar dipakai. */
+const lazy = (loader) => {
+  let p = null;
+  return () => (p ||= loader());
+};
+const loadV1 = lazy(() => import('./downloader-v1.js'));
+const loadV2 = lazy(() => import('./downloader-v2.js'));
+const loadV3 = lazy(() => import('./downloader-v3.js'));
 
 const YT_PLAYER_API = 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false';
 const IOS_VERSION = '21.03.38';
@@ -108,6 +114,7 @@ async function tryAndroidVr(videoId) {
 }
 
 async function tryV1(videoId) {
+  const { downloadV1 } = await loadV1();
   const res = await downloadV1(videoId, { type: 'audio', quality: null });
   const url = res?.download?.url;
   if (!url) throw new Error('v1: no url');
@@ -121,6 +128,7 @@ async function tryV1(videoId) {
 }
 
 async function tryV2(videoId) {
+  const { downloadV2 } = await loadV2();
   const res = await downloadV2(videoId, { type: 'audio', quality: null });
   const url = res?.download?.url || res?.download?.tunnel;
   if (!url) throw new Error('v2: no url');
@@ -134,6 +142,7 @@ async function tryV2(videoId) {
 }
 
 async function tryV3(videoId) {
+  const { downloadV3 } = await loadV3();
   const res = await downloadV3(videoId, { type: 'audio', quality: null });
   const url = res?.download?.url || res?.download?.tunnel;
   if (!url) throw new Error('v3: no url');
