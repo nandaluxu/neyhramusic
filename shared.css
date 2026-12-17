@@ -4576,7 +4576,7 @@ body.reduced-fx .hero-slide {
 
 /* Hide duplicate topbar search on /cari so only 1 search bar is shown */
 body[data-page="search"] #nmSearchForm,
-body[data-page="search"] #nmMobileSearchBtn {
+body[data-page="search"] #nmMobileSearch {
   display: none !important;
 }
 
@@ -11102,4 +11102,10 @@ body.card-studio-open {
   .prof-stats-bento {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* Cegah iOS zoom otomatis saat mengetik di kotak pencarian */
+@media (max-width: 600px) {
+  .search-input,
+  .search-page-input { font-size: 16px; }
 }

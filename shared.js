@@ -1183,7 +1183,7 @@
         <form class="search-form" id="nmSearchForm" role="search">
           <label class="sr-only" for="nmSearch">Cari lagu, artis, atau rilisan</label>
           <span class="search-icon">${I.search}</span>
-          <input class="search-input" id="nmSearch" type="search" placeholder="Cari lagu, artis, atau rilisan..." autocomplete="off">
+          <input class="search-input" id="nmSearch" type="search" enterkeyhint="search" placeholder="Cari lagu, artis, atau rilisan..." autocomplete="off">
           <button type="button" class="search-clear" id="nmSearchClear" aria-label="Hapus pencarian">${I.close}</button>
           <div class="search-suggest" id="nmSuggestBox" role="listbox" aria-label="Saran pencarian"></div>
         </form>
@@ -1599,14 +1599,23 @@
   let suggestTimer = null;
 
   function hideSuggestions() {
+    clearTimeout(suggestTimer);
     suggestBox?.classList.remove('open');
+  }
+
+  function closeSearch() {
+    hideSuggestions();
+    searchForm?.classList.remove('open');
+    mobileSearchBtn?.setAttribute('aria-expanded', 'false');
+    searchInput?.blur();
   }
 
   function goToSearch(q) {
     const query = String(q || '').trim();
     hideSuggestions();
+    const onSearchPage = document.body.dataset.page === 'search';
     if (!query) {
-      if (page === 'search') {
+      if (onSearchPage) {
         try {
           history.replaceState(null, '', '/cari');
         } catch (e) {}
@@ -1614,7 +1623,8 @@
       }
       return;
     }
-    if (page === 'search') {
+    closeSearch();
+    if (onSearchPage) {
       try {
         history.replaceState(null, '', `/cari?q=${encodeURIComponent(query)}`);
       } catch (e) {}
@@ -1632,7 +1642,7 @@
     try {
       const data = await NM_API.suggestions(q);
       const list = (data.suggestions || []).slice(0, 6);
-      if ((searchInput?.value || '').trim() !== q) {
+      if (document.activeElement !== searchInput || (searchInput.value || '').trim() !== q) {
         hideSuggestions();
         return;
       }
@@ -1678,7 +1688,7 @@
     searchInput.value = '';
     searchClear.classList.remove('visible');
     hideSuggestions();
-    if (page === 'search') goToSearch('');
+    if (document.body.dataset.page === 'search') goToSearch('');
     searchInput.focus();
   });
 
@@ -1690,6 +1700,29 @@
     const open = searchForm.classList.toggle('open');
     mobileSearchBtn.setAttribute('aria-expanded', String(open));
     if (open) searchInput?.focus();
+    else closeSearch();
+  });
+
+  /* Tap di luar kotak pencarian (termasuk menu/tab) langsung menutupnya */
+  document.addEventListener('pointerdown', (e) => {
+    if (!searchForm?.classList.contains('open')) return;
+    if (e.target.closest('#nmSearchForm, #nmMobileSearch')) return;
+    closeSearch();
+  }, true);
+
+  /* Geser layar: keyboard dan saran pencarian ikut turun */
+  document.addEventListener('touchmove', (e) => {
+    const el = document.activeElement;
+    if (el?.id !== 'nmSearch' && el?.id !== 'pageSearchInput') return;
+    if (e.target.closest('#nmSearchForm, #pageSearchForm')) return;
+    el.blur();
+    hideSuggestions();
+    document.getElementById('pageSuggestBox')?.classList.remove('open');
+  }, { passive: true });
+
+  window.addEventListener('popstate', closeSearch);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && e.target.closest?.('#nmSearchForm')) closeSearch();
   });
 
   document.addEventListener('keydown', (e) => {

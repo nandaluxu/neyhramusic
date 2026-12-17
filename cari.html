@@ -50,7 +50,7 @@
               <span class="search-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24"><circle class="s" cx="11" cy="11" r="7"/><path class="s" d="M20 20l-3.5-3.5"/></svg>
               </span>
-              <input class="search-page-input" id="pageSearchInput" type="search" placeholder="Cari lagu, artis, atau album..." autocomplete="off">
+              <input class="search-page-input" id="pageSearchInput" type="search" enterkeyhint="search" placeholder="Cari lagu, artis, atau album..." autocomplete="off">
               <button type="button" class="search-clear" id="pageSearchClear" aria-label="Hapus pencarian">
                 <svg viewBox="0 0 24 24"><path class="s" d="M6 6l12 12M18 6 6 18"/></svg>
               </button>
@@ -229,6 +229,7 @@
       }
 
       function hidePageSuggest() {
+        clearTimeout(suggestTimer);
         pageSuggest.classList.remove('open');
       }
 
@@ -240,7 +241,7 @@
         try {
           const data = await NM_API.suggestions(q);
           const list = (data.suggestions || []).slice(0, 6);
-          if ((pageInput.value || '').trim() !== q) {
+          if (document.activeElement !== pageInput || (pageInput.value || '').trim() !== q) {
             hidePageSuggest();
             return;
           }
@@ -256,6 +257,7 @@
               if (topInput) topInput.value = val;
               pageClear.classList.add('visible');
               hidePageSuggest();
+              pageInput.blur();
               runSearch(val);
             });
           });
@@ -608,6 +610,7 @@
 
       pageForm.addEventListener('submit', (e) => {
         e.preventDefault();
+        pageInput.blur();
         runSearch(pageInput.value);
       });
 
