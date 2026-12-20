@@ -105,6 +105,9 @@
   const audioBlobCache = new Map(); // videoId -> { blobUrl, mimeType }
   const preloadInFlight = new Map(); // videoId -> Promise<string|null>
   let activeBlobUrl = null;
+  // F5: apakah resolve audio terakhir lewat VPS (true) atau fallback lokal Vercel (false).
+  // Dipakai player untuk menahan preload saat jalur VPS sedang tidak sehat.
+  let lastAudioViaVps = null;
 
   function cacheKeyForAudio(videoId) {
     return `${window.location.origin}/_nm_audio_cache/${encodeURIComponent(videoId)}`;
@@ -292,11 +295,15 @@
       .then((data) => {
         const track = data.track || {};
         const url = track.proxyUrl || `/api/music/play?id=${encodeURIComponent(videoId)}`;
+        // F5: jalur VPS menghasilkan URL absolut (https://api...), fallback lokal menghasilkan
+        // path relatif (/api/music/play) — dipakai sebagai sinyal kesehatan jalur VPS.
+        lastAudioViaVps = /^https?:/i.test(url);
         const result = {
           url,
           durationSeconds: Number(track.durationSeconds) || 0,
           mimeType: track.mimeType || 'audio/mp4',
-          cached: Boolean(track.cached || data.cached)
+          cached: Boolean(track.cached || data.cached),
+          viaVps: lastAudioViaVps
         };
         return writeAudioCache(videoId, result);
       })
@@ -995,6 +1002,7 @@
     getAudioUrl,
     peekAudioUrl,
     prefetchAudioUrl,
+    lastAudioViaVps: () => lastAudioViaVps,
     invalidateAudioUrl,
     evictCachedAudio,
     peekCachedAudioBlobUrl,

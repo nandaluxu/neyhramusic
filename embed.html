@@ -462,7 +462,8 @@
       const audio = new Audio();
       audio.preload = 'auto';
       let streamLoaded = false;
-      let retriedEmbed = false;
+      // F2: tangga retry embed — upaya 1 tanpa refresh, upaya 2 dengan refresh=1
+      let embedRetryCount = 0;
 
       if (id && window.NM_API?.prefetchAudioUrl) {
         NM_API.prefetchAudioUrl(id);
@@ -499,10 +500,12 @@
       });
 
       audio.addEventListener('error', () => {
-        if (!id || retriedEmbed) return;
-        retriedEmbed = true;
+        if (!id || embedRetryCount >= 2) return;
+        embedRetryCount++;
         if (window.NM_API?.invalidateAudioUrl) NM_API.invalidateAudioUrl(id);
-        audio.src = `/api/music/play?id=${encodeURIComponent(id)}&refresh=1&t=${Date.now()}`;
+        // F2: percobaan pertama tanpa refresh (murah); refresh=1 hanya bila masih gagal
+        const useRefresh = embedRetryCount >= 2;
+        audio.src = `/api/music/play?id=${encodeURIComponent(id)}${useRefresh ? '&refresh=1' : ''}&t=${Date.now()}`;
         audio.play().catch(() => {});
       });
 

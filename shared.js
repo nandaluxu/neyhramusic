@@ -5246,13 +5246,21 @@
   function scheduleUpcomingPrefetch() {
     clearTimeout(prefetchTimer);
     if (!window.NM_API || !S.queue.length) return;
-    if (isSlowOrSaveData()) return;
     const currentId = cur()?.id || loadedTrackId;
+    // F5: mode konservatif — jaringan lambat (3g/2g/saveData) atau jalur VPS tidak sehat
+    // (resolve terakhir lewat fallback lokal) -> preload CUMA 1 lagu dan warm-up URL
+    // hanya lagu berikutnya. Normal (4g/wifi, VPS sehat): preload 2, warm-up 3.
+    const connInfo = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    const slowNet = Boolean(connInfo && (connInfo.saveData || ['slow-2g', '2g', '3g'].includes(connInfo.effectiveType)));
+    const vpsDown = typeof NM_API.lastAudioViaVps === 'function' && NM_API.lastAudioViaVps() === false;
+    const conservative = slowNet || vpsDown;
+    const maxUrlWarm = conservative ? 1 : 3;
+    const maxBlobPreload = conservative ? 1 : 2;
     // Warm-up resolve LANGSUNG (tanpa menunggu): cold resolve ~5 detik terjadi di background selagi lagu aktif diputar,
     // jadi saat lagu berikutnya dimulai URL-nya sudah panas di VPS & cache browser. Hanya URL, bukan unduh audio.
     if (S.playing && typeof NM_API.prefetchAudioUrl === 'function' && S.queue.length >= 2) {
       const len0 = S.queue.length;
-      for (const off of [1, 2, 3]) {
+      for (const off of [1, 2, 3].slice(0, maxUrlWarm)) {
         if (off >= len0) break;
         const nid = S.queue[(S.i + off) % len0]?.id;
         if (nid && nid !== currentId) NM_API.prefetchAudioUrl(nid).catch(() => null);
@@ -5281,7 +5289,7 @@
         }
       }
 
-      for (const vid of upcoming) {
+      for (const vid of upcoming.slice(0, maxBlobPreload)) {
         if (!S.playing) return;
         if (typeof NM_API.preloadTrackAudio === 'function') {
           await NM_API.preloadTrackAudio(vid).catch(() => null);
@@ -5362,11 +5370,15 @@
     isStartingPlayback = true;
     pendingSeekPos = resumePos > 0 ? resumePos : (S.pos || 0);
     setPlayerStatus('Menyambung ulang audio...');
+    // F2: hard recovery TANPA refresh dulu — retryStage 1 cukup ambil URL baru
+    // (signed URL baru dari disk cache VPS, cepat). refresh=1 (re-resolve penuh)
+    // hanya pada percobaan berikutnya, setelah upaya ringan gagal.
+    const useRefresh = retryStage >= 2;
     try {
-      let nextUrl = `/api/music/play?id=${encodeURIComponent(trackId)}&refresh=1&t=${Date.now()}`;
+      let nextUrl = `/api/music/play?id=${encodeURIComponent(trackId)}${useRefresh ? '&refresh=1' : ''}&t=${Date.now()}`;
       if (typeof window.NM_API?.getAudioUrl === 'function') {
         try {
-          const fresh = await window.NM_API.getAudioUrl(trackId, { refresh: true, timeoutMs: 22000 });
+          const fresh = await window.NM_API.getAudioUrl(trackId, { refresh: useRefresh, timeoutMs: 22000 });
           if (seq !== loadSeq || cur()?.id !== trackId) return;
           if (fresh?.url) nextUrl = fresh.url;
         } catch {}
@@ -5479,11 +5491,12 @@
         if (seq !== loadSeq || isPlayInterruptError(err)) return;
         if (typeof NM_API.evictCachedAudio === 'function') NM_API.evictCachedAudio(t.id);
         else if (typeof NM_API.invalidateAudioUrl === 'function') NM_API.invalidateAudioUrl(t.id);
-        // Single clean retry via fresh external API URL (or 302 redirect endpoint)
+        // F2: single clean retry tanpa refresh dulu (signed URL baru dari disk cache VPS);
+        // refresh=1 penuh diserahkan ke jalur recovery berikutnya bila masih gagal.
         try {
-          let freshUrl = `/api/music/play?id=${encodeURIComponent(t.id)}&refresh=1&t=${Date.now()}`;
+          let freshUrl = `/api/music/play?id=${encodeURIComponent(t.id)}&t=${Date.now()}`;
           try {
-            const refreshed = await NM_API.getAudioUrl(t.id, { refresh: true, timeoutMs: 22000 });
+            const refreshed = await NM_API.getAudioUrl(t.id, { timeoutMs: 22000 });
             if (seq !== loadSeq) return;
             if (refreshed?.url) freshUrl = refreshed.url;
           } catch {}

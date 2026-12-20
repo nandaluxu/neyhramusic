@@ -1170,13 +1170,59 @@ const AUDIO_EXT_L2_SEC = 50 * 60;
 const AUDIO_RES_L1_MS = 45 * 60 * 1000;
 const AUDIO_RES_L2_SEC = 40 * 60;
 const audioInFlight = new Map();
-let vpsAudioDownUntil = 0;
 
-async function fetchExternalAudioOnce(id, refresh = false) {
+/* ---------- F3: Anggaran waktu (deadline budget) ----------
+ * Satu deadline absolut per-request dipakai seluruh rantai (VPS -> fallback lokal)
+ * supaya fallback lokal SELALU sempat jalan sebelum maxDuration 30s.
+ * Fase VPS maksimal ~15s (8s + 350ms backoff + 6s) supaya fallback mulai <= ~15s. */
+const VPS_ATTEMPT1_MS = 8_000;
+const VPS_RETRY_MS = 6_000;
+const VPS_RETRY_BACKOFF_MS = 350;
+const VPS_PHASE_BUDGET_MS = 15_000;
+// Total 26s menyisakan ruang fallback ~11s setelah fase VPS terburuk + margin ~4s
+// untuk serialisasi respons sebelum maxDuration 30s (504 Vercel).
+const AUDIO_TOTAL_BUDGET_MS = 26_000;
+
+/* ---------- F3: Circuit breaker half-open ----------
+ * Dulu: gagal 1x -> blok SEMUA lagu 45 detik penuh walau VPS sudah pulih.
+ * Sekarang: state OPEN hanya melepas 1 probe tiap 10 detik; probe sukses =
+ * breaker langsung CLOSED, semua lagu kembali lewat VPS. */
+const VPS_BREAKER_PROBE_INTERVAL_MS = 10_000;
+const vpsAudioBreaker = { open: false, openedAt: 0, lastProbeAt: 0, failReason: '' };
+
+function breakerAllowsProbe() {
+  if (!vpsAudioBreaker.open) return true; // CLOSED: semua lewat
+  if (Date.now() - vpsAudioBreaker.lastProbeAt >= VPS_BREAKER_PROBE_INTERVAL_MS) {
+    vpsAudioBreaker.lastProbeAt = Date.now(); // request ini menjadi probe
+    return true;
+  }
+  return false;
+}
+function breakerMarkSuccess() {
+  if (vpsAudioBreaker.open) {
+    console.log(`[vps-audio] breaker OPEN->CLOSED (probe sukses) setelah ${Math.round((Date.now() - vpsAudioBreaker.openedAt) / 1000)}s, penyebab sebelumnya: ${vpsAudioBreaker.failReason}`);
+    vpsAudioBreaker.open = false;
+    vpsAudioBreaker.openedAt = 0;
+    vpsAudioBreaker.lastProbeAt = 0;
+    vpsAudioBreaker.failReason = '';
+  }
+}
+function breakerMarkOpen(reason) {
+  const dur = vpsAudioBreaker.open ? Math.round((Date.now() - vpsAudioBreaker.openedAt) / 1000) : 0;
+  if (!vpsAudioBreaker.open) {
+    console.log(`[vps-audio] breaker CLOSED->OPEN — penyebab: ${reason}`);
+    vpsAudioBreaker.open = true;
+    vpsAudioBreaker.openedAt = Date.now();
+  }
+  vpsAudioBreaker.failReason = String(reason || 'unknown');
+  return dur;
+}
+
+async function fetchExternalAudioOnce(id, refresh = false, timeoutMs = VPS_ATTEMPT1_MS) {
   const url = `${MUSIC_API_BASE}/api/music/audio?id=${encodeURIComponent(id)}${refresh ? '&refresh=1' : ''}`;
   const res = await fetch(url, {
     headers: { 'X-Music-Key': MUSIC_API_KEY },
-    signal: AbortSignal.timeout(24000)
+    signal: AbortSignal.timeout(timeoutMs)
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.success || !data.track?.streamUrl) {
@@ -1193,10 +1239,7 @@ async function fetchExternalAudioOnce(id, refresh = false) {
   };
 }
 
-async function resolveExternalAudio(id, refresh = false) {
-  if (!refresh && Date.now() < vpsAudioDownUntil) {
-    throw new HttpError('VPS music API sedang gangguan sementara (circuit breaker aktif)', 502);
-  }
+async function resolveExternalAudio(id, refresh = false, opts = {}) {
   const cacheKey = `mext|${id}`;
   const redisKey = `nm:audio:ext:${id}`;
   const flightKey = `ext|${id}`;
@@ -1208,6 +1251,11 @@ async function resolveExternalAudio(id, refresh = false) {
     const hit = cache.get(cacheKey);
     if (hit) return hit;
     if (audioInFlight.has(flightKey)) return audioInFlight.get(flightKey);
+    // F3: breaker dicek SETELAH cache lokal — L1/in-flight tidak menambah beban VPS,
+    // tetap boleh dilayani selama breaker OPEN.
+    if (!breakerAllowsProbe()) {
+      throw new HttpError('VPS music API sedang gangguan sementara (circuit breaker aktif)', 502);
+    }
   }
 
   const job = (async () => {
@@ -1220,14 +1268,27 @@ async function resolveExternalAudio(id, refresh = false) {
     }
     let track;
     try {
-      track = await fetchExternalAudioOnce(id, refresh);
+      // F3: fase VPS dibatasi anggaran; timeout per attempt dihitung dari SISA waktu,
+      // bukan angka statis, supaya fallback lokal selalu sempat jalan (maxDuration 30s).
+      const vpsDeadline = Math.min(Number(opts.deadlineAt) || Infinity, Date.now() + VPS_PHASE_BUDGET_MS);
+      track = await fetchExternalAudioOnce(id, refresh, Math.min(VPS_ATTEMPT1_MS, Math.max(1000, vpsDeadline - Date.now())));
+      breakerMarkSuccess();
     } catch (firstErr) {
-      // One automatic retry with refresh=1 after brief backoff for transient VPS hiccups
-      await new Promise((r) => setTimeout(r, 350));
+      const vpsDeadline = Math.min(Number(opts.deadlineAt) || Infinity, Date.now() + VPS_PHASE_BUDGET_MS);
+      if (vpsDeadline - (Date.now() + VPS_RETRY_BACKOFF_MS) < 1000) {
+        // Sisa waktu tidak cukup untuk retry — langsung gagal supaya fallback mulai <= ~15s
+        breakerMarkOpen(firstErr?.message || 'VPS attempt 1 gagal (budget habis)');
+        throw firstErr;
+      }
+      // F2: retry otomatis TANPA refresh=1 — refresh memaksa re-resolve mahal di VPS
+      // dan dulu bersifat destruktif (menghapus disk cache). refresh=1 hanya boleh
+      // berasal dari permintaan eksplisit (hard recovery player setelah soft gagal).
+      await new Promise((r) => setTimeout(r, VPS_RETRY_BACKOFF_MS));
       try {
-        track = await fetchExternalAudioOnce(id, true);
+        track = await fetchExternalAudioOnce(id, refresh, Math.min(VPS_RETRY_MS, Math.max(1000, vpsDeadline - Date.now())));
+        breakerMarkSuccess();
       } catch (secondErr) {
-        vpsAudioDownUntil = Date.now() + 45 * 1000;
+        breakerMarkOpen(secondErr?.message || 'VPS retry gagal');
         throw secondErr;
       }
     }
@@ -1242,7 +1303,7 @@ async function resolveExternalAudio(id, refresh = false) {
   return job;
 }
 
-async function resolveLocalCandidate(id, refresh = false) {
+async function resolveLocalCandidate(id, refresh = false, opts = {}) {
   const cacheKey = `mresolved|${id}`;
   const redisKey = `nm:audio:res:${id}`;
   const flightKey = `res|${id}`;
@@ -1264,7 +1325,7 @@ async function resolveLocalCandidate(id, refresh = false) {
         return rHit;
       }
     }
-    const resolved = await resolveVerifiedAudio(id, 'bytes=0-1023');
+    const resolved = await resolveVerifiedAudio(id, 'bytes=0-1023', { deadlineAt: opts.deadlineAt });
     resolved.upstream.body?.cancel().catch(() => {});
     const candidate = resolved.candidate;
     cache.set(cacheKey, candidate, AUDIO_RES_L1_MS);
@@ -1332,17 +1393,23 @@ api.get('/music/audio', asyncHandler(async (req, res) => {
   if (!id) throw new HttpError('ID lagu tidak valid', 400);
   const refresh = req.query.refresh === '1';
 
+  // F3: satu deadline absolut untuk seluruh rantai (fase VPS <= 15s, sisanya fallback lokal)
+  const deadlineAt = Date.now() + AUDIO_TOTAL_BUDGET_MS;
+
   if (MUSIC_API_KEY) {
     try {
-      const track = await resolveExternalAudio(id, refresh);
-      res.setHeader('Cache-Control', 'no-store');
+      const track = await resolveExternalAudio(id, refresh, { deadlineAt });
+      // F5: s-maxage pendek untuk jalur VPS non-refresh — lagu populer yang diminta
+      // banyak pemakai dalam 2 menit berbagi respons edge yang sama (hemat resolve VPS;
+      // signed URL di dalamnya valid 2 jam sehingga aman). refresh tetap no-store.
+      res.setHeader('Cache-Control', refresh ? 'no-store' : 'public, max-age=60, s-maxage=120, stale-while-revalidate=600');
       return res.json({ success: true, track });
     } catch {
       // VPS 502/down -> otomatis fallback ke multi-engine resolver lokal agar lagu tetap bisa diputar
     }
   }
 
-  const candidate = await resolveLocalCandidate(id, refresh);
+  const candidate = await resolveLocalCandidate(id, refresh, { deadlineAt });
   res.setHeader('Cache-Control', refresh ? 'no-store' : 'private, max-age=300');
   res.json({
     success: true,
@@ -1460,10 +1527,11 @@ api.get('/music/play', asyncHandler(async (req, res) => {
   const id = extractVideoId(requireQuery(req.query.id || req.query.v, 'id'));
   if (!id) throw new HttpError('ID lagu tidak valid', 400);
   const refresh = req.query.refresh === '1';
+  const playDeadlineAt = Date.now() + AUDIO_TOTAL_BUDGET_MS; // F3: batasi juga fase resolve di /music/play
 
   if (MUSIC_API_KEY) {
     try {
-      const track = await resolveExternalAudio(id, refresh);
+      const track = await resolveExternalAudio(id, refresh, { deadlineAt: playDeadlineAt });
       res.setHeader('Cache-Control', 'no-store');
       return res.redirect(302, track.streamUrl);
     } catch {
@@ -1499,7 +1567,7 @@ api.get('/music/play', asyncHandler(async (req, res) => {
   }
 
   if (!upstream) {
-    const resolved = await resolveVerifiedAudio(id, range);
+    const resolved = await resolveVerifiedAudio(id, range, { deadlineAt: playDeadlineAt });
     candidate = resolved.candidate;
     upstream = resolved.upstream;
     cache.set(cacheKey, candidate, AUDIO_RES_L1_MS);

@@ -183,7 +183,12 @@ async function openUpstreamStream(candidate, rangeHeader, timeoutMs = 8000) {
   }
 }
 
-export async function resolveVerifiedAudio(videoId, rangeHeader = 'bytes=0-1023') {
+export async function resolveVerifiedAudio(videoId, rangeHeader = 'bytes=0-1023', opts = {}) {
+  // F3: deadline absolut per-request. Stage 2 berhenti mencoba engine berikutnya
+  // kalau sisa waktu sudah habis, supaya respons (sukses/gagal) tetap sempat
+  // dikirim sebelum maxDuration Vercel 30s.
+  const deadlineAt = Number(opts && opts.deadlineAt) || 0;
+  const remainingMs = () => (deadlineAt ? Math.max(0, deadlineAt - Date.now()) : Infinity);
   const errors = [];
 
   /* Stage 1: Race fast InnerTube clients in parallel, cancelling any losing stream cleanly */
@@ -212,11 +217,17 @@ export async function resolveVerifiedAudio(videoId, rangeHeader = 'bytes=0-1023'
     }
   }
 
-  /* Stage 2: Sequential fallback downloaders */
+  /* Stage 2: Sequential fallback downloaders — diikat sisa anggaran waktu */
   for (const engineFn of FALLBACK_ENGINES) {
+    if (remainingMs() < 1500) {
+      throw new HttpError(
+        `Semua sumber audio gagal / batas waktu habis (${errors.slice(0, 3).join('; ')})`,
+        502
+      );
+    }
     try {
       const candidate = await engineFn(videoId);
-      const upstream = await openUpstreamStream(candidate, rangeHeader, 9000);
+      const upstream = await openUpstreamStream(candidate, rangeHeader, Math.min(9000, remainingMs()));
       if (upstream) {
         return { candidate, upstream };
       }
