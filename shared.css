@@ -16212,7 +16212,7 @@ body[data-page="friends"].nm-player-mini .nm-mini-dock {
 
 
 /* ==========================================================================
-   v7.28 — Fix Fullscreen Player Overlay Covered by Left Rail (Auto-Hide)
+   v7.29 — Fix Fullscreen Player Stacking (Rail < Full Overlay < Player Bar)
    ========================================================================== */
 @media (min-width: 841px) {
   body.nm-rail-autohide .rail {
@@ -16221,9 +16221,10 @@ body[data-page="friends"].nm-player-mini .nm-mini-dock {
 }
 
 .full-overlay {
-  z-index: 85;
+  z-index: 82;
 }
 
-.player {
+.player,
+body.full-open .player {
   z-index: 90;
 }
