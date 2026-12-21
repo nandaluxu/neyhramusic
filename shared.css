@@ -15071,3 +15071,192 @@ body[data-page="friends"].nm-player-mini .nm-mini-dock {
     margin-top: 0.25rem;
   }
 }
+
+
+/* ==========================================================================
+   V7.14: Single-Line Clean Synced Lyrics + IG Scrollable-Background Trimmer
+   + Interactive 30s / 15s Duration Toggle
+   ========================================================================== */
+
+/* Clean borderless single-line synced lyrics in Note Viewer */
+.fr-nv-lyrics {
+  order: 3;
+  width: 100%;
+  max-height: none;
+  min-height: 2.5rem;
+  margin-top: 0.72rem;
+  padding: 0.2rem 0.5rem;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+  overflow: visible;
+  mask-image: none;
+  -webkit-mask-image: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.fr-nv-lyric-single {
+  display: inline-block;
+  max-width: 100%;
+  font-size: 0.98rem;
+  font-weight: 700;
+  line-height: 1.38;
+  letter-spacing: -0.015em;
+  color: #ffffff;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.55);
+  word-break: break-word;
+}
+.fr-nv-lyric-single.is-swap {
+  animation: frLyricPopIn 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes frLyricPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.fr-nv-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 18px;
+}
+.fr-nv-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.45);
+  animation: frDotPulse 1.2s ease-in-out infinite;
+}
+.fr-nv-dots i:nth-child(2) { animation-delay: 0.2s; }
+.fr-nv-dots i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes frDotPulse {
+  0%, 100% { opacity: 0.3; transform: scale(0.85); }
+  50% { opacity: 0.95; transform: scale(1.15); }
+}
+
+/* Interactive 30s / 15s Duration Toggle Button */
+.fr-ns-dur-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.65);
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: transform 0.14s ease, background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+.fr-ns-dur-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: #ffffff;
+}
+.fr-ns-dur-btn:active {
+  transform: scale(0.92);
+}
+.fr-ns-dur-btn.is-15 {
+  background: #ffffff;
+  color: #0b0c0e;
+  border-color: #ffffff;
+}
+
+/* IG-Style Scrollable-Background Waveform Trimmer */
+.fr-ns-wave-viewport {
+  position: relative;
+  flex: 1;
+  height: 68px;
+  border-radius: 14px;
+  background: #16171b;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.fr-ns-wave-viewport.is-dragging {
+  cursor: grabbing;
+}
+.fr-ns-wave-strip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  will-change: transform;
+  pointer-events: none;
+}
+.fr-ns-wave-bars {
+  position: absolute;
+  top: 9px;
+  bottom: 20px;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2.5px;
+  pointer-events: none;
+}
+.fr-ns-wave-bars i {
+  flex: 1;
+  min-width: 2px;
+  display: block;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.42);
+}
+.fr-ns-wave-ticks {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 3px;
+  height: 14px;
+  pointer-events: none;
+}
+.fr-ns-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  font-size: 0.62rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.36);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.fr-ns-wave-frame {
+  position: absolute;
+  top: 3px;
+  bottom: 18px;
+  border-radius: 10px;
+  border: 2.5px solid #ffffff;
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow: 0 0 0 999px rgba(10, 11, 13, 0.58);
+  overflow: hidden;
+  pointer-events: none;
+  transition: width 0.2s cubic-bezier(0.22, 1, 0.36, 1), left 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.fr-ns-wave-progress {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, rgba(244, 63, 94, 0.28), rgba(255, 255, 255, 0.34));
+  border-right: 2px solid rgba(255, 255, 255, 0.9);
+}
+
+@media (max-width: 860px) {
+  .fr-nv-lyrics {
+    margin-top: 0.35rem;
+    min-height: 2.2rem;
+  }
+  .fr-nv-lyric-single {
+    font-size: 0.94rem;
+  }
+}

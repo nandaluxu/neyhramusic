@@ -314,13 +314,16 @@
                 </div>
               </div>
 
-              <p class="fr-ns-trim-hint">Geser jendela untuk memilih bagian lagu (durasi terkunci 30 detik)</p>
+              <p class="fr-ns-trim-hint" id="frNsTrimHint">Geser gelombang di belakang untuk ngepasin bagian lagu · tap angka untuk ganti 30/15 detik</p>
 
               <div class="fr-ns-scrubber-row">
-                <div class="fr-ns-lock-badge" title="Durasi klip terkunci di 30 detik">30</div>
-                <div class="fr-ns-wave-track" id="frNsWaveTrack" aria-label="Geser bagian lagu 30 detik">
-                  <div class="fr-ns-wave-bars" id="frNsWaveBars"></div>
-                  <div class="fr-ns-wave-window" id="frNsWaveWindow">
+                <button type="button" class="fr-ns-dur-btn" id="frNsDurToggleBtn" title="Klik untuk ganti durasi klip (30 atau 15 detik)">30</button>
+                <div class="fr-ns-wave-viewport" id="frNsWaveTrack" aria-label="Geser gelombang lagu">
+                  <div class="fr-ns-wave-strip" id="frNsWaveStrip">
+                    <div class="fr-ns-wave-bars" id="frNsWaveBars"></div>
+                    <div class="fr-ns-wave-ticks" id="frNsWaveTicks"></div>
+                  </div>
+                  <div class="fr-ns-wave-frame" id="frNsWaveWindow" aria-hidden="true">
                     <div class="fr-ns-wave-progress" id="frNsWaveProgress"></div>
                   </div>
                 </div>
@@ -361,7 +364,7 @@
                 <p class="fr-nv-text" id="frNvText" hidden></p>
               </div>
               <div class="fr-nv-lyrics" id="frNvLyricsBox" hidden>
-                <div class="fr-nv-lyrics-inner" id="frNvLyricsInner"></div>
+                <span class="fr-nv-lyric-single" id="frNvLyricSingle"></span>
               </div>
               <div class="fr-nv-meta-desktop">
                 <strong class="fr-nv-user-desktop" id="frNvUser">Teman</strong>
@@ -694,13 +697,23 @@
         }
       }
 
-      noteAudio.addEventListener('timeupdate', () => {
-        if (!noteAudioState.playing) return;
+      let noteSyncRaf = 0;
+      function stopNoteSyncLoop() {
+        if (noteSyncRaf) {
+          cancelAnimationFrame(noteSyncRaf);
+          noteSyncRaf = 0;
+        }
+      }
+      function tickNoteSyncLoop() {
+        if (!noteAudioState.playing || noteAudio.paused) {
+          noteSyncRaf = 0;
+          return;
+        }
         const cur = noteAudio.currentTime || 0;
         const start = noteAudioState.clipStart || 0;
         const end = start + (noteAudioState.clipDuration || 30);
         if (noteAudioState.mode === 'trimmer' || noteAudioState.mode === 'viewer') {
-          if (cur >= end - 0.15) {
+          if (cur >= end - 0.12) {
             try { noteAudio.currentTime = start; } catch {}
           }
           if (noteAudioState.mode === 'trimmer') {
@@ -709,9 +722,29 @@
             updateViewerLyricsSync(cur * 1000);
           }
         }
+        noteSyncRaf = requestAnimationFrame(tickNoteSyncLoop);
+      }
+      function startNoteSyncLoop() {
+        stopNoteSyncLoop();
+        noteSyncRaf = requestAnimationFrame(tickNoteSyncLoop);
+      }
+
+      noteAudio.addEventListener('timeupdate', () => {
+        if (!noteAudioState.playing) return;
+        const cur = noteAudio.currentTime || 0;
+        const start = noteAudioState.clipStart || 0;
+        const end = start + (noteAudioState.clipDuration || 30);
+        if (noteAudioState.mode === 'trimmer' || noteAudioState.mode === 'viewer') {
+          if (cur >= end - 0.12) {
+            try { noteAudio.currentTime = start; } catch {}
+          }
+          if (noteAudioState.mode === 'trimmer') updateTrimmerPlayhead(cur);
+          else if (noteAudioState.mode === 'viewer') updateViewerLyricsSync(cur * 1000);
+        }
       });
 
       noteAudio.addEventListener('pause', () => {
+        stopNoteSyncLoop();
         if (noteAudioState.playing) {
           noteAudioState.playing = false;
           syncNoteAudioButtons();
@@ -722,6 +755,7 @@
         noteAudioState.playing = true;
         noteAudioState.loading = false;
         syncNoteAudioButtons();
+        startNoteSyncLoop();
       });
 
       function syncNoteAudioButtons() {
@@ -770,7 +804,7 @@
       const nvTrackArtist = document.getElementById('frNvTrackArtist');
       const nvText = document.getElementById('frNvText');
       const nvLyricsBox = document.getElementById('frNvLyricsBox');
-      const nvLyricsInner = document.getElementById('frNvLyricsInner');
+      const nvLyricSingle = document.getElementById('frNvLyricSingle');
       const nvReplyForm = document.getElementById('frNvReplyForm');
       const nvInput = document.getElementById('frNvInput');
       const nvSelfActions = document.getElementById('frNvSelfActions');
@@ -780,49 +814,55 @@
       let activeNoteTrack = null;
       let activeNoteText = '';
       let activeNoteLyrics = null;
-      let activeLyricIdx = -1;
+      let activeLyricIdx = -999;
 
       function renderViewerLyrics(lyricsObj) {
         activeNoteLyrics = null;
-        activeLyricIdx = -1;
-        if (!nvLyricsBox || !nvLyricsInner) return;
-        const lines = Array.isArray(lyricsObj?.lines) ? lyricsObj.lines.filter((l) => l && l.text) : [];
-        if (!lines.length) {
+        activeLyricIdx = -999;
+        if (!nvLyricsBox || !nvLyricSingle) return;
+        // Strictly require synced lyrics with real timestamps; unsynced = no lyrics shown
+        const rawLines = lyricsObj?.synced && Array.isArray(lyricsObj.lines)
+          ? lyricsObj.lines
+              .map((l) => ({
+                ms: Number(l?.ms ?? l?.time ?? 0) || 0,
+                endMs: Number(l?.endMs || 0) || 0,
+                text: String(l?.text || '').trim()
+              }))
+              .filter((l) => l.text)
+          : [];
+        const hasRealTs = rawLines.some((l) => l.ms > 0);
+        if (!rawLines.length || !hasRealTs) {
           nvLyricsBox.hidden = true;
-          nvLyricsInner.innerHTML = '';
+          nvLyricSingle.textContent = '';
           return;
         }
-        activeNoteLyrics = { synced: Boolean(lyricsObj.synced), lines };
+        rawLines.sort((a, b) => a.ms - b.ms);
+        activeNoteLyrics = { synced: true, lines: rawLines };
         nvLyricsBox.hidden = false;
-        nvLyricsInner.innerHTML = lines.map((l, idx) =>
-          `<div class="fr-nv-lyric-line" data-lidx="${idx}">${NM.esc(l.text)}</div>`
-        ).join('');
         const startMs = (Number(activeNoteTrack?.clipStart || 0) || 0) * 1000;
         updateViewerLyricsSync(startMs, true);
       }
 
       function updateViewerLyricsSync(curMs, force = false) {
-        if (!activeNoteLyrics || !activeNoteLyrics.lines.length || !nvLyricsInner) return;
+        if (!activeNoteLyrics || !activeNoteLyrics.lines.length || !nvLyricSingle) return;
         const lines = activeNoteLyrics.lines;
-        let idx = 0;
-        if (activeNoteLyrics.synced) {
-          for (let i = 0; i < lines.length; i++) {
-            if (Number(lines[i].ms || 0) <= curMs + 220) idx = i;
-            else break;
-          }
+        let idx = -1;
+        for (let i = 0; i < lines.length; i++) {
+          if (lines[i].ms <= curMs + 180) idx = i;
+          else break;
         }
+        // If current time is still before the first lyric line, show subtle instrumental dots
         if (!force && idx === activeLyricIdx) return;
         activeLyricIdx = idx;
-        const nodes = nvLyricsInner.querySelectorAll('.fr-nv-lyric-line');
-        nodes.forEach((el, i) => {
-          el.classList.toggle('is-active', i === idx);
-          el.classList.toggle('is-past', i < idx);
-          el.classList.toggle('is-near', Math.abs(i - idx) === 1);
-        });
-        const activeEl = nodes[idx];
-        if (activeEl) {
-          activeEl.scrollIntoView({ behavior: force ? 'instant' : 'smooth', block: 'center' });
+        if (idx < 0) {
+          nvLyricSingle.classList.add('is-instrumental');
+          nvLyricSingle.innerHTML = '<span class="fr-nv-dots" aria-hidden="true"><i></i><i></i><i></i></span>';
+          return;
         }
+        nvLyricSingle.classList.remove('is-instrumental', 'is-swap');
+        nvLyricSingle.textContent = lines[idx].text;
+        void nvLyricSingle.offsetWidth;
+        nvLyricSingle.classList.add('is-swap');
       }
 
       function closeNoteViewer() {
@@ -877,7 +917,7 @@
           refreshMarqueeEl(document.getElementById('frNvArtistMarquee'));
 
           // Use pre-cached lyrics from API directly; fallback only for legacy notes without cached lyrics
-          if (noteObj?.lyrics?.lines?.length) {
+          if (noteObj?.lyrics?.synced && noteObj?.lyrics?.lines?.length) {
             renderViewerLyrics(noteObj.lyrics);
           } else {
             renderViewerLyrics(null);
@@ -886,7 +926,7 @@
               window.NM_API.lyrics({ id: track.id, title: track.t, artist: track.a, duration: track.d })
                 .then((res) => {
                   if (activeNoteTrack?.id !== reqTrackId || nvBackdrop.hidden) return;
-                  if (res?.lyrics?.lines?.length) renderViewerLyrics(res.lyrics);
+                  if (res?.lyrics?.synced && res?.lyrics?.lines?.length) renderViewerLyrics(res.lyrics);
                 })
                 .catch(() => {});
             }
@@ -2025,8 +2065,12 @@
       const nsTrimTitle = document.getElementById('frNsTrimTitle');
       const nsTrimArtist = document.getElementById('frNsTrimArtist');
       const nsTrimRange = document.getElementById('frNsTrimRange');
+      const nsDurToggleBtn = document.getElementById('frNsDurToggleBtn');
+      const nsTrimHint = document.getElementById('frNsTrimHint');
       const nsWaveTrack = document.getElementById('frNsWaveTrack');
+      const nsWaveStrip = document.getElementById('frNsWaveStrip');
       const nsWaveBars = document.getElementById('frNsWaveBars');
+      const nsWaveTicks = document.getElementById('frNsWaveTicks');
       const nsWaveWindow = document.getElementById('frNsWaveWindow');
       const nsWaveProgress = document.getElementById('frNsWaveProgress');
       const nsTrimPlayBtn = document.getElementById('frNsTrimPlayBtn');
@@ -2341,40 +2385,71 @@
         openClipTrimmer(nsState.pickerTrack, 0);
       });
 
-      /* --- Step 3: 30-Second Clip Trimmer (Locked 30s Window) --- */
-      function buildWaveBars(seedStr) {
+      /* --- Step 3: IG-Style Scrollable-Background Clip Trimmer (30s / 15s Toggle) --- */
+      function getTrimmerMetrics() {
+        const vpW = nsWaveTrack?.clientWidth || 260;
+        const total = Math.max(15, nsState.trimTotal || 180);
+        const clipDur = Math.min(nsState.trimDuration || 30, total);
+        // Generous pixels-per-second so the background waveform is long & easy to fine-tune
+        const pxPerSec = Math.max(6.2, Math.min(8.0, (vpW * 0.64) / 30));
+        const frameW = Math.min(vpW - 16, Math.max(76, Math.round(clipDur * pxPerSec)));
+        const stripW = Math.max(frameW, Math.round(total * pxPerSec));
+        const frameLeft = Math.round((vpW - frameW) / 2);
+        return { vpW, total, clipDur, pxPerSec, frameW, stripW, frameLeft };
+      }
+
+      function buildWaveBars(seedStr, totalSec) {
         if (!nsWaveBars) return;
         let hash = 2166136261;
         for (let i = 0; i < seedStr.length; i++) {
           hash ^= seedStr.charCodeAt(i);
           hash = Math.imul(hash, 16777619);
         }
-        const count = 48;
+        const { stripW, pxPerSec } = getTrimmerMetrics();
+        const barCount = Math.max(64, Math.min(320, Math.round(stripW / 6)));
         const bars = [];
-        for (let i = 0; i < count; i++) {
+        for (let i = 0; i < barCount; i++) {
           hash = Math.imul(hash ^ (i + 17), 16777619) >>> 0;
-          const h = 24 + (hash % 72);
+          const h = 22 + (hash % 74);
           bars.push(`<i style="height:${h}%"></i>`);
         }
         nsWaveBars.innerHTML = bars.join('');
+
+        if (nsWaveTicks) {
+          const step = 15;
+          const ticks = [];
+          for (let s = 0; s <= totalSec; s += step) {
+            const leftPx = Math.round(s * pxPerSec);
+            ticks.push(`<span class="fr-ns-tick" style="left:${leftPx}px">${fmtSec(s)}</span>`);
+          }
+          nsWaveTicks.innerHTML = ticks.join('');
+        }
       }
 
       function syncTrimmerUI() {
-        const total = Math.max(30, nsState.trimTotal || 180);
-        const clipDur = Math.min(30, total);
+        const total = Math.max(15, nsState.trimTotal || 180);
+        const wanted = nsState.clipChoice === 15 ? 15 : 30;
+        const clipDur = Math.min(wanted, total);
         const maxStart = Math.max(0, total - clipDur);
         nsState.trimStart = Math.max(0, Math.min(maxStart, Math.round(nsState.trimStart)));
         nsState.trimDuration = clipDur;
 
+        if (nsDurToggleBtn) {
+          nsDurToggleBtn.textContent = String(wanted);
+          nsDurToggleBtn.classList.toggle('is-15', wanted === 15);
+        }
         if (nsTrimRange) {
           nsTrimRange.textContent = `${fmtSec(nsState.trimStart)} – ${fmtSec(nsState.trimStart + clipDur)}`;
         }
+        const { frameW, stripW, frameLeft, pxPerSec } = getTrimmerMetrics();
         if (nsWaveWindow) {
-          const widthPct = Math.max(12, Math.min(100, (clipDur / total) * 100));
-          const leftPct = maxStart > 0 ? (nsState.trimStart / total) * 100 : 0;
-          const clampedLeft = Math.min(100 - widthPct, Math.max(0, leftPct));
-          nsWaveWindow.style.width = `${widthPct.toFixed(2)}%`;
-          nsWaveWindow.style.left = `${clampedLeft.toFixed(2)}%`;
+          nsWaveWindow.style.width = `${frameW}px`;
+          nsWaveWindow.style.left = `${frameLeft}px`;
+        }
+        if (nsWaveStrip) {
+          const offsetX = frameLeft - (nsState.trimStart * pxPerSec);
+          nsWaveStrip.style.width = `${stripW}px`;
+          nsWaveStrip.style.transform = `translate3d(${offsetX.toFixed(1)}px, 0, 0)`;
         }
       }
 
@@ -2384,45 +2459,70 @@
         nsWaveProgress.style.width = `${(rel * 100).toFixed(1)}%`;
       }
 
-      function openClipTrimmer(track, initialStart = 0) {
+      function openClipTrimmer(track, initialStart = 0, initialDur = 30) {
         if (!track || !track.id) return;
         stopNoteAudio();
         const total = Number(track.d || 0) > 0 ? Number(track.d) : 180;
+        nsState.clipChoice = Number(initialDur || track.clipDuration || 30) <= 15 ? 15 : 30;
         nsState.trimTrack = { ...track, d: total };
         nsState.trimTotal = total;
-        nsState.trimDuration = Math.min(30, total);
+        nsState.trimDuration = Math.min(nsState.clipChoice, total);
         nsState.trimStart = Math.max(0, Math.min(Math.max(0, total - nsState.trimDuration), Math.round(initialStart || 0)));
 
         if (nsTrimCover) nsTrimCover.src = track.img || '';
         if (nsTrimTitle) nsTrimTitle.textContent = track.t;
         if (nsTrimArtist) nsTrimArtist.textContent = track.a || 'NeyhraMusic';
-        buildWaveBars(track.id + track.t);
-        syncTrimmerUI();
-        updateTrimmerPlayhead(nsState.trimStart);
         showNsStep('trimmer');
+        requestAnimationFrame(() => {
+          buildWaveBars(track.id + track.t, total);
+          syncTrimmerUI();
+          updateTrimmerPlayhead(nsState.trimStart);
+        });
 
-        // Start previewing the chosen 30s window immediately
         playNoteClip(nsState.trimTrack, {
           mode: 'trimmer',
           clipStart: nsState.trimStart,
           clipDuration: nsState.trimDuration
         });
 
-        // Update total duration accurately once audio metadata loads
         const onMeta = () => {
           if (nsState.step !== 'trimmer' || noteAudioState.trackId !== track.id) return;
           if (Number.isFinite(noteAudio.duration) && noteAudio.duration > 10) {
             nsState.trimTotal = Math.round(noteAudio.duration);
             nsState.trimTrack.d = nsState.trimTotal;
+            buildWaveBars(track.id + track.t, nsState.trimTotal);
             syncTrimmerUI();
           }
         };
         noteAudio.addEventListener('loadedmetadata', onMeta, { once: true });
       }
 
+      nsDurToggleBtn?.addEventListener('click', () => {
+        nsState.clipChoice = nsState.clipChoice === 30 ? 15 : 30;
+        syncTrimmerUI();
+        noteAudioState.clipDuration = nsState.trimDuration;
+        noteAudioState.clipStart = nsState.trimStart;
+        if (nsState.trimTrack) {
+          if (noteAudioState.mode === 'trimmer' && noteAudio.src) {
+            try { noteAudio.currentTime = nsState.trimStart; } catch {}
+            if (!noteAudioState.playing) noteAudio.play().catch(() => {});
+          } else {
+            playNoteClip(nsState.trimTrack, {
+              mode: 'trimmer',
+              clipStart: nsState.trimStart,
+              clipDuration: nsState.trimDuration
+            });
+          }
+        }
+      });
+
       nsAdjustClipBtn?.addEventListener('click', () => {
         if (!nsState.draftTrack) return;
-        openClipTrimmer(nsState.draftTrack, Number(nsState.draftTrack.clipStart || 0));
+        openClipTrimmer(
+          nsState.draftTrack,
+          Number(nsState.draftTrack.clipStart || 0),
+          Number(nsState.draftTrack.clipDuration || 30)
+        );
       });
 
       nsTrimBackBtn?.addEventListener('click', () => {
@@ -2458,62 +2558,76 @@
         }
       });
 
-      // Pointer drag for locked 30s scrubber window (slide only, never resize)
+      // Drag the BACKGROUND waveform strip behind the fixed center window (IG Reels/Notes style)
       let waveDragging = false;
-      let waveDragOffsetX = 0;
+      let waveDragStartX = 0;
+      let waveDragInitSec = 0;
+      let waveWheelSeekTimer = null;
 
-      function moveWaveWindowFromClientX(clientX) {
-        if (!nsWaveTrack || !nsWaveWindow) return;
-        const rect = nsWaveTrack.getBoundingClientRect();
-        const winW = nsWaveWindow.getBoundingClientRect().width;
-        const maxLeftPx = Math.max(1, rect.width - winW);
-        const rawLeft = clientX - rect.left - waveDragOffsetX;
-        const clampedLeft = Math.max(0, Math.min(maxLeftPx, rawLeft));
-        const ratio = clampedLeft / maxLeftPx;
-        const maxStart = Math.max(0, nsState.trimTotal - nsState.trimDuration);
-        nsState.trimStart = Math.round(ratio * maxStart);
-        syncTrimmerUI();
+      function seekTrimmerAudioToStart() {
+        if (!nsState.trimTrack) return;
         noteAudioState.clipStart = nsState.trimStart;
-        updateTrimmerPlayhead(nsState.trimStart);
+        noteAudioState.clipDuration = nsState.trimDuration;
+        if (noteAudioState.mode === 'trimmer' && noteAudio.src) {
+          try { noteAudio.currentTime = nsState.trimStart; } catch {}
+          if (!noteAudioState.playing) noteAudio.play().catch(() => {});
+        } else {
+          playNoteClip(nsState.trimTrack, {
+            mode: 'trimmer',
+            clipStart: nsState.trimStart,
+            clipDuration: nsState.trimDuration
+          });
+        }
       }
 
       nsWaveTrack?.addEventListener('pointerdown', (e) => {
-        if (!nsWaveWindow) return;
         waveDragging = true;
+        waveDragStartX = e.clientX;
+        waveDragInitSec = nsState.trimStart;
+        nsWaveTrack.classList.add('is-dragging');
         nsWaveTrack.setPointerCapture?.(e.pointerId);
-        const winRect = nsWaveWindow.getBoundingClientRect();
-        if (e.clientX >= winRect.left && e.clientX <= winRect.right) {
-          waveDragOffsetX = e.clientX - winRect.left;
-        } else {
-          waveDragOffsetX = winRect.width / 2;
-          moveWaveWindowFromClientX(e.clientX);
-        }
       });
 
       nsWaveTrack?.addEventListener('pointermove', (e) => {
         if (!waveDragging) return;
-        moveWaveWindowFromClientX(e.clientX);
+        const { pxPerSec, total, clipDur } = getTrimmerMetrics();
+        const dx = e.clientX - waveDragStartX;
+        const maxStart = Math.max(0, total - clipDur);
+        const rawSec = waveDragInitSec - (dx / pxPerSec);
+        nsState.trimStart = Math.max(0, Math.min(maxStart, rawSec));
+        const { frameLeft } = getTrimmerMetrics();
+        if (nsWaveStrip) {
+          const offsetX = frameLeft - (nsState.trimStart * pxPerSec);
+          nsWaveStrip.style.transform = `translate3d(${offsetX.toFixed(1)}px, 0, 0)`;
+        }
+        if (nsTrimRange) {
+          const rounded = Math.round(nsState.trimStart);
+          nsTrimRange.textContent = `${fmtSec(rounded)} – ${fmtSec(rounded + clipDur)}`;
+        }
+        updateTrimmerPlayhead(nsState.trimStart);
       });
 
       const endWaveDrag = () => {
         if (!waveDragging) return;
         waveDragging = false;
-        if (nsState.trimTrack) {
-          if (noteAudioState.mode === 'trimmer' && noteAudio.src) {
-            noteAudioState.clipStart = nsState.trimStart;
-            try { noteAudio.currentTime = nsState.trimStart; } catch {}
-            if (!noteAudioState.playing) noteAudio.play().catch(() => {});
-          } else {
-            playNoteClip(nsState.trimTrack, {
-              mode: 'trimmer',
-              clipStart: nsState.trimStart,
-              clipDuration: nsState.trimDuration
-            });
-          }
-        }
+        nsWaveTrack?.classList.remove('is-dragging');
+        nsState.trimStart = Math.round(nsState.trimStart);
+        syncTrimmerUI();
+        seekTrimmerAudioToStart();
       };
       nsWaveTrack?.addEventListener('pointerup', endWaveDrag);
       nsWaveTrack?.addEventListener('pointercancel', endWaveDrag);
+
+      // Horizontal/vertical mouse wheel support on desktop for effortless fine-tuning
+      nsWaveTrack?.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+        const maxStart = Math.max(0, nsState.trimTotal - nsState.trimDuration);
+        nsState.trimStart = Math.max(0, Math.min(maxStart, Math.round(nsState.trimStart + (delta > 0 ? 2 : -2))));
+        syncTrimmerUI();
+        clearTimeout(waveWheelSeekTimer);
+        waveWheelSeekTimer = setTimeout(seekTrimmerAudioToStart, 180);
+      }, { passive: false });
 
       /* --- Submit / Clear Note --- */
       noteForm.addEventListener('submit', async (e) => {

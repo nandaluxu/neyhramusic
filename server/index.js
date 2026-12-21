@@ -1749,28 +1749,34 @@ api.post('/friends/note', asyncHandler(async (req, res) => {
         source: 'auto',
         refresh: false
       });
-      if (lyr && Array.isArray(lyr.lines) && lyr.lines.length) {
-        const startMs = Math.max(0, (Number(body.track.clipStart || 0) || 0) * 1000);
-        const endMs = startMs + 31000;
-        let sliced = lyr.lines;
-        if (lyr.synced) {
-          const inWin = lyr.lines.filter((ln) => {
-            const t = Number(ln.ms ?? ln.time ?? 0) || 0;
-            return t >= Math.max(0, startMs - 3000) && t <= endMs;
-          });
-          sliced = inWin.length ? inWin : lyr.lines.slice(0, 16);
-        } else {
-          sliced = lyr.lines.slice(0, 12);
-        }
-        cachedLyrics = {
-          synced: Boolean(lyr.synced),
-          lines: sliced.map((ln) => ({
+      if (lyr && lyr.synced && Array.isArray(lyr.lines) && lyr.lines.length) {
+        const syncedLines = lyr.lines
+          .map((ln) => ({
             ms: Number(ln.ms ?? ln.time ?? 0) || 0,
             endMs: Number(ln.endMs || 0) || 0,
             text: String(ln.text || '').trim(),
             ...(Array.isArray(ln.words) && ln.words.length ? { words: ln.words } : {})
           }))
-        };
+          .filter((ln) => ln.text);
+        const hasRealTs = syncedLines.some((ln) => ln.ms > 0);
+        if (hasRealTs) {
+          const startMs = Math.max(0, (Number(body.track.clipStart || 0) || 0) * 1000);
+          const clipMs = (Number(body.track.clipDuration || 30) <= 15 ? 15 : 30) * 1000;
+          const endMs = startMs + clipMs + 1000;
+          // Include the active line right at/before startMs plus all lines inside the clip window
+          let leadIdx = -1;
+          for (let i = 0; i < syncedLines.length; i++) {
+            if (syncedLines[i].ms <= startMs) leadIdx = i;
+            else break;
+          }
+          const inWin = syncedLines.filter((ln, i) => {
+            if (i === leadIdx && startMs - ln.ms <= 8000) return true;
+            return ln.ms >= startMs && ln.ms <= endMs;
+          });
+          if (inWin.length) {
+            cachedLyrics = { synced: true, lines: inWin };
+          }
+        }
       }
     } catch {}
   }

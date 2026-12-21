@@ -153,7 +153,8 @@ function sanitizeTrack(track) {
   const title = String(track.t || track.title || '').trim().slice(0, 140);
   if (!title) return null;
   const dur = Math.max(0, Number(track.d || track.duration || 0) || 0);
-  const clipDuration = dur > 0 ? Math.min(30, dur) : 30;
+  const reqClip = Number(track.clipDuration || 30) <= 15 ? 15 : 30;
+  const clipDuration = dur > 0 ? Math.min(reqClip, dur) : reqClip;
   const rawStart = Number(track.clipStart || 0) || 0;
   const maxStart = dur > clipDuration ? Math.max(0, dur - clipDuration) : 0;
   const clipStart = Math.max(0, Math.min(maxStart || rawStart, Math.round(rawStart)));
@@ -169,7 +170,7 @@ function sanitizeTrack(track) {
 }
 
 function sanitizeNoteLyrics(lyrics) {
-  if (!lyrics || typeof lyrics !== 'object' || !Array.isArray(lyrics.lines) || !lyrics.lines.length) {
+  if (!lyrics || typeof lyrics !== 'object' || !lyrics.synced || !Array.isArray(lyrics.lines) || !lyrics.lines.length) {
     return null;
   }
   const lines = lyrics.lines
@@ -192,8 +193,10 @@ function sanitizeNoteLyrics(lyrics) {
     })
     .filter(Boolean);
   if (!lines.length) return null;
+  const hasRealTimestamps = lines.some((l) => l.ms > 0);
+  if (!hasRealTimestamps) return null;
   return {
-    synced: Boolean(lyrics.synced),
+    synced: true,
     lines
   };
 }
