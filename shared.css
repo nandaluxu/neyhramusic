@@ -13974,3 +13974,198 @@ body[data-page="friends"].nm-player-mini .nm-mini-dock {
 .nm-mini-dock:hover .nm-mini-grip {
   color: rgba(255, 255, 255, 0.55);
 }
+
+
+/* ==========================================================================
+   V7.12: Docked Sidebar Player on /teman (Desktop Default), Hideable Strip,
+   Opt-In Floating Pill Mode via /pengaturan, & Desktop Reveal Tab
+   ========================================================================== */
+
+.fr-side-player,
+.fr-side-player-reveal,
+.nm-desktop-reveal-tab {
+  display: none;
+}
+
+@media (min-width: 861px) {
+  /* Floating Mini-Pill only shows on desktop when user enables Pill Mode in /pengaturan */
+  body:not(.nm-mini-pill-mode) .nm-mini-dock {
+    display: none !important;
+  }
+
+  /* On /teman desktop (when minimized & pill mode OFF): Docked Player sits neatly at bottom of .fr-sidebar */
+  body[data-page="friends"].nm-player-mini:not(.nm-mini-pill-mode):not(.nm-side-player-hidden) .fr-side-player {
+    display: block;
+    position: relative;
+    flex-shrink: 0;
+    background: var(--bg-elevated, #141517);
+    border-top: 1px solid var(--border);
+    padding: 0.62rem 0.78rem;
+  }
+  .fr-sp-prog {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: rgba(255, 255, 255, 0.06);
+    pointer-events: none;
+  }
+  .fr-sp-prog-fill {
+    height: 100%;
+    width: var(--progress, 0%);
+    background: var(--lime);
+    transition: width 0.25s linear;
+  }
+  .fr-sp-row {
+    display: flex;
+    align-items: center;
+    gap: 0.62rem;
+    min-width: 0;
+  }
+  .fr-sp-art-btn {
+    flex-shrink: 0;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+  }
+  .fr-sp-art {
+    width: 40px;
+    height: 40px;
+    border-radius: 9px;
+    overflow: hidden;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    display: grid;
+    place-items: center;
+    font-size: 0.9rem;
+    color: var(--text-muted);
+  }
+  .fr-sp-art img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .fr-sp-meta {
+    flex: 1;
+    min-width: 0;
+    background: none;
+    border: 0;
+    padding: 0;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 0.08rem;
+  }
+  .fr-sp-title {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .fr-sp-artist {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .fr-sp-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.14rem;
+    flex-shrink: 0;
+  }
+  .fr-sp-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 999px;
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  .fr-sp-btn:hover {
+    background: rgba(255, 255, 255, 0.09);
+    color: var(--text);
+  }
+  .fr-sp-btn svg {
+    width: 15px;
+    height: 15px;
+  }
+  .fr-sp-btn--play {
+    background: var(--text);
+    color: var(--bg);
+  }
+  .fr-sp-btn--play:hover {
+    background: var(--text);
+    color: var(--bg);
+    opacity: 0.9;
+  }
+
+  /* When user hides the docked sidebar player on /teman, show a clean slim reveal handle at bottom of .fr-sidebar */
+  body[data-page="friends"].nm-player-mini:not(.nm-mini-pill-mode).nm-side-player-hidden .fr-side-player-reveal {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    height: 20px;
+    width: 100%;
+    background: transparent;
+    border: 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.05);
+    cursor: pointer;
+    transition: background 0.16s ease;
+  }
+  body[data-page="friends"].nm-player-mini:not(.nm-mini-pill-mode).nm-side-player-hidden .fr-side-player-reveal:hover {
+    background: rgba(255, 255, 255, 0.04);
+  }
+  .fr-sp-reveal-bar {
+    width: 42px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.24);
+    transition: background 0.16s ease, width 0.16s ease;
+  }
+  .fr-side-player-reveal:hover .fr-sp-reveal-bar {
+    background: rgba(255, 255, 255, 0.55);
+    width: 54px;
+  }
+
+  /* On other desktop pages (non-/teman) when minimized & pill mode OFF: subtle bottom reveal tab */
+  body:not([data-page="friends"]).nm-player-mini:not(.nm-mini-pill-mode) .nm-desktop-reveal-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    position: fixed;
+    left: 50%;
+    bottom: 0;
+    transform: translateX(-50%);
+    z-index: 94;
+    padding: 0.32rem 0.9rem 0.28rem;
+    border-radius: 12px 12px 0 0;
+    background: rgba(20, 22, 21, 0.94);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-bottom: 0;
+    color: var(--text-muted);
+    font-size: 0.74rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color 0.15s ease, background 0.15s ease, padding-bottom 0.15s ease;
+  }
+  body:not([data-page="friends"]).nm-player-mini:not(.nm-mini-pill-mode) .nm-desktop-reveal-tab:hover {
+    color: var(--text);
+    background: rgba(28, 30, 29, 0.98);
+    padding-bottom: 0.42rem;
+  }
+}

@@ -343,7 +343,8 @@
     chordTranspose: 0,
     audioFade: true,
     publicStats: true,
-    autoHideRail: false
+    autoHideRail: false,
+    miniPlayerPill: false
   };
   try {
     Object.assign(P, JSON.parse(localStorage.getItem(PREF_KEY) || '{}'));
@@ -365,6 +366,7 @@
     applyTheme(P.theme);
     document.body.classList.toggle('reduced-fx', !P.animations);
     document.body.classList.toggle('nm-rail-autohide', Boolean(P.autoHideRail));
+    document.body.classList.toggle('nm-mini-pill-mode', Boolean(P.miniPlayerPill));
     document.dispatchEvent(new CustomEvent('nm:prefs', { detail: { ...P } }));
   }
   savePrefs();
@@ -1295,6 +1297,10 @@
       <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14"><path class="s" d="M18 15l-6-6-6 6"/></svg>
       <span>Geser ke atas untuk tampilkan pemutar</span>
     </div>
+    <button type="button" class="nm-desktop-reveal-tab" id="nmDesktopRevealBtn" title="Tampilkan pemutar musik" aria-label="Tampilkan pemutar musik">
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14"><path class="s" d="M18 15l-6-6-6 6"/></svg>
+      <span>Pemutar</span>
+    </button>
 
     <aside class="queue-drawer" id="nmLyricsDrawer" aria-label="Panel lirik" aria-hidden="true">
       <div class="drawer-resize-handle" data-resize-drawer aria-hidden="true" title="Geser untuk ubah lebar panel"></div>
@@ -3837,6 +3843,27 @@
   $('#nmMiniNext')?.addEventListener('click', () => $('#nmNext')?.click());
   $('#nmMobileSwipeZone')?.addEventListener('click', () => setMiniPlayer(false, true));
   $('#nmSwipeGuide')?.addEventListener('click', () => setMiniPlayer(false, true));
+  $('#nmDesktopRevealBtn')?.addEventListener('click', () => setMiniPlayer(false, true));
+
+  // Docked /teman Sidebar Player hide/show state & delegated controls
+  const SIDE_PLAYER_HIDDEN_KEY = 'nm-side-player-hidden-v1';
+  function setSidePlayerHidden(hidden, save = true) {
+    document.body.classList.toggle('nm-side-player-hidden', Boolean(hidden));
+    if (save) {
+      try { localStorage.setItem(SIDE_PLAYER_HIDDEN_KEY, hidden ? '1' : '0'); } catch {}
+    }
+  }
+  try {
+    if (localStorage.getItem(SIDE_PLAYER_HIDDEN_KEY) === '1') setSidePlayerHidden(true, false);
+  } catch {}
+
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('#frSpPP')) { $('#nmPP')?.click(); return; }
+    if (e.target.closest('#frSpNext')) { $('#nmNext')?.click(); return; }
+    if (e.target.closest('#frSpExpand, #frSpArtBtn, #frSpMetaBtn')) { setMiniPlayer(false, true); return; }
+    if (e.target.closest('#frSpHide')) { setSidePlayerHidden(true, true); return; }
+    if (e.target.closest('#frSidePlayerReveal')) { setSidePlayerHidden(false, true); return; }
+  });
 
   // Mobile Touch Gesture 1: Swipe DOWN on #nmPlayer to minimize/hide
   const playerSwipeEl = $('#nmPlayer');
@@ -5521,6 +5548,8 @@
     if (nmEdgeProgEl) nmEdgeProgEl.style.setProperty('--progress', `${pct.toFixed(2)}%`);
     const miniProgEl = $('#nmMiniProg');
     if (miniProgEl) miniProgEl.style.setProperty('--progress', `${pct.toFixed(2)}%`);
+    const spProgEl = $('#frSpProg');
+    if (spProgEl) spProgEl.style.setProperty('--progress', `${pct.toFixed(2)}%`);
 
     const lyricNowMs = getLyricClockMs();
     if (F.open && F.panel === 'lyrics') syncActiveLyricLine(lyricNowMs);
@@ -5596,6 +5625,30 @@
       miniPP.innerHTML = S.playing ? I.pause : I.play;
       miniPP.setAttribute('aria-label', S.playing ? 'Jeda' : 'Putar');
     }
+
+    const spTitle = $('#frSpTitle');
+    const spArtist = $('#frSpArtist');
+    const spArt = $('#frSpArt');
+    const spPP = $('#frSpPP');
+    const spNext = $('#frSpNext');
+    if (spTitle) spTitle.textContent = t ? t.t : 'Pilih lagu';
+    if (spArtist) spArtist.textContent = t ? t.a : 'NeyhraMusic';
+    if (spArt) {
+      if (t && t.img) {
+        if (spArt.dataset.src !== t.img) {
+          spArt.dataset.src = t.img;
+          spArt.innerHTML = `<img src="${esc(t.img)}" alt="" referrerpolicy="no-referrer">`;
+        }
+      } else if (spArt.dataset.src) {
+        spArt.dataset.src = '';
+        spArt.innerHTML = '<span>♪</span>';
+      }
+    }
+    if (spPP) {
+      spPP.innerHTML = S.playing ? I.pause : I.play;
+      spPP.setAttribute('aria-label', S.playing ? 'Jeda' : 'Putar');
+    }
+    if (spNext && !spNext.innerHTML) spNext.innerHTML = I.next;
 
     const fPlay = $('#nmFullPlay');
     if (fPlay) {

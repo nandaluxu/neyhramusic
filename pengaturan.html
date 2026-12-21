@@ -84,6 +84,13 @@
               </div>
               <div class="setting-row">
                 <div class="setting-copy">
+                  <span class="setting-name" id="lblMiniPill">Mini Player Mode Pill Mengambang (Desktop)</span>
+                  <span class="setting-desc">Tampilkan mini player sebagai pill yang bisa digeser; jika mati, di halaman Teman player menempel rapi di bawah daftar teman</span>
+                </div>
+                <button type="button" class="switch-btn" role="switch" id="setMiniPill" aria-labelledby="lblMiniPill" aria-checked="false"></button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy">
                   <span class="setting-name" id="lblPublicStats">Tampilkan Statistik di Profil Publik</span>
                   <span class="setting-desc">Izinkan pengguna lain melihat waktu dengar, streak, artis teratas, dan lagu teratas di halaman profilmu</span>
                 </div>
@@ -389,6 +396,7 @@
       const setAnim = document.getElementById('setAnim');
       const setTilt = document.getElementById('setTilt');
       const setAutoHideRail = document.getElementById('setAutoHideRail');
+      const setMiniPill = document.getElementById('setMiniPill');
       const setPublicStats = document.getElementById('setPublicStats');
       const setAuto = document.getElementById('setAuto');
       const setBannerInterval = document.getElementById('setBannerInterval');
@@ -447,6 +455,7 @@
         setAnim.setAttribute('aria-checked', String(Boolean(p.animations)));
         setTilt.setAttribute('aria-checked', String(Boolean(p.tilt3d)));
         if (setAutoHideRail) setAutoHideRail.setAttribute('aria-checked', String(Boolean(p.autoHideRail)));
+        if (setMiniPill) setMiniPill.setAttribute('aria-checked', String(Boolean(p.miniPlayerPill)));
         if (setPublicStats) setPublicStats.setAttribute('aria-checked', String(p.publicStats !== false));
         setAuto.setAttribute('aria-checked', String(Boolean(p.autoplayNext)));
         setBannerInterval.value = String(p.bannerInterval ?? 8);
@@ -501,6 +510,13 @@
         NM.setPref('autoHideRail', next);
         syncAll();
         say(next ? 'Auto-Hide sidebar kiri diaktifkan · arahkan kursor untuk melebar.' : 'Auto-Hide sidebar kiri dimatikan.');
+      });
+
+      setMiniPill?.addEventListener('click', () => {
+        const next = !NM.getPrefs().miniPlayerPill;
+        NM.setPref('miniPlayerPill', next);
+        syncAll();
+        say(next ? 'Mini player mode pill mengambang diaktifkan.' : 'Mini player mode pill dimatikan · player menempel di bawah sidebar Teman.');
       });
 
       setPublicStats?.addEventListener('click', () => {

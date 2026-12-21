@@ -66,8 +66,35 @@
             <!-- IG-STYLE NOTES & LIVE LISTENING ACTIVITY ROW -->
             <div class="fr-notes-strip" id="frNotesStrip" aria-label="Aktivitas mendengarkan dan catatan"></div>
 
-            <!-- LIST BODY (Friends / Following / Followers / Search Results) -->
+            <!-- LIST BODY (Friends / Activity / Search Results) -->
             <div class="fr-list" id="frList"></div>
+
+            <!-- DOCKED SIDEBAR MINI PLAYER (Desktop default when player is minimized & pill mode is OFF) -->
+            <div class="fr-side-player" id="frSidePlayer" aria-label="Pemutar musik sidebar">
+              <div class="fr-sp-prog" aria-hidden="true"><div class="fr-sp-prog-fill" id="frSpProg"></div></div>
+              <div class="fr-sp-row">
+                <button type="button" class="fr-sp-art-btn" id="frSpArtBtn" title="Tampilkan pemutar penuh" aria-label="Tampilkan pemutar penuh">
+                  <div class="fr-sp-art" id="frSpArt"><span>♪</span></div>
+                </button>
+                <button type="button" class="fr-sp-meta" id="frSpMetaBtn" title="Tampilkan pemutar penuh">
+                  <strong class="fr-sp-title" id="frSpTitle">Pilih lagu</strong>
+                  <span class="fr-sp-artist" id="frSpArtist">NeyhraMusic</span>
+                </button>
+                <div class="fr-sp-actions">
+                  <button type="button" class="fr-sp-btn fr-sp-btn--play" id="frSpPP" aria-label="Putar"></button>
+                  <button type="button" class="fr-sp-btn" id="frSpNext" aria-label="Lagu berikutnya"></button>
+                  <button type="button" class="fr-sp-btn" id="frSpExpand" title="Perbesar pemutar penuh" aria-label="Perbesar pemutar penuh">
+                    <svg viewBox="0 0 24 24" width="15" height="15"><path class="s" d="M18 15l-6-6-6 6"/></svg>
+                  </button>
+                  <button type="button" class="fr-sp-btn" id="frSpHide" title="Sembunyikan pemutar" aria-label="Sembunyikan pemutar">
+                    <svg viewBox="0 0 24 24" width="15" height="15"><path class="s" d="M6 9l6 6 6-6"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <button type="button" class="fr-side-player-reveal" id="frSidePlayerReveal" title="Tampilkan pemutar musik" aria-label="Tampilkan pemutar musik">
+              <span class="fr-sp-reveal-bar" aria-hidden="true"></span>
+            </button>
           </aside>
 
           <!-- RIGHT COLUMN: CHAT PANEL -->
