@@ -13433,43 +13433,46 @@ body[data-page="friends"].nm-player-mini .nm-mini-dock {
 /* IG-Style Auto-Hide Left Sidebar (Desktop only, opt-in via /pengaturan) */
 @media (min-width: 841px) {
   body.nm-rail-autohide .workspace {
-    margin-left: 72px;
-    transition: margin-left 0.28s cubic-bezier(0.22, 1, 0.36, 1), margin-right 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    margin-left: 72px !important;
+    transition: margin-left 0.26s cubic-bezier(0.22, 1, 0.36, 1), margin-right 0.28s cubic-bezier(0.22, 1, 0.36, 1);
   }
   body.nm-rail-autohide .rail {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: var(--player-h);
     width: 72px;
     padding: 1rem 0.5rem 1.25rem;
     z-index: 92;
     overflow-x: hidden;
+    background: var(--bg, #0e0e0e);
     transition:
-      width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      padding 0.26s cubic-bezier(0.22, 1, 0.36, 1),
-      box-shadow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      border-color 0.24s ease;
+      width 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+      padding 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.24s ease,
+      border-color 0.2s ease;
   }
   body.nm-rail-autohide .rail .brand > span:not(.brand-mark),
   body.nm-rail-autohide .rail .nav-label,
   body.nm-rail-autohide .rail .nav-badge,
-  body.nm-rail-autohide .rail .rail-heading {
-    transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  body.nm-rail-autohide .rail .rail-heading,
+  body.nm-rail-autohide .rail #nmLiveText {
+    transition: opacity 0.18s ease;
   }
-  body.nm-rail-autohide .rail .rail-group,
-  body.nm-rail-autohide .rail .live-listeners-pill {
-    transition:
-      opacity 0.22s ease,
-      max-height 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
-      margin 0.24s ease,
-      padding 0.24s ease;
-    max-height: 800px;
+  body.nm-rail-autohide .rail .playlist-list {
+    transition: opacity 0.2s ease, max-height 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    max-height: 700px;
   }
-  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) {
+
+  /* Collapsed state (ONLY :not(:hover) — never freezes on click/focus!) */
+  body.nm-rail-autohide .rail:not(:hover) {
     overflow-y: hidden;
   }
-  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .brand > span:not(.brand-mark),
-  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .nav-label,
-  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .nav-badge,
-  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .rail-heading {
+  body.nm-rail-autohide .rail:not(:hover) .brand > span:not(.brand-mark),
+  body.nm-rail-autohide .rail:not(:hover) .nav-label,
+  body.nm-rail-autohide .rail:not(:hover) .nav-badge,
+  body.nm-rail-autohide .rail:not(:hover) .rail-heading,
+  body.nm-rail-autohide .rail:not(:hover) #nmLiveText {
     opacity: 0;
     width: 0;
     height: 0;
@@ -13478,45 +13481,48 @@ body[data-page="friends"].nm-player-mini .nm-mini-dock {
     overflow: hidden;
     pointer-events: none;
     white-space: nowrap;
-    transform: translateX(-6px);
   }
-  /* Completely hide Playlist section & Online indicator while collapsed */
-  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .rail-group,
-  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .live-listeners-pill {
+  /* Hide ONLY the playlist list when collapsed — keep all sidebar icons visible! */
+  body.nm-rail-autohide .rail:not(:hover) .playlist-list {
     opacity: 0;
     max-height: 0;
     margin: 0 !important;
-    padding-top: 0 !important;
-    padding-bottom: 0 !important;
-    border-color: transparent !important;
+    padding: 0 !important;
     overflow: hidden;
     pointer-events: none;
-    transform: translateX(-8px);
   }
-  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .rail-top {
+  body.nm-rail-autohide .rail:not(:hover) .rail-top {
     justify-content: center;
     padding-left: 0;
     padding-right: 0;
   }
-  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .brand {
+  body.nm-rail-autohide .rail:not(:hover) .brand {
     justify-content: center;
     gap: 0;
   }
-  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .nav-link {
+  body.nm-rail-autohide .rail:not(:hover) .nav-link,
+  body.nm-rail-autohide .rail:not(:hover) .btn-new-playlist,
+  body.nm-rail-autohide .rail:not(:hover) .live-listeners-pill {
     justify-content: center;
     padding-left: 0;
     padding-right: 0;
     gap: 0;
   }
-  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .rail-footer-btn {
+  body.nm-rail-autohide .rail:not(:hover) .nav-link svg,
+  body.nm-rail-autohide .rail:not(:hover) .btn-new-playlist svg {
+    flex-shrink: 0;
+  }
+  body.nm-rail-autohide .rail:not(:hover) .rail-footer-btn {
     margin-top: auto;
   }
-  body.nm-rail-autohide .rail:hover,
-  body.nm-rail-autohide .rail:focus-within {
+
+  /* Pure hover overlay expansion — never pushes or shifts main workspace */
+  body.nm-rail-autohide .rail:hover {
     width: var(--rail-w, 248px);
     padding: 1rem 0.75rem 1.25rem;
-    box-shadow: 16px 0 46px rgba(0, 0, 0, 0.62);
-    border-right-color: rgba(255, 255, 255, 0.12);
+    background: var(--bg, #0e0e0e);
+    box-shadow: 16px 0 48px rgba(0, 0, 0, 0.72);
+    border-right-color: rgba(255, 255, 255, 0.14);
   }
 }
 
