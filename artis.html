@@ -99,11 +99,9 @@
                 <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M15 18l-6-6 6-6"/></svg>
                 <span>Semua Artis</span>
               </a>
-              <h1 class="artist-name" id="artistName">Neon Nara</h1>
+              <h1 class="artist-name" id="artistName">Memuat...</h1>
               <div class="artist-meta-row" id="artistChips">
-                <span class="genre-chip">Indonesia</span>
-                <span class="genre-chip">Electronic</span>
-                <span class="genre-chip">Synthwave</span>
+                <span class="genre-chip">Memuat...</span>
               </div>
             </div>
           </div>
@@ -179,12 +177,11 @@
           <!-- PANEL: TENTANG -->
           <section class="content-section tab-panel" id="panel-tentang" role="tabpanel" aria-labelledby="atab-tentang" hidden>
             <div class="section-header">
-              <h2 class="section-title" id="aboutTitle">Tentang Neon Nara</h2>
+              <h2 class="section-title" id="aboutTitle">Memuat profil artis...</h2>
             </div>
             <div class="about-layout">
               <div class="about-copy" id="aboutBio">
-                <p>Neon Nara adalah produser dan DJ elektronik asal Indonesia yang memadukan synthwave dengan ritme dansa modern.</p>
-                <p>Jalankan server lewat npm start atau klik nama artis dari halaman Beranda untuk memuat profil, biografi, rilisan, dan lagu populer.</p>
+                <p>Memuat informasi artis...</p>
               </div>
               <div class="about-details">
                 <div class="about-detail-item">
@@ -197,7 +194,7 @@
                 </div>
                 <div class="about-detail-item">
                   <span class="about-detail-label">Pelanggan / Pendengar</span>
-                  <span class="about-detail-value" id="aboutSubscribers">[REAL DATA]</span>
+                  <span class="about-detail-value" id="aboutSubscribers">—</span>
                 </div>
               </div>
             </div>
@@ -214,26 +211,13 @@
   <script>
     window.addEventListener('DOMContentLoaded', () => {
       const fallbackArtist = {
-        id: 'sample-neon-nara',
-        name: 'Neon Nara',
-        chips: ['Indonesia', 'Electronic', 'Synthwave'],
-        subscribers: '[REAL DATA]',
-        bio: 'Neon Nara adalah produser dan DJ elektronik asal Indonesia yang memadukan synthwave dengan ritme dansa modern.',
-        releases: [
-          { t: 'Midnight Static', d: 'Album · 2026', img: '', trackIdx: 0, slotLabel: 'Slot cover album' },
-          { t: 'Sunset Protocol', d: 'Album · 2025', img: '', trackIdx: 2, slotLabel: 'Slot cover album' },
-          { t: 'Chrome Hearts', d: 'EP · 2025', img: '', trackIdx: 1, slotLabel: 'Slot cover EP' },
-          { t: 'Analog Dreams', d: 'Album · 2024', img: '', trackIdx: 4, slotLabel: 'Slot cover album' },
-          { t: 'Bubblegum Orbit', d: 'Single · 2023', img: '', trackIdx: 3, slotLabel: 'Slot cover single' },
-          { t: 'The Unspoken', d: 'Album · 2022', img: '', trackIdx: 0, slotLabel: 'Slot cover album' }
-        ],
-        tracks: [
-          { t: 'Neon Rain', a: 'Neon Nara', al: 'Midnight Static', d: 204, img: '' },
-          { t: 'Chrome Hearts', a: 'Neon Nara', al: 'Chrome Hearts', d: 187, img: '' },
-          { t: 'Sunset Protocol', a: 'Neon Nara', al: 'Sunset Protocol', d: 232, img: '' },
-          { t: 'Bubblegum Orbit', a: 'Neon Nara', al: 'Bubblegum Orbit', d: 176, img: '' },
-          { t: 'Analog Dreams', a: 'Neon Nara', al: 'Analog Dreams', d: 251, img: '' }
-        ]
+        id: '',
+        name: 'Memuat...',
+        chips: [],
+        subscribers: '—',
+        bio: 'Memuat informasi artis...',
+        releases: [],
+        tracks: []
       };
 
       const params = new URLSearchParams(window.location.search);

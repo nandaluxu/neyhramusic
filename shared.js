@@ -1060,13 +1060,14 @@
     const liked = Boolean(S.liked['card:' + item.t]);
     const isArtist = item.kind === 'artist';
     const isPublicPl = item.kind === 'public-playlist';
-    const actionLabel = isArtist ? 'Buka Artis' : isPublicPl ? 'Buka Playlist' : item.kind === 'track' ? 'Putar' : item.id ? 'Buka & Putar' : 'Putar';
+    const isAlbumLike = ['album', 'ep', 'single'].includes(item.kind);
+    const actionLabel = isArtist ? 'Buka Artis' : (isPublicPl || item.kind === 'playlist') ? 'Buka Playlist' : isAlbumLike ? 'Buka Album' : item.kind === 'track' ? 'Putar' : item.id ? 'Buka' : 'Putar';
     return `
       <article class="media-card${featured ? ' media-card--featured' : ''}" style="--stagger:${Math.min(index, 10)}" data-card-index="${index}" data-card-kind="${esc(item.kind || '')}" data-card-id="${esc(item.id || '')}" data-card-title="${esc(item.t || '')}" data-card-desc="${esc(item.d || '')}" data-card-img="${esc(item.img || '')}">
         ${mediaSlot({
           src: item.img,
           alt: `Sampul ${item.t}`,
-          label: item.slotLabel || 'Slot cover',
+          label: item.slotLabel || '',
           cls: 'card-media',
           width: 320,
           height: 320,
@@ -2433,50 +2434,10 @@
       softNavigate(artistHref(id));
       return;
     }
-    if (!window.NM_API) return;
-    $('#nmColTitle').textContent = title || 'Memuat koleksi...';
-    const body = $('#nmColBody');
-    body.innerHTML = `
-      <div class="loading-banner visible" role="status">
-        <span class="spinner" aria-hidden="true"></span>
-        <span>Mengambil daftar lagu dari server...</span>
-      </div>`;
-    openDialog(colDialog, trigger);
-    const isAlbum = ['album', 'ep', 'single'].includes(kind);
-    try {
-      let col = null;
-      let tracks = [];
-      try {
-        const data = isAlbum ? await NM_API.album(id) : await NM_API.playlist(id);
-        col = isAlbum ? data?.album : data?.playlist;
-        tracks = (col?.tracks || []).map(NM_API.mapTrack).filter(Boolean);
-      } catch (primaryErr) {
-        const fallbackData = isAlbum ? await NM_API.playlist(id) : await NM_API.album(id);
-        col = isAlbum ? fallbackData?.playlist : fallbackData?.album;
-        tracks = (col?.tracks || []).map(NM_API.mapTrack).filter(Boolean);
-      }
-      if (!tracks.length) {
-        try {
-          const altData = isAlbum ? await NM_API.playlist(id) : await NM_API.album(id);
-          const altCol = isAlbum ? altData?.playlist : altData?.album;
-          const altTracks = (altCol?.tracks || []).map(NM_API.mapTrack).filter(Boolean);
-          if (altTracks.length) {
-            col = altCol;
-            tracks = altTracks;
-          }
-        } catch {}
-      }
-      NM.registerCatalog(tracks);
-      openTrackListDialog(col?.title || title, tracks, trigger, 'Koleksi ini belum memiliki lagu yang bisa diputar.');
-    } catch (err) {
-      body.innerHTML = `
-        <div class="state-box state-box--error" role="alert">
-          <div class="state-title">Gagal memuat koleksi</div>
-          <p class="state-desc">${esc(err.message)}</p>
-          <button type="button" class="btn btn-secondary" data-close-col>Tutup</button>
-        </div>`;
-      body.querySelector('[data-close-col]')?.addEventListener('click', () => colDialog.close());
-    }
+    const rKind = ['album', 'ep', 'single'].includes(kind) ? 'album' : 'playlist';
+    const qs = new URLSearchParams({ remote: rKind, id });
+    if (title) qs.set('title', title);
+    softNavigate(`/playlist?${qs.toString()}`);
   }
 
   /* ---------- Fullscreen Now Playing + Synced Lyrics + Translate ---------- */
@@ -7070,8 +7031,8 @@
           openTrackContextMenu(e, item.track);
         } else if (item.kind === 'track' && item.id) {
           openTrackContextMenu(e, { id: item.id, t: item.t, a: item.d || 'NeyhraMusic', img: item.img || '', d: 0 });
-        } else if (item.id && ['album', 'ep', 'single', 'playlist'].includes(item.kind)) {
-          openAlbumContextMenu(e, { id: item.id, kind: item.kind, title: item.t || 'Album', desc: item.d || '', img: item.img || '' });
+        } else if (item.id && ['album', 'ep', 'single', 'playlist', 'public-playlist'].includes(item.kind)) {
+          openAlbumContextMenu(e, { id: item.id, kind: item.kind, title: item.t || 'Playlist', desc: item.d || '', img: item.img || '' });
         }
       });
       container.addEventListener('click', (e) => {
@@ -7411,9 +7372,26 @@
   /* ---------- Right-Click Context Menu for Album & Collection Cards ---------- */
   async function fetchCollectionTracks(kind, id) {
     if (!window.NM_API || !id) return [];
-    const data = kind === 'playlist' ? await NM_API.playlist(id) : await NM_API.album(id);
-    const col = kind === 'playlist' ? data?.playlist : data?.album;
-    const tracks = (col?.tracks || []).map(NM_API.mapTrack).filter(Boolean);
+    if (kind === 'public-playlist') {
+      const res = await NM_API.publicPlaylist(id);
+      const raw = res?.playlist?.tracks || [];
+      const tracks = raw
+        .map((tr) => (typeof tr === 'string' ? { t: tr, a: 'NeyhraMusic', d: 0, img: '' } : tr))
+        .filter((tr) => tr && tr.t);
+      if (tracks.length) NM.registerCatalog(tracks);
+      return tracks;
+    }
+    const isAlbum = ['album', 'ep', 'single'].includes(kind);
+    let tracks = [];
+    try {
+      const data = isAlbum ? await NM_API.album(id) : await NM_API.playlist(id);
+      const col = isAlbum ? data?.album : data?.playlist;
+      tracks = (col?.tracks || []).map(NM_API.mapTrack).filter(Boolean);
+    } catch {
+      const fb = isAlbum ? await NM_API.playlist(id) : await NM_API.album(id);
+      const col = isAlbum ? fb?.playlist : fb?.album;
+      tracks = (col?.tracks || []).map(NM_API.mapTrack).filter(Boolean);
+    }
     if (tracks.length) NM.registerCatalog(tracks);
     return tracks;
   }
@@ -7422,7 +7400,9 @@
     if (!album || !album.id || !ctxMenu) return;
     e.preventDefault();
     e.stopPropagation();
-    const isRemotePl = album.kind === 'playlist';
+    const isPublicPl = album.kind === 'public-playlist';
+    const isRemotePl = album.kind === 'playlist' || isPublicPl;
+    const fetchKind = isPublicPl ? 'public-playlist' : isRemotePl ? 'playlist' : 'album';
     const labelType = isRemotePl ? 'playlist' : 'album';
     const playlists = S.playlists || [];
     const plSubHtml = `
@@ -7485,7 +7465,7 @@
         if (!targetPl) return;
         toast(`Mengambil lagu dari ${album.title}...`);
         try {
-          const tracks = await fetchCollectionTracks(isRemotePl ? 'playlist' : 'album', album.id);
+          const tracks = await fetchCollectionTracks(fetchKind, album.id);
           if (!tracks.length) {
             toast(`Tidak ada lagu yang bisa ditambahkan dari ${album.title}.`);
             return;
@@ -7509,11 +7489,11 @@
         const act = btn.dataset.act;
         closeContextMenu();
         if (act === 'open-album') {
-          openRemoteCollection(isRemotePl ? 'playlist' : 'album', album.id, album.title);
+          openRemoteCollection(fetchKind, album.id, album.title);
         } else if (act === 'play-album') {
           toast(`Memuat ${album.title}...`);
           try {
-            const tracks = await fetchCollectionTracks(isRemotePl ? 'playlist' : 'album', album.id);
+            const tracks = await fetchCollectionTracks(fetchKind, album.id);
             if (tracks.length) NM.play(tracks, 0, album.title);
             else toast(`Lagu ${labelType} tidak ditemukan.`);
           } catch (err) {
@@ -7522,7 +7502,7 @@
         } else if (act === 'queue-album') {
           toast(`Menambahkan ${album.title} ke antrean...`);
           try {
-            const tracks = await fetchCollectionTracks(isRemotePl ? 'playlist' : 'album', album.id);
+            const tracks = await fetchCollectionTracks(fetchKind, album.id);
             if (!tracks.length) {
               toast(`Lagu ${labelType} tidak ditemukan.`);
               return;
@@ -7539,7 +7519,7 @@
           if (!requireLogin('membuat playlist baru')) return;
           toast(`Menyiapkan lagu dari ${album.title}...`);
           try {
-            const tracks = await fetchCollectionTracks(isRemotePl ? 'playlist' : 'album', album.id);
+            const tracks = await fetchCollectionTracks(fetchKind, album.id);
             const cleanTracks = tracks.map((tr) => ({
               id: tr.id || '',
               t: tr.t,
@@ -7559,7 +7539,10 @@
             toast(`Gagal memuat ${labelType}.`);
           }
         } else if (act === 'copy-album') {
-          const shareUrl = new URL(`/cari?q=${encodeURIComponent(album.title || '')}`, window.location.origin).href;
+          const targetPath = isPublicPl
+            ? `/playlist?id=${encodeURIComponent(album.id)}&public=1`
+            : `/playlist?remote=${isRemotePl ? 'playlist' : 'album'}&id=${encodeURIComponent(album.id)}${album.title ? `&title=${encodeURIComponent(album.title)}` : ''}`;
+          const shareUrl = new URL(targetPath, window.location.origin).href;
           try {
             await navigator.clipboard.writeText(shareUrl);
             toast(`Link ${labelType} disalin.`);
@@ -7599,7 +7582,7 @@
       }
       const cardKind = card.dataset.cardKind || '';
       const cardId = card.dataset.cardId || '';
-      if (cardId && ['album', 'ep', 'single', 'playlist'].includes(cardKind)) {
+      if (cardId && ['album', 'ep', 'single', 'playlist', 'public-playlist'].includes(cardKind)) {
         const title = card.dataset.cardTitle || card.querySelector('.card-title')?.textContent?.trim() || 'Album';
         const desc = card.dataset.cardDesc || card.querySelector('.card-desc')?.textContent?.trim() || '';
         const img = card.dataset.cardImg || card.querySelector('img')?.getAttribute('src') || '';

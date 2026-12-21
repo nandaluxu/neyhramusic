@@ -238,10 +238,16 @@
     window.addEventListener('DOMContentLoaded', () => {
       const params = new URLSearchParams(window.location.search);
       const collabTokenParam = (params.get('collab') || '').trim();
+      const remoteKindParam = (params.get('remote') || '').trim().toLowerCase();
+      const remoteTitleParam = (params.get('title') || '').trim();
+      const isRemoteCol = Boolean(remoteKindParam && params.get('id'));
       const plId = params.get('id') || (NM.getPlaylists()[0]?.id || 'liked');
       let collabPlaylist = null;
       let collabPollTimer = null;
-      const isLikedPage = plId === 'liked';
+      let remoteColData = null;
+      let remoteColLoading = isRemoteCol;
+      let remoteColError = '';
+      const isLikedPage = !isRemoteCol && plId === 'liked';
 
       const plTitleEl = document.getElementById('plTitle');
       const plTypeEl = document.getElementById('plTypeLabel');
@@ -273,7 +279,7 @@
       const plViewersList = document.getElementById('plViewersList');
 
       function isOwnedLocally() {
-        return !isLikedPage && NM.getPlaylists().some((p) => p.id === plId);
+        return !isLikedPage && !isRemoteCol && NM.getPlaylists().some((p) => p.id === plId);
       }
 
       function hydrateTrackList(rawList) {
@@ -290,6 +296,18 @@
       }
 
       function getActivePlaylist() {
+        if (isRemoteCol) {
+          if (remoteColData) return remoteColData;
+          return {
+            id: plId,
+            name: remoteTitleParam || 'Memuat...',
+            desc: remoteColLoading ? 'Memuat daftar lagu...' : (remoteColError || ''),
+            tracks: [],
+            cover: '',
+            typeLabel: remoteKindParam === 'album' ? 'Album' : 'Playlist',
+            isRemote: true
+          };
+        }
         if (collabTokenParam && collabPlaylist) {
           return {
             id: `collab:${collabPlaylist.token}`,
@@ -324,7 +342,7 @@
 
       function renderViewersBadge() {
         const pl = getActivePlaylist();
-        if (isLikedPage || pl.isPrivate) {
+        if (isLikedPage || isRemoteCol || pl.isPrivate) {
           plViewersBtn.hidden = true;
           return;
         }
@@ -371,7 +389,7 @@
       });
 
       async function syncPublicViewers() {
-        if (isLikedPage || !window.NM_API) return;
+        if (isLikedPage || isRemoteCol || !window.NM_API) return;
         const owned = isOwnedLocally();
         if (!owned) {
           try {
@@ -427,13 +445,15 @@
       }
 
       function renderMedia() {
-        const media = NM.getPlaylistMedia()[plId] || {};
-        const hasCustomCover = Boolean(media.cover);
+        const pl = getActivePlaylist();
+        const media = isRemoteCol ? {} : (NM.getPlaylistMedia()[plId] || {});
+        const coverSrc = media.cover || pl.cover || '';
+        const hasCustomCover = Boolean(coverSrc);
         const hasCustomBanner = Boolean(media.banner);
-        plResetMediaBtn.hidden = !(hasCustomCover || hasCustomBanner);
+        plResetMediaBtn.hidden = isRemoteCol || !(hasCustomCover || hasCustomBanner);
 
         /* Custom or auto banner */
-        const fallbackBanner = tracks.find((t) => t.img)?.img || '';
+        const fallbackBanner = pl.cover || tracks.find((t) => t.img)?.img || '';
         const bannerSrc = hasCustomBanner ? media.banner : (fallbackBanner ? NM_API.hdThumb(fallbackBanner, 1080) : '');
         if (bannerSrc) {
           plBannerImg.setAttribute('src', bannerSrc);
@@ -443,9 +463,9 @@
           plBannerSlot.classList.remove('has-img');
         }
 
-        /* Custom cover OR 2x2 collage of top 4 tracks */
+        /* Custom/remote cover OR 2x2 collage of top 4 tracks */
         if (hasCustomCover) {
-          plCustomCover.src = media.cover;
+          plCustomCover.src = coverSrc;
           plCustomCover.hidden = false;
           plCollage.hidden = true;
         } else {
@@ -476,7 +496,7 @@
 
         const canEdit = isOwnedLocally();
         document.title = `${pl.name} · NeyhraMusic`;
-        plTypeEl.textContent = isLikedPage ? 'Koleksi Pribadi' : pl.isPrivate ? 'Playlist Privat' : pl.ownerName && !canEdit ? `Playlist Publik · Oleh ${pl.ownerName}` : 'Playlist Publik';
+        plTypeEl.textContent = isRemoteCol ? (pl.typeLabel || (remoteKindParam === 'album' ? 'Album' : 'Playlist')) : isLikedPage ? 'Koleksi Pribadi' : pl.isPrivate ? 'Playlist Privat' : pl.ownerName && !canEdit ? `Playlist Publik · Oleh ${pl.ownerName}` : 'Playlist Publik';
         plTitleEl.innerHTML = !canEdit
           ? NM.esc(pl.name)
           : `<span>${NM.esc(pl.name)}</span><span class="pl-title-pencil" aria-hidden="true">${NM.icons.pencil}</span>`;
@@ -498,7 +518,7 @@
           Boolean(prof.verified) ||
           VERIFIED_NAMES.has(String(prof.handle || '').trim().toLowerCase()) ||
           VERIFIED_NAMES.has(String(prof.name || '').trim().toLowerCase());
-        const canModDelete = !canEdit && !isLikedPage && isVerifiedMod;
+        const canModDelete = !canEdit && !isLikedPage && !isRemoteCol && isVerifiedMod;
 
         const moreWrap = document.getElementById('plMoreWrap');
         if (moreWrap) moreWrap.hidden = !canEdit && !canModDelete;
@@ -523,10 +543,22 @@
         );
 
         if (!visibleTracks.length) {
+          if (isRemoteCol && remoteColLoading) {
+            plTrackList.innerHTML = NM.skeletonTracks ? NM.skeletonTracks(8) : `<div class="state-box"><div class="state-title">Memuat daftar lagu...</div></div>`;
+            return;
+          }
+          if (isRemoteCol && remoteColError) {
+            plTrackList.innerHTML = `
+              <div class="state-box state-box--error" role="alert">
+                <div class="state-title">Gagal memuat koleksi</div>
+                <p class="state-desc">${NM.esc(remoteColError)}</p>
+              </div>`;
+            return;
+          }
           plTrackList.innerHTML = `
             <div class="state-box">
-              <div class="state-title">${searchQuery ? 'Lagu tidak ditemukan' : 'Playlist masih kosong'}</div>
-              <p class="state-desc">${searchQuery ? `Tidak ada lagu cocok dengan "${NM.esc(searchQuery)}".` : isLikedPage ? 'Klik ikon hati pada lagu mana pun untuk menyimpannya di sini.' : 'Klik tombol Tambah Lagu di atas untuk mengisi playlist ini.'}</p>
+              <div class="state-title">${searchQuery ? 'Lagu tidak ditemukan' : isRemoteCol ? 'Belum ada lagu' : 'Playlist masih kosong'}</div>
+              <p class="state-desc">${searchQuery ? `Tidak ada lagu cocok dengan "${NM.esc(searchQuery)}".` : isRemoteCol ? 'Koleksi ini belum memiliki lagu yang bisa diputar.' : isLikedPage ? 'Klik ikon hati pada lagu mana pun untuk menyimpannya di sini.' : 'Klik tombol Tambah Lagu di atas untuk mengisi playlist ini.'}</p>
             </div>`;
           return;
         }
@@ -1186,10 +1218,62 @@
         }
       }
 
-      if (isLikedPage && plCollabBtn) plCollabBtn.hidden = true;
+      async function loadRemoteCollectionMode() {
+        if (!isRemoteCol || !window.NM_API) return;
+        remoteColLoading = true;
+        remoteColError = '';
+        renderPage();
+        const isAlbum = remoteKindParam === 'album';
+        try {
+          let col = null;
+          let mapped = [];
+          try {
+            const data = isAlbum ? await NM_API.album(plId) : await NM_API.playlist(plId);
+            col = isAlbum ? data?.album : data?.playlist;
+            mapped = (col?.tracks || []).map(NM_API.mapTrack).filter(Boolean);
+          } catch {
+            const fb = isAlbum ? await NM_API.playlist(plId) : await NM_API.album(plId);
+            col = isAlbum ? fb?.playlist : fb?.album;
+            mapped = (col?.tracks || []).map(NM_API.mapTrack).filter(Boolean);
+          }
+          if (!mapped.length) {
+            try {
+              const alt = isAlbum ? await NM_API.playlist(plId) : await NM_API.album(plId);
+              const altCol = isAlbum ? alt?.playlist : alt?.album;
+              const altTracks = (altCol?.tracks || []).map(NM_API.mapTrack).filter(Boolean);
+              if (altTracks.length) {
+                col = altCol;
+                mapped = altTracks;
+              }
+            } catch {}
+          }
+          const rawCover = (typeof NM_API.bestThumb === 'function' ? NM_API.bestThumb(col?.thumbnails, 544) : '') || col?.thumbnail || mapped[0]?.img || '';
+          const descParts = [col?.artist || col?.author || '', col?.year || '', col?.description || ''].filter(Boolean);
+          remoteColData = {
+            id: plId,
+            name: col?.title || remoteTitleParam || (isAlbum ? 'Album' : 'Playlist'),
+            desc: descParts.join(' · '),
+            tracks: mapped,
+            cover: rawCover ? NM_API.hdThumb(rawCover, 544) : '',
+            typeLabel: col?.type ? String(col.type).toUpperCase() : (isAlbum ? 'Album' : 'Playlist'),
+            isRemote: true
+          };
+          remoteColLoading = false;
+          renderPage();
+          syncPlaylistOfflineBtn();
+        } catch (err) {
+          remoteColLoading = false;
+          remoteColError = err?.message || 'Tidak dapat mengambil data dari server.';
+          renderPage();
+        }
+      }
+
+      if ((isLikedPage || isRemoteCol) && plCollabBtn) plCollabBtn.hidden = true;
 
       if (collabTokenParam) {
         loadCollabMode();
+      } else if (isRemoteCol) {
+        loadRemoteCollectionMode();
       } else {
         renderPage();
         syncPlaylistOfflineBtn();
