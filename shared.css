@@ -15890,3 +15890,106 @@ body[data-page="friends"].nm-player-mini .nm-mini-dock {
     font-size: 0.86rem;
   }
 }
+
+
+/* ==========================================================================
+   v7.23 — Clickable Media Cards, Lively Home Mood Strip & Queue Lagu Serupa
+   ========================================================================== */
+.media-card {
+  cursor: pointer;
+}
+
+.home-mood-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.55rem;
+  overflow-x: auto;
+  padding: 0.15rem 0 0.45rem;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.home-mood-strip::-webkit-scrollbar {
+  display: none;
+}
+.home-mood-pill {
+  flex: 0 0 auto;
+  padding: 0.52rem 1rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 0.84rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+.home-mood-pill:hover {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.24);
+  transform: translateY(-1px);
+}
+.home-mood-pill:active {
+  transform: scale(0.97);
+}
+
+.queue-similar-section {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.queue-sim-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-top: 0.45rem;
+}
+.queue-sim-item {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.45rem;
+  border-radius: 10px;
+  transition: background 0.15s ease;
+}
+.queue-sim-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.queue-sim-item .queue-item-play {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.queue-sim-add {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 1.05rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.queue-sim-add:hover {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.3);
+  color: #fff;
+}
+.queue-sim-loading {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.75rem 0.25rem;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 0.84rem;
+}
+.queue-sim-empty {
+  padding: 0.65rem 0.25rem;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 0.82rem;
+}

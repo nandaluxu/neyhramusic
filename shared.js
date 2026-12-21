@@ -2424,7 +2424,16 @@
   }
 
   async function openRemoteCollection(kind, id, title, trigger) {
-    if (!window.NM_API || !id) return;
+    if (!id) return;
+    if (kind === 'public-playlist') {
+      softNavigate(`/playlist?id=${encodeURIComponent(id)}&public=1`);
+      return;
+    }
+    if (kind === 'artist') {
+      softNavigate(artistHref(id));
+      return;
+    }
+    if (!window.NM_API) return;
     $('#nmColTitle').textContent = title || 'Memuat koleksi...';
     const body = $('#nmColBody');
     body.innerHTML = `
@@ -2433,10 +2442,30 @@
         <span>Mengambil daftar lagu dari server...</span>
       </div>`;
     openDialog(colDialog, trigger);
+    const isAlbum = ['album', 'ep', 'single'].includes(kind);
     try {
-      const data = kind === 'album' ? await NM_API.album(id) : await NM_API.playlist(id);
-      const col = kind === 'album' ? data.album : data.playlist;
-      const tracks = (col?.tracks || []).map(NM_API.mapTrack).filter(Boolean);
+      let col = null;
+      let tracks = [];
+      try {
+        const data = isAlbum ? await NM_API.album(id) : await NM_API.playlist(id);
+        col = isAlbum ? data?.album : data?.playlist;
+        tracks = (col?.tracks || []).map(NM_API.mapTrack).filter(Boolean);
+      } catch (primaryErr) {
+        const fallbackData = isAlbum ? await NM_API.playlist(id) : await NM_API.album(id);
+        col = isAlbum ? fallbackData?.playlist : fallbackData?.album;
+        tracks = (col?.tracks || []).map(NM_API.mapTrack).filter(Boolean);
+      }
+      if (!tracks.length) {
+        try {
+          const altData = isAlbum ? await NM_API.playlist(id) : await NM_API.album(id);
+          const altCol = isAlbum ? altData?.playlist : altData?.album;
+          const altTracks = (altCol?.tracks || []).map(NM_API.mapTrack).filter(Boolean);
+          if (altTracks.length) {
+            col = altCol;
+            tracks = altTracks;
+          }
+        } catch {}
+      }
       NM.registerCatalog(tracks);
       openTrackListDialog(col?.title || title, tracks, trigger, 'Koleksi ini belum memiliki lagu yang bisa diputar.');
     } catch (err) {
@@ -2746,36 +2775,137 @@
         .map(NM_API.mapCollectionCard)
         .filter(Boolean)
         .slice(0, 3);
+      const curTitleNorm = String(t.t || '').toLowerCase().trim();
       const seenSimilar = new Set();
-      const similarSongs = [...relatedSongs, ...upNextMapped].filter((s) => {
-        const k = s.id || s.t;
+      const isSameAsCurrent = (s) => {
+        if (!s) return true;
+        if (t.id && s.id && s.id === t.id) return true;
+        return curTitleNorm && String(s.t || '').toLowerCase().trim() === curTitleNorm && String(s.a || '').toLowerCase().trim() === String(t.a || '').toLowerCase().trim();
+      };
+      let similarSongs = [...relatedSongs, ...upNextMapped].filter((s) => {
+        if (isSameAsCurrent(s)) return false;
+        const k = s.id || `${s.t}|${s.a}`;
         if (seenSimilar.has(k)) return false;
         seenSimilar.add(k);
         return true;
       });
+      let similarMixes = relatedMixes;
+
+      if (similarSongs.length < 5 && window.NM_API) {
+        const fb = await fetchSimilarFallback(t, similarSongs, similarMixes);
+        if (seq !== F.lyricsSeq || trackIdentity(cur()) !== key) return;
+        similarSongs = fb.songs;
+        similarMixes = fb.mixes;
+      }
+
       lyr.similarSongs = similarSongs;
-      lyr.similarMixes = relatedMixes;
+      lyr.similarMixes = similarMixes;
       F.lyrics = lyr;
       if (similarSongs.length) NM.registerCatalog(similarSongs);
     } catch (err) {
+      if (seq !== F.lyricsSeq || trackIdentity(cur()) !== key) return;
+      const fb = window.NM_API ? await fetchSimilarFallback(t, [], []).catch(() => ({ songs: [], mixes: [] })) : { songs: [], mixes: [] };
       if (seq !== F.lyricsSeq || trackIdentity(cur()) !== key) return;
       F.lyrics = {
         trackKey: key,
         synced: false,
         provider: '',
         lines: [],
-        similarSongs: [],
-        similarMixes: [],
+        similarSongs: fb.songs || [],
+        similarMixes: fb.mixes || [],
         error: err.message || 'Gagal mengambil lirik.'
       };
+      if (fb.songs?.length) NM.registerCatalog(fb.songs);
     } finally {
       if (seq === F.lyricsSeq && trackIdentity(cur()) === key) {
         F.loading = false;
         if (F.open && F.panel !== 'none') renderFullPanel();
         if (lyrDrawerOpen) renderLyricsDrawer();
+        if (queueDrawer?.classList.contains('open')) renderQueueDrawer();
         autoTriggerActiveTranslations();
       }
     }
+  }
+
+  const similarFallbackCache = new Map();
+
+  async function fetchSimilarFallback(t, baseSongs = [], baseMixes = []) {
+    const key = trackIdentity(t);
+    const curTitleNorm = String(t?.t || '').toLowerCase().trim();
+    const curArtistNorm = String(t?.a || '').toLowerCase().trim();
+    const seen = new Set();
+    const outSongs = [];
+    const outMixes = [...(baseMixes || [])];
+
+    const pushSong = (s) => {
+      if (!s || !s.t) return;
+      if (t?.id && s.id && s.id === t.id) return;
+      const sn = String(s.t || '').toLowerCase().trim();
+      const an = String(s.a || '').toLowerCase().trim();
+      if (curTitleNorm && sn === curTitleNorm && an === curArtistNorm) return;
+      const k = s.id || `${sn}|${an}`;
+      if (seen.has(k)) return;
+      seen.add(k);
+      outSongs.push(s);
+    };
+
+    (baseSongs || []).forEach(pushSong);
+    if (outSongs.length >= 6) return { songs: outSongs.slice(0, 14), mixes: outMixes.slice(0, 3) };
+
+    const cached = key ? similarFallbackCache.get(key) : null;
+    if (cached) {
+      (cached.songs || []).forEach(pushSong);
+      if (!outMixes.length && cached.mixes?.length) outMixes.push(...cached.mixes);
+      return { songs: outSongs.slice(0, 14), mixes: outMixes.slice(0, 3) };
+    }
+
+    try {
+      if (t?.id && typeof NM_API.song === 'function') {
+        const songRes = await NM_API.song(t.id, false).catch(() => null);
+        const rel = songRes?.related || songRes?.song?.related || [];
+        const up = songRes?.upNext || songRes?.song?.upNext || [];
+        up.map(NM_API.mapTrack).filter(Boolean).forEach(pushSong);
+        rel.filter((x) => x && (x.type === 'song' || x.type === 'video')).map(NM_API.mapTrack).filter(Boolean).forEach(pushSong);
+        if (!outMixes.length) {
+          rel
+            .filter((x) => x && ['playlist', 'album', 'ep', 'single'].includes(x.type))
+            .map(NM_API.mapCollectionCard)
+            .filter(Boolean)
+            .slice(0, 3)
+            .forEach((m) => outMixes.push(m));
+        }
+      }
+    } catch {}
+
+    if (outSongs.length < 6 && typeof NM_API.search === 'function') {
+      const primaryArtist = String(t?.a || '')
+        .split(/[,&•\/]|feat\.|ft\./i)[0]
+        .trim();
+      const queries = [];
+      if (primaryArtist && primaryArtist.toLowerCase() !== 'neyhramusic') {
+        queries.push(primaryArtist);
+      }
+      if (t?.t) {
+        queries.push(primaryArtist && primaryArtist.toLowerCase() !== 'neyhramusic' ? `${t.t} ${primaryArtist}` : t.t);
+      }
+      for (const q of queries) {
+        if (outSongs.length >= 10) break;
+        try {
+          const sr = await NM_API.search(q, 'songs');
+          (sr?.results || []).map(NM_API.mapTrack).filter(Boolean).forEach(pushSong);
+        } catch {}
+      }
+    }
+
+    const result = { songs: outSongs.slice(0, 14), mixes: outMixes.slice(0, 3) };
+    if (key && result.songs.length) {
+      similarFallbackCache.set(key, result);
+      if (similarFallbackCache.size > 40) {
+        const firstKey = similarFallbackCache.keys().next().value;
+        similarFallbackCache.delete(firstKey);
+      }
+    }
+    return result;
   }
 
   async function ensureFullDataLoaded(forceRetry = false) {
@@ -3104,7 +3234,7 @@
       hydrateMediaSlots(fullPanelBody);
       fullPanelBody.querySelectorAll('[data-full-upnext]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          NM.play(list, Number(btn.dataset.fullUpnext));
+          NM.play(list, Number(btn.dataset.fullUpnext), 'Lagu Serupa');
         });
       });
       fullPanelBody.querySelectorAll('[data-sim-mix]').forEach((btn) => {
@@ -4875,6 +5005,7 @@
           <button type="button" class="p-btn" id="nmQueueNowMore" aria-expanded="false" aria-label="Opsi lagu diputar">${I.more}</button>
           <div class="queue-more-menu" id="nmQueueNowMenu" hidden>
             <button type="button" class="queue-menu-item" data-qact="lyrics">Buka Lirik</button>
+            <button type="button" class="queue-menu-item" data-qact="similar">Lagu Serupa</button>
             <button type="button" class="queue-menu-item" data-qact="like">${isLiked ? 'Hapus dari Disukai' : 'Tambah ke Disukai'}</button>
             <a class="queue-menu-item" href="${artistHref(t.artistId)}">Lihat Profil Artis</a>
           </div>
@@ -4915,8 +5046,63 @@
         }
       </div>`;
 
-    queueBody.innerHTML = nowHtml + nextHtml;
+    const curKey = trackIdentity(t);
+    const hasFreshSim = F.lyrics && F.lyrics.trackKey === curKey;
+    const simList = hasFreshSim ? (F.lyrics.similarSongs || []).slice(0, 8) : [];
+    const simLoading = !hasFreshSim && Boolean(window.NM_API);
+
+    const simHtml = `
+      <div class="queue-similar-section">
+        <div class="queue-section-label">Lagu Serupa</div>
+        ${
+          simList.length
+            ? `<div class="queue-sim-list">
+                ${simList
+                  .map(
+                    (u, idx) => `
+                  <div class="queue-sim-item">
+                    <button type="button" class="queue-item-play" data-qsim-play="${idx}">
+                      ${mediaSlot({ src: u.img, alt: u.t, label: '', cls: 'queue-thumb media-slot--sm', width: 42, height: 42, icon: 'note' })}
+                      <span class="queue-info">
+                        <span class="queue-title" style="display:block">${esc(u.t)}</span>
+                        <span class="queue-artist" style="display:block">${esc(u.a)}</span>
+                      </span>
+                    </button>
+                    <button type="button" class="queue-sim-add" data-qsim-add="${idx}" aria-label="Tambah ${esc(u.t)} ke antrean" title="Tambah ke antrean">+</button>
+                  </div>`
+                  )
+                  .join('')}
+              </div>`
+            : simLoading
+            ? `<div class="queue-sim-loading"><span class="spinner" aria-hidden="true"></span><span>Mencari lagu serupa...</span></div>`
+            : `<div class="queue-sim-empty">Belum ada rekomendasi lagu serupa untuk lagu ini.</div>`
+        }
+      </div>`;
+
+    queueBody.innerHTML = nowHtml + nextHtml + simHtml;
     hydrateMediaSlots(queueBody);
+
+    if (simLoading && (!F.loading || F.trackKey !== curKey)) {
+      fetchCurrentTrackLyrics();
+    }
+
+    queueBody.querySelectorAll('[data-qsim-play]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        NM.play(simList, Number(btn.dataset.qsimPlay), 'Lagu Serupa');
+      });
+    });
+    queueBody.querySelectorAll('[data-qsim-add]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const item = simList[Number(btn.dataset.qsimAdd)];
+        if (!item) return;
+        S.queue.push(item);
+        save();
+        renderQueueDrawer();
+        scheduleUpcomingPrefetch();
+        showToast?.(`"${item.t}" ditambahkan ke antrean`);
+      });
+    });
 
     const moreBtn = $('#nmQueueNowMore');
     const moreMenu = $('#nmQueueNowMenu');
@@ -4933,6 +5119,9 @@
         if (act === 'lyrics') {
           closeQueueDrawer();
           openFullPlayer('lyrics', queueBtn);
+        } else if (act === 'similar') {
+          closeQueueDrawer();
+          openFullPlayer('upnext', queueBtn);
         } else if (act === 'like') {
           NM.toggleLike(t.t);
         }
@@ -6891,9 +7080,22 @@
           NM.toggleLike(likeBtn.dataset.like, likeBtn);
           return;
         }
+        if (e.target.closest('a[href]')) return;
         const playBtn = e.target.closest('[data-action="play-card"]');
         if (playBtn) {
           onPlayCard(Number(playBtn.dataset.cardIndex), playBtn);
+          return;
+        }
+        const card = e.target.closest('.media-card');
+        if (!card) return;
+        const link = card.querySelector('a.card-play-btn[href]');
+        if (link) {
+          softNavigate(link.getAttribute('href'));
+          return;
+        }
+        const idx = Number(card.dataset.cardIndex);
+        if (Number.isInteger(idx) && idx >= 0) {
+          onPlayCard(idx, card);
         }
       });
     },

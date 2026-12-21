@@ -308,7 +308,7 @@
 
       function getHomeStorageKey() {
         const acct = NM.getAccountCacheKey ? NM.getAccountCacheKey() : 'guest';
-        return `nm-home-cache-v1:${acct}`;
+        return `nm-home-cache-v2:${acct}`;
       }
 
       function readPersistedFeed(feed) {
@@ -434,7 +434,7 @@
 
       function renderExtraShelves(shelves = []) {
         if (!extraShelvesEl) return;
-        const valid = shelves.filter((sh) => sh && sh.cards && sh.cards.length >= 1).slice(0, 5);
+        const valid = shelves.filter((sh) => sh && ((sh.type === 'moods' && sh.moods?.length) || (sh.cards && sh.cards.length >= 1))).slice(0, 8);
         if (!valid.length) {
           extraShelvesEl.innerHTML = '';
           return;
@@ -450,6 +450,25 @@
 
         extraShelvesEl.innerHTML = valid
           .map((sh, sIdx) => {
+            if (sh.type === 'moods') {
+              return `
+          <section class="content-section home-mood-section">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title">${NM.esc(sh.title)}</h2>
+                <p class="section-sub">${NM.esc(sh.sub)}</p>
+              </div>
+            </div>
+            <div class="home-mood-strip">
+              ${sh.moods
+                .map(
+                  (m, mIdx) =>
+                    `<button type="button" class="home-mood-pill" data-home-mood-idx="${mIdx}">${NM.esc(m.name)}</button>`
+                )
+                .join('')}
+            </div>
+          </section>`;
+            }
             const v = sh.variant || variants[sIdx % variants.length];
             const cls = [
               v.carousel ? 'shelf-carousel' : 'card-shelf',
@@ -483,22 +502,45 @@
           .join('');
         NM.hydrateMediaSlots(extraShelvesEl);
 
+        function openHomeCard(item, cardList, shelfTitle, trigger) {
+          if (!item) return;
+          if (item.kind === 'track' && item.track) {
+            const queue = (cardList || []).map((c) => c.track).filter(Boolean);
+            const qIdx = queue.findIndex((t) => (t.id && item.track.id ? t.id === item.track.id : t.t === item.track.t));
+            NM.play(queue.length ? queue : [item.track], qIdx >= 0 ? qIdx : 0, shelfTitle || 'Beranda');
+          } else if (item.kind === 'public-playlist' && item.id) {
+            NM.navigate(`/playlist?id=${encodeURIComponent(item.id)}&public=1`);
+          } else if (item.kind === 'artist' && item.id) {
+            NM.navigate(NM.artistHref(item.id));
+          } else if (item.id && ['album', 'ep', 'single', 'playlist'].includes(item.kind)) {
+            NM.openRemoteCollection(item.kind, item.id, item.t, trigger);
+          } else if (item.id) {
+            NM.openRemoteCollection(item.kind || 'playlist', item.id, item.t, trigger);
+          } else {
+            NM.play(songs, (item.startIdx || 0) % Math.max(1, songs.length), shelfTitle || 'Beranda');
+          }
+        }
+
+        extraShelvesEl.querySelectorAll('[data-home-mood-idx]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const m = moodsCache[Number(btn.dataset.homeMoodIdx)];
+            if (!m) return;
+            activeFeed = 'moods';
+            tabs.forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.feed === 'moods')));
+            songsHeadingEl.textContent = 'Pilihan Mood & Genre';
+            recHeadingEl.textContent = `Playlist ${m.name}`;
+            renderExtraShelves([]);
+            loadMoodPlaylists(m);
+            document.getElementById('panel-tracks')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          });
+        });
+
         extraShelvesEl.querySelectorAll('[data-extra-shelf]').forEach((secEl) => {
           const sIdx = Number(secEl.dataset.extraShelf);
           const cards = valid[sIdx]?.cards || [];
           NM.bindCardContainer(
             secEl,
-            (cIdx, trigger) => {
-              const item = cards[cIdx];
-              if (!item) return;
-              if (item.kind === 'track' && item.track) {
-                const queue = cards.map((c) => c.track).filter(Boolean);
-                const qIdx = queue.findIndex((t) => (t.id && item.track.id ? t.id === item.track.id : t.t === item.track.t));
-                NM.play(queue, qIdx >= 0 ? qIdx : 0, valid[sIdx]?.title || 'Baru Saja Diputar');
-              } else if (item.id && (item.kind === 'album' || item.kind === 'playlist')) {
-                NM.openRemoteCollection(item.kind, item.id, item.t, trigger);
-              }
-            },
+            (cIdx, trigger) => openHomeCard(cards[cIdx], cards, valid[sIdx]?.title || 'Beranda', trigger),
             (cIdx) => cards[cIdx]
           );
 
@@ -617,6 +659,11 @@
           updateSpotlightFromData(songs, recommendations);
           renderSongs();
           renderRecs();
+          const moodShelf = (cached.extraShelves || []).find((s) => s?.type === 'moods' && s.moods?.length);
+          if (moodShelf && !moodsCache.length) {
+            moodsCache = moodShelf.moods;
+            feedCache.__moodsList = moodsCache;
+          }
           renderExtraShelves(cached.extraShelves || []);
           setLoading(false);
           if (feed === 'home' && window.NM_API?.publicPlaylists) {
@@ -683,14 +730,15 @@
             (taste.topArtists || []).forEach((a) => {
               if (a && a.name && a.id) artistIdMap[a.name] = a.id;
             });
-            const [homeRes, exploreRes, chartsRes, forYouRes, publicPlRes] = await Promise.allSettled([
+            const [homeRes, exploreRes, chartsRes, forYouRes, publicPlRes, moodsRes] = await Promise.allSettled([
               NM_API.home(),
               NM_API.explore(),
               NM_API.charts(),
               taste.hasTaste
                 ? NM_API.forYou(taste.seedIds, taste.topArtists.map((a) => a.name), artistIdMap)
                 : Promise.resolve(null),
-              NM_API.publicPlaylists()
+              NM_API.publicPlaylists(),
+              moodsCache.length ? Promise.resolve({ moods: moodsCache }) : NM_API.moods()
             ]);
             if (homeRes.status !== 'fulfilled') throw homeRes.reason;
             hideOfflineBanner();
@@ -766,8 +814,21 @@
                 });
               }
             }
+            if (moodsRes.status === 'fulfilled') {
+              const mList = (moodsRes.value?.moods || []).filter((m) => m.browseId && m.params).slice(0, 14);
+              if (mList.length) {
+                moodsCache = mList;
+                feedCache.__moodsList = moodsCache;
+                extraShelves.unshift({
+                  type: 'moods',
+                  title: 'Jelajahi Mood & Genre',
+                  sub: 'Pilih suasana untuk langsung memuat playlist yang pas',
+                  moods: moodsCache.slice(0, 12)
+                });
+              }
+            }
             if (taste.recent.length >= 2) {
-              const recentCards = taste.recent.slice(0, 8).map((r) => ({
+              const recentCards = taste.recent.slice(0, 10).map((r) => ({
                 id: r.id,
                 kind: 'track',
                 track: r,
@@ -776,24 +837,76 @@
                 img: r.img,
                 slotLabel: 'Baru diputar'
               }));
-              extraShelves.push({ title: 'Baru Saja Diputar', sub: `${recentCards.length} lagu terakhir kamu`, cards: recentCards });
+              extraShelves.push({
+                title: 'Baru Saja Diputar',
+                sub: `${recentCards.length} lagu terakhir yang kamu dengarkan`,
+                cards: recentCards,
+                variant: { carousel: true, frameless: false }
+              });
             }
-            if (fyCards.length && homeData.foundCards.length) {
-              extraShelves.push({ title: 'Pilihan Populer Hari Ini', sub: `${homeData.foundCards.length} daftar putar`, cards: homeData.foundCards.slice(0, 12) });
+            const exData = exploreRes.status === 'fulfilled' ? extractFromSections(exploreRes.value.sections) : { foundTracks: [], foundCards: [] };
+            const chData = chartsRes.status === 'fulfilled' ? extractFromSections(chartsRes.value.sections) : { foundTracks: [], foundCards: [] };
+
+            const mainSongIds = new Set(songs.map((s) => s.id || s.t));
+            const trendingTracks = [...chData.foundTracks, ...exData.foundTracks]
+              .filter((tr) => tr && tr.id && !mainSongIds.has(tr.id))
+              .slice(0, 12)
+              .map((tr) => ({
+                id: tr.id,
+                kind: 'track',
+                track: tr,
+                t: tr.t,
+                d: tr.a,
+                img: tr.img,
+                slotLabel: 'Trending'
+              }));
+            if (trendingTracks.length >= 3) {
+              extraShelves.push({
+                title: 'Sedang Ramai di Tangga Lagu',
+                sub: `${trendingTracks.length} lagu populer yang sedang naik daun`,
+                cards: trendingTracks,
+                variant: { carousel: true, frameless: false }
+              });
             }
-            if (exploreRes.status === 'fulfilled') {
-              const ex = extractFromSections(exploreRes.value.sections);
-              const albums = ex.foundCards.filter((c) => c.kind === 'album').slice(0, 12);
-              if (albums.length) {
-                extraShelves.push({ title: 'Album & Single Baru', sub: `${albums.length} rilisan terbaru`, cards: albums });
-              }
+
+            const albums = [...exData.foundCards, ...homeData.foundCards]
+              .filter((c) => c && c.id && ['album', 'ep', 'single'].includes(c.kind))
+              .filter((c, i, arr) => arr.findIndex((x) => x.id === c.id) === i)
+              .slice(0, 12);
+            if (albums.length) {
+              extraShelves.push({
+                title: 'Album, EP & Single Baru',
+                sub: `${albums.length} rilisan terbaru — klik kartu untuk buka daftar lagu`,
+                cards: albums,
+                variant: { carousel: true, frameless: false }
+              });
             }
-            if (chartsRes.status === 'fulfilled') {
-              const ch = extractFromSections(chartsRes.value.sections);
-              const artists = ch.foundCards.filter((c) => c.kind === 'artist').slice(0, 12);
-              if (artists.length) {
-                extraShelves.push({ title: 'Artis Teratas', sub: `${artists.length} artis paling banyak didengar`, cards: artists });
-              }
+
+            const recIds = new Set(recommendations.map((r) => r.id).filter(Boolean));
+            const extraPlaylists = [...homeData.foundCards, ...exData.foundCards, ...chData.foundCards]
+              .filter((c) => c && c.id && c.kind === 'playlist' && !recIds.has(c.id))
+              .filter((c, i, arr) => arr.findIndex((x) => x.id === c.id) === i)
+              .slice(0, 12);
+            if (extraPlaylists.length) {
+              extraShelves.push({
+                title: 'Playlist Pilihan & Eksplorasi',
+                sub: `${extraPlaylists.length} koleksi playlist pilihan hari ini`,
+                cards: extraPlaylists,
+                variant: { carousel: true, frameless: false }
+              });
+            }
+
+            const artists = [...chData.foundCards, ...homeData.foundCards]
+              .filter((c) => c && c.id && c.kind === 'artist')
+              .filter((c, i, arr) => arr.findIndex((x) => x.id === c.id) === i)
+              .slice(0, 12);
+            if (artists.length) {
+              extraShelves.push({
+                title: 'Artis Teratas',
+                sub: `${artists.length} artis paling banyak didengar`,
+                cards: artists,
+                variant: { carousel: true, frameless: false }
+              });
             }
 
             NM.registerCatalog(songs);
@@ -976,15 +1089,27 @@
       });
 
       NM.bindTrackContainer(songListEl, () => visibleSongs, () => songsHeadingEl.textContent || 'Beranda');
-      NM.bindCardContainer(recGridEl, (idx, trigger) => {
-        const item = visibleRecs[idx];
-        if (!item) return;
-        if (item.id && (item.kind === 'album' || item.kind === 'playlist')) {
-          NM.openRemoteCollection(item.kind, item.id, item.t, trigger);
-        } else {
-          NM.play(songs, (item.startIdx || 0) % Math.max(1, songs.length));
-        }
-      });
+      NM.bindCardContainer(
+        recGridEl,
+        (idx, trigger) => {
+          const item = visibleRecs[idx];
+          if (!item) return;
+          if (item.kind === 'track' && item.track) {
+            NM.play([item.track], 0, recHeadingEl.textContent || 'Beranda');
+          } else if (item.kind === 'public-playlist' && item.id) {
+            NM.navigate(`/playlist?id=${encodeURIComponent(item.id)}&public=1`);
+          } else if (item.kind === 'artist' && item.id) {
+            NM.navigate(NM.artistHref(item.id));
+          } else if (item.id && ['album', 'ep', 'single', 'playlist'].includes(item.kind)) {
+            NM.openRemoteCollection(item.kind, item.id, item.t, trigger);
+          } else if (item.id) {
+            NM.openRemoteCollection(item.kind || 'playlist', item.id, item.t, trigger);
+          } else {
+            NM.play(songs, (item.startIdx || 0) % Math.max(1, songs.length));
+          }
+        },
+        (idx) => visibleRecs[idx]
+      );
 
       document.getElementById('listenBtn').addEventListener('click', () => {
         const list = visibleSongs.length ? visibleSongs : songs;
