@@ -1037,10 +1037,18 @@
           nvCard.style.removeProperty('--fr-nv-left');
           return;
         }
-        const rect = notesStrip.getBoundingClientRect();
+        const target = activeNoteFriendKey === '__self__'
+          ? notesStrip.querySelector('#frMyNoteBtn')
+          : (activeNoteFriendKey
+            ? notesStrip.querySelector(`[data-note-friend="${CSS.escape(activeNoteFriendKey)}"]`)
+            : null);
+        const avatarEl = target?.querySelector('.fr-avatar') || target;
+        const stripRect = notesStrip.getBoundingClientRect();
+        const anchorRect = avatarEl ? avatarEl.getBoundingClientRect() : stripRect;
+        const itemRect = target ? target.getBoundingClientRect() : stripRect;
         const cardW = 300;
-        const left = Math.max(16, Math.min(window.innerWidth - cardW - 16, Math.round(rect.left + 116)));
-        const top = Math.max(16, Math.min(window.innerHeight - 390, Math.round(rect.top - 6)));
+        const left = Math.max(16, Math.min(window.innerWidth - cardW - 16, Math.round(anchorRect.right + 12)));
+        const top = Math.max(16, Math.min(window.innerHeight - 390, Math.round(itemRect.top - 6)));
         nvCard.style.setProperty('--fr-nv-left', `${left}px`);
         nvCard.style.setProperty('--fr-nv-top', `${top}px`);
       }
