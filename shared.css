@@ -15423,3 +15423,142 @@ body[data-page="friends"].nm-player-mini .nm-mini-dock {
     max-width: 276px;
   }
 }
+
+
+/* ==========================================================================
+   V7.17: Hide Active Original Note + Refined IG Desktop Popover Proportions
+   ========================================================================== */
+
+/* Hide original note item smoothly in the strip while its preview is open */
+.fr-note-item.is-previewing {
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.94);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+/* Refined bubble, avatar, typography & button proportions inside Note Viewer */
+.fr-nv-bubble {
+  padding: 0.62rem 0.78rem 0.6rem;
+  border-radius: 18px;
+  background: #282a2f;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.44);
+  margin-bottom: -14px;
+  gap: 0.34rem;
+}
+.fr-nv-track {
+  gap: 0.46rem;
+}
+.fr-nv-play-btn {
+  width: 26px;
+  height: 26px;
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+}
+.fr-nv-play-btn svg {
+  width: 11px;
+  height: 11px;
+}
+.fr-nv-track-meta strong {
+  font-size: 0.82rem;
+  line-height: 1.2;
+}
+.fr-nv-track-meta span {
+  font-size: 0.72rem;
+  line-height: 1.2;
+}
+.fr-nv-fullplay-btn {
+  width: 24px;
+  height: 24px;
+  background: transparent;
+}
+.fr-nv-text {
+  font-size: 0.84rem;
+  line-height: 1.32;
+  color: rgba(255, 255, 255, 0.94);
+}
+.fr-avatar--nv {
+  width: 90px;
+  height: 90px;
+  font-size: 1.85rem;
+  border: 2px solid rgba(255, 255, 255, 0.14);
+}
+
+/* Order: Bubble (1) -> Avatar (2) -> Name+Timestamp (3) -> Synced Lyric (4) */
+.fr-nv-meta-desktop {
+  order: 3;
+  margin-top: 0.52rem;
+  gap: 0.12rem;
+}
+.fr-nv-user-desktop {
+  font-size: 0.96rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.fr-nv-timestamp {
+  font-size: 0.71rem;
+  color: rgba(255, 255, 255, 0.46);
+}
+.fr-nv-lyrics {
+  order: 4;
+  min-height: 1.6rem;
+  margin-top: 0.42rem;
+  padding: 0.1rem 0.4rem;
+}
+.fr-nv-lyric-single {
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+/* Sleeker self actions (primary pill + subtle text-style danger button) */
+.fr-nv-self-actions {
+  gap: 0.28rem;
+  margin-top: 0.1rem;
+}
+.fr-nv-self-edit {
+  height: 36px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  border-radius: 12px;
+}
+.fr-nv-self-del {
+  height: 32px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border: 0;
+  background: transparent;
+  color: #f87171;
+  border-radius: 10px;
+}
+.fr-nv-self-del:hover {
+  background: rgba(248, 113, 113, 0.1);
+}
+
+@media (min-width: 861px) {
+  .fr-nv-card {
+    width: 300px;
+    padding: 1.05rem 1rem 0.85rem;
+    border-radius: 20px;
+    gap: 0.75rem;
+    background: #1b1c1f;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  .fr-nv-bubble {
+    max-width: 256px;
+    min-width: 150px;
+  }
+  .fr-nv-reply {
+    padding: 0.22rem 0.3rem 0.22rem 0.85rem;
+  }
+  .fr-nv-input {
+    height: 32px;
+    font-size: 0.84rem;
+  }
+  .fr-nv-send {
+    width: 30px;
+    height: 30px;
+  }
+}

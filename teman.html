@@ -918,6 +918,16 @@
         }
       }
 
+      function syncStripPreviewHidden() {
+        if (!notesStrip) return;
+        notesStrip.querySelectorAll('.fr-note-item.is-previewing').forEach((el) => el.classList.remove('is-previewing'));
+        if (!activeNoteFriendKey || !nvBackdrop || nvBackdrop.hidden) return;
+        const target = activeNoteFriendKey === '__self__'
+          ? notesStrip.querySelector('#frMyNoteBtn')
+          : notesStrip.querySelector(`[data-note-friend="${CSS.escape(activeNoteFriendKey)}"]`);
+        if (target) target.classList.add('is-previewing');
+      }
+
       function closeNoteViewer() {
         if (!nvBackdrop) return;
         stopNoteAudio();
@@ -926,7 +936,8 @@
         activeNoteTrack = null;
         activeNoteText = '';
         activeNoteLyrics = null;
-        activeLyricIdx = -1;
+        activeLyricIdx = -999;
+        syncStripPreviewHidden();
       }
 
       function openNoteViewer(friendKey) {
@@ -1014,6 +1025,7 @@
           nvInput.placeholder = window.innerWidth <= 860 ? `Balas ke ${displayName}...` : 'Kirim pesan...';
         }
         nvBackdrop.hidden = false;
+        syncStripPreviewHidden();
         positionDesktopNotePopover();
         refreshAllMarquees(nvCard);
       }
@@ -1026,9 +1038,9 @@
           return;
         }
         const rect = notesStrip.getBoundingClientRect();
-        const cardW = 328;
-        const left = Math.max(16, Math.min(window.innerWidth - cardW - 16, Math.round(rect.left + 122)));
-        const top = Math.max(16, Math.min(window.innerHeight - 360, Math.round(rect.top - 10)));
+        const cardW = 300;
+        const left = Math.max(16, Math.min(window.innerWidth - cardW - 16, Math.round(rect.left + 116)));
+        const top = Math.max(16, Math.min(window.innerHeight - 390, Math.round(rect.top - 6)));
         nvCard.style.setProperty('--fr-nv-left', `${left}px`);
         nvCard.style.setProperty('--fr-nv-top', `${top}px`);
       }
@@ -1174,6 +1186,7 @@
         }
 
         notesStrip.innerHTML = items.join('');
+        syncStripPreviewHidden();
         refreshAllMarquees(notesStrip);
 
         notesStrip.querySelector('#frMyNoteBtn')?.addEventListener('click', () => {
