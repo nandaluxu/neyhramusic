@@ -2885,6 +2885,84 @@
 
   const transInFlight = new Map();
 
+  async function translateLinesChunked(rawLines, lang) {
+    const lines = Array.isArray(rawLines) ? rawLines.map((l) => String(l || '')) : [];
+    if (!lines.length) return { provider: 'Terjemahan', translations: [] };
+
+    // Deduplicate identical non-empty lines (chorus/refrain) to cut payload size & speed up translation
+    const uniqueLines = [];
+    const textToUniqueIdx = new Map();
+    const origToUnique = lines.map((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return -1;
+      if (textToUniqueIdx.has(trimmed)) return textToUniqueIdx.get(trimmed);
+      const uIdx = uniqueLines.length;
+      uniqueLines.push(trimmed);
+      textToUniqueIdx.set(trimmed, uIdx);
+      return uIdx;
+    });
+
+    if (!uniqueLines.length) {
+      return { provider: 'Terjemahan', translations: lines.map(() => '') };
+    }
+
+    // Split unique lines into safe chunks (max 18 lines & max 900 chars per request)
+    const MAX_CHUNK_LINES = 18;
+    const MAX_CHUNK_CHARS = 900;
+    const chunks = [];
+    let curChunk = [];
+    let curChars = 0;
+
+    for (const line of uniqueLines) {
+      const addLen = line.length + 2;
+      if (curChunk.length && (curChunk.length >= MAX_CHUNK_LINES || curChars + addLen > MAX_CHUNK_CHARS)) {
+        chunks.push(curChunk);
+        curChunk = [];
+        curChars = 0;
+      }
+      curChunk.push(line);
+      curChars += addLen;
+    }
+    if (curChunk.length) chunks.push(curChunk);
+
+    let providerName = 'Terjemahan';
+
+    async function runChunk(chunk) {
+      try {
+        const res = await NM_API.translate(chunk, lang);
+        if (res?.provider) providerName = res.provider;
+        const arr = Array.isArray(res?.translations) ? res.translations : [];
+        return chunk.map((orig, i) => (typeof arr[i] === 'string' && arr[i].trim() ? arr[i] : orig));
+      } catch (err) {
+        if (chunk.length <= 1) throw err;
+        // Auto-split oversized/failing chunk in half and retry
+        const mid = Math.ceil(chunk.length / 2);
+        const left = await runChunk(chunk.slice(0, mid));
+        const right = await runChunk(chunk.slice(mid));
+        return [...left, ...right];
+      }
+    }
+
+    const translatedUnique = [];
+    let anySuccess = false;
+    let lastErr = null;
+    for (const chunk of chunks) {
+      try {
+        const part = await runChunk(chunk);
+        translatedUnique.push(...part);
+        anySuccess = true;
+      } catch (err) {
+        lastErr = err;
+        translatedUnique.push(...chunk);
+      }
+    }
+
+    if (!anySuccess && lastErr) throw lastErr;
+
+    const translations = origToUnique.map((uIdx) => (uIdx < 0 ? '' : (translatedUnique[uIdx] ?? uniqueLines[uIdx] ?? '')));
+    return { provider: providerName, translations };
+  }
+
   async function requestTrackTranslation(reqTrackKey, lang) {
     if (!F.lyrics?.lines?.length || F.lyrics.trackKey !== reqTrackKey) return null;
     const tKey = `${reqTrackKey}|${lang}`;
@@ -2892,7 +2970,7 @@
     if (transInFlight.has(tKey)) return transInFlight.get(tKey);
 
     const rawLines = F.lyrics.lines.map((l) => l.text);
-    const job = NM_API.translate(rawLines, lang)
+    const job = translateLinesChunked(rawLines, lang)
       .then((res) => {
         const entry = {
           provider: res.provider || 'Terjemahan',
@@ -6004,7 +6082,7 @@
         if (warmTranslation && res?.lyrics?.lines?.length && typeof NM_API.translate === 'function') {
           const rawLines = res.lyrics.lines.map((l) => l.text);
           const lang = F.transLang || P.transLang || 'id';
-          NM_API.translate(rawLines, lang).catch(() => {});
+          translateLinesChunked(rawLines, lang).catch(() => {});
         }
       })
       .catch(() => {});
