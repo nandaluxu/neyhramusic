@@ -13516,13 +13516,15 @@ body[data-page="friends"].nm-player-mini .nm-mini-dock {
     margin-top: auto;
   }
 
-  /* Pure hover overlay expansion — never pushes or shifts main workspace */
+  /* Docked push expansion — smoothly pushes main workspace just like the right lyrics drawer */
   body.nm-rail-autohide .rail:hover {
     width: var(--rail-w, 248px);
     padding: 1rem 0.75rem 1.25rem;
     background: var(--bg, #0e0e0e);
-    box-shadow: 16px 0 48px rgba(0, 0, 0, 0.72);
-    border-right-color: rgba(255, 255, 255, 0.14);
+    border-right-color: rgba(255, 255, 255, 0.12);
+  }
+  body.nm-rail-autohide .rail:hover ~ .workspace {
+    margin-left: var(--rail-w, 248px) !important;
   }
 }
 
