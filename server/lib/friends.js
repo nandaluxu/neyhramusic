@@ -152,13 +152,64 @@ function sanitizeTrack(track) {
   if (!track || typeof track !== 'object') return null;
   const title = String(track.t || track.title || '').trim().slice(0, 140);
   if (!title) return null;
+  const dur = Math.max(0, Number(track.d || track.duration || 0) || 0);
+  const clipDuration = dur > 0 ? Math.min(30, dur) : 30;
+  const rawStart = Number(track.clipStart || 0) || 0;
+  const maxStart = dur > clipDuration ? Math.max(0, dur - clipDuration) : 0;
+  const clipStart = Math.max(0, Math.min(maxStart || rawStart, Math.round(rawStart)));
   return {
     id: String(track.id || '').trim().slice(0, 40),
     t: title,
     a: String(track.a || track.artist || '').trim().slice(0, 140),
     img: String(track.img || '').trim().slice(0, 500),
-    d: Number(track.d || 0) || 0
+    d: dur,
+    clipStart,
+    clipDuration
   };
+}
+
+function sanitizeNoteLyrics(lyrics) {
+  if (!lyrics || typeof lyrics !== 'object' || !Array.isArray(lyrics.lines) || !lyrics.lines.length) {
+    return null;
+  }
+  const lines = lyrics.lines
+    .slice(0, 40)
+    .map((ln) => {
+      const text = String(ln?.text || ln?.words || '').trim().slice(0, 220);
+      if (!text) return null;
+      const ms = Number(ln?.ms ?? ln?.startTimeMs ?? ln?.time ?? 0) || 0;
+      const endMs = Number(ln?.endMs ?? ln?.endTimeMs ?? 0) || 0;
+      const out = { ms, text };
+      if (endMs > ms) out.endMs = endMs;
+      if (Array.isArray(ln?.words) && ln.words.length) {
+        out.words = ln.words.slice(0, 30).map((w) => ({
+          t: String(w?.t || w?.text || '').slice(0, 40),
+          ms: Number(w?.ms || 0) || 0,
+          endMs: Number(w?.endMs || 0) || 0
+        }));
+      }
+      return out;
+    })
+    .filter(Boolean);
+  if (!lines.length) return null;
+  return {
+    synced: Boolean(lyrics.synced),
+    lines
+  };
+}
+
+function warmMusicApiAudioCache(trackId) {
+  const cfg = getMusicApiConfig();
+  const id = String(trackId || '').trim();
+  if (!cfg || !id) return;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 12000);
+  fetch(`${cfg.base}/api/audio?id=${encodeURIComponent(id)}`, {
+    headers: { 'x-music-api-key': cfg.key },
+    signal: ctrl.signal
+  })
+    .catch(() => {})
+    .finally(() => clearTimeout(timer));
 }
 
 function sanitizeReply(replyTo) {
@@ -754,7 +805,7 @@ export async function getSocialOverview(me) {
             }
           : null,
         note: note
-          ? { text: note.text || '', track: note.track || null, updatedAt: note.updatedAt }
+          ? { text: note.text || '', track: note.track || null, lyrics: note.lyrics || null, updatedAt: note.updatedAt }
           : null,
         presence: pres,
         lastActivity: lastActivityMap.get(fk) || null
@@ -786,7 +837,7 @@ export async function getSocialOverview(me) {
 
   const myNoteDoc = notesMap.get(myKey);
   const myNote = myNoteDoc
-    ? { text: myNoteDoc.text || '', track: myNoteDoc.track || null, updatedAt: myNoteDoc.updatedAt }
+    ? { text: myNoteDoc.text || '', track: myNoteDoc.track || null, lyrics: myNoteDoc.lyrics || null, updatedAt: myNoteDoc.updatedAt }
     : null;
 
   return {
@@ -957,16 +1008,24 @@ export async function markRoomSeen(me, friendKey) {
   return { updated, seenAt: now };
 }
 
-export async function setMyNote(me, { text = '', track = null } = {}) {
+export async function setMyNote(me, { text = '', track = null, lyrics = null } = {}) {
   const myKey = normalizeUserKey(me.userKey);
   const cleanText = String(text || '').trim().slice(0, MAX_NOTE_TEXT);
   const cleanTrack = sanitizeTrack(track);
+  const cleanLyrics = cleanTrack ? sanitizeNoteLyrics(lyrics) : null;
   const now = Date.now();
   const db = await getDb();
 
   if (!cleanText && !cleanTrack) {
     if (!db) memNotes.delete(myKey);
     else await db.collection(NOTES_COL).deleteOne({ userKey: myKey });
+    try {
+      const ov = await getSocialOverview(me);
+      const fKeys = (ov.friends || []).map((f) => f.userKey);
+      if (fKeys.length) {
+        emitRealtimeEvent(fKeys, { type: 'social:note', userKey: myKey, note: null }).catch(() => {});
+      }
+    } catch {}
     return { note: null };
   }
 
@@ -974,6 +1033,7 @@ export async function setMyNote(me, { text = '', track = null } = {}) {
     userKey: myKey,
     text: cleanText,
     track: cleanTrack,
+    lyrics: cleanLyrics,
     updatedAt: now,
     expiresAt: now + NOTE_TTL_MS
   };
@@ -985,6 +1045,18 @@ export async function setMyNote(me, { text = '', track = null } = {}) {
     await db.collection(NOTES_COL).updateOne({ userKey: myKey }, { $set: note }, { upsert: true });
   }
 
+  // Warm Music API audio stream cache immediately on post so friends get instant playback
+  if (cleanTrack?.id) {
+    warmMusicApiAudioCache(cleanTrack.id);
+  }
+
+  const publicNote = {
+    text: note.text,
+    track: note.track,
+    lyrics: note.lyrics,
+    updatedAt: note.updatedAt
+  };
+
   try {
     const ov = await getSocialOverview(me);
     const fKeys = (ov.friends || []).map((f) => f.userKey);
@@ -992,12 +1064,12 @@ export async function setMyNote(me, { text = '', track = null } = {}) {
       emitRealtimeEvent(fKeys, {
         type: 'social:note',
         userKey: myKey,
-        note: { text: note.text, track: note.track, updatedAt: note.updatedAt }
+        note: publicNote
       }).catch(() => {});
     }
   } catch {}
 
-  return { note: { text: note.text, track: note.track, updatedAt: note.updatedAt } };
+  return { note: publicNote };
 }
 
 

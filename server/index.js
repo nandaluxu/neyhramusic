@@ -1737,7 +1737,44 @@ api.post('/friends/seen/:friendKey', asyncHandler(async (req, res) => {
 api.post('/friends/note', asyncHandler(async (req, res) => {
   const user = await resolveStatsUser(req);
   if (!user) return res.status(401).json({ success: false, error: 'Masuk terlebih dahulu.' });
-  const result = await setMyNote(user, req.body || {});
+  const body = req.body || {};
+  let cachedLyrics = body.lyrics || null;
+  if (body.track && (body.track.id || body.track.t) && !cachedLyrics) {
+    try {
+      const lyr = await resolveLyricsCached({
+        id: body.track.id ? (extractVideoId(String(body.track.id)) || String(body.track.id)) : '',
+        title: String(body.track.t || body.track.title || '').trim(),
+        artist: String(body.track.a || body.track.artist || '').trim(),
+        duration: Number(body.track.d || 0) || 0,
+        source: 'auto',
+        refresh: false
+      });
+      if (lyr && Array.isArray(lyr.lines) && lyr.lines.length) {
+        const startMs = Math.max(0, (Number(body.track.clipStart || 0) || 0) * 1000);
+        const endMs = startMs + 31000;
+        let sliced = lyr.lines;
+        if (lyr.synced) {
+          const inWin = lyr.lines.filter((ln) => {
+            const t = Number(ln.ms ?? ln.time ?? 0) || 0;
+            return t >= Math.max(0, startMs - 3000) && t <= endMs;
+          });
+          sliced = inWin.length ? inWin : lyr.lines.slice(0, 16);
+        } else {
+          sliced = lyr.lines.slice(0, 12);
+        }
+        cachedLyrics = {
+          synced: Boolean(lyr.synced),
+          lines: sliced.map((ln) => ({
+            ms: Number(ln.ms ?? ln.time ?? 0) || 0,
+            endMs: Number(ln.endMs || 0) || 0,
+            text: String(ln.text || '').trim(),
+            ...(Array.isArray(ln.words) && ln.words.length ? { words: ln.words } : {})
+          }))
+        };
+      }
+    } catch {}
+  }
+  const result = await setMyNote(user, { ...body, lyrics: cachedLyrics });
   res.setHeader('Cache-Control', 'no-store');
   res.json({ success: true, ...result });
 }));
