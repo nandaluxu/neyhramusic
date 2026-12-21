@@ -1636,15 +1636,6 @@ api.get('/music/play', asyncHandler(async (req, res) => {
   }
 }));
 
-api.get('/', (req, res) => {
-  res.json({ success: true, name: 'NeyhraMusic API', health: '/api/health' });
-});
-
-api.use((req, res) => {
-  res.status(404).json({ success: false, error: 'Endpoint API tidak ditemukan' });
-});
-
-
 /* ---------- Friends, Mutual Follow, Notes & Real-Time Chat ---------- */
 api.get('/friends/ws-token', asyncHandler(async (req, res) => {
   const user = await resolveStatsUser(req);
@@ -1732,6 +1723,14 @@ api.post('/friends/note', asyncHandler(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.json({ success: true, ...result });
 }));
+
+api.get('/', (req, res) => {
+  res.json({ success: true, name: 'NeyhraMusic API', health: '/api/health' });
+});
+
+api.use((req, res) => {
+  res.status(404).json({ success: false, error: 'Endpoint API tidak ditemukan' });
+});
 
 app.use('/api', api);
 
