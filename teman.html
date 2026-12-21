@@ -40,10 +40,7 @@
             <div class="fr-side-head">
               <div class="fr-me-title">
                 <strong id="frMyHandle">Teman</strong>
-                <span class="fr-ws-pill" id="frWsStatus" title="Status koneksi real-time">
-                  <span class="fr-ws-dot"></span>
-                  <span id="frWsLabel">Menghubungkan</span>
-                </span>
+                <span class="fr-ws-dot-badge" id="frWsStatus" title="Menghubungkan..." aria-label="Menghubungkan" role="status" data-state="connecting"></span>
               </div>
               <button type="button" class="icon-control fr-find-btn" id="frFocusSearchBtn" title="Cari pengguna untuk diikuti" aria-label="Cari pengguna">
                 <svg viewBox="0 0 24 24"><path class="s" d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle class="s" cx="8.5" cy="7" r="4"/><path class="s" d="M20 8v6M23 11h-6"/></svg>
@@ -147,22 +144,50 @@
           </section>
         </div>
 
-        <!-- NOTE DIALOG -->
-        <dialog class="nm-dialog" id="frNoteDialog" aria-labelledby="frNoteTitle">
-          <div class="dialog-head">
-            <h2 id="frNoteTitle">Catatan Musik (24 Jam)</h2>
-            <button type="button" class="icon-control" id="frNoteClose" aria-label="Tutup">&times;</button>
+        <!-- NOTE DIALOG (Polished IG-style Composer) -->
+        <dialog class="nm-dialog fr-note-dialog" id="frNoteDialog" aria-labelledby="frNoteTitle">
+          <div class="fr-nd-head">
+            <div>
+              <h2 id="frNoteTitle">Catatan Baru</h2>
+              <p class="fr-nd-sub">Tampil ke teman selama 24 jam</p>
+            </div>
+            <button type="button" class="fr-nd-close" id="frNoteClose" aria-label="Tutup">
+              <svg viewBox="0 0 24 24" width="18" height="18"><path class="s" d="M18 6L6 18M6 6l12 12"/></svg>
+            </button>
           </div>
           <form id="frNoteForm" class="fr-note-form">
-            <label class="field-label" for="frNoteInput">Tulis catatan singkat (maks. 60 karakter)</label>
-            <input type="text" id="frNoteInput" class="text-input" maxlength="60" placeholder="Lagi galau nih, rekomen lagu dong..." autocomplete="off">
-            <label class="fr-note-check" id="frNoteTrackWrap">
-              <input type="checkbox" id="frNoteAttachTrack" checked>
-              <span id="frNoteTrackLabel">Sertakan lagu yang sedang diputar</span>
+            <div class="fr-nd-preview-stage">
+              <div class="fr-nd-bubble" id="frNdPreviewBubble">
+                <div class="fr-nd-bubble-track" id="frNdPreviewTrack" hidden>
+                  <span class="fr-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span id="frNdPreviewTrackName"></span>
+                </div>
+                <span class="fr-nd-bubble-text" id="frNdPreviewText">Tulis catatanmu...</span>
+              </div>
+              <div id="frNdPreviewAvatar"></div>
+            </div>
+
+            <div class="fr-nd-input-wrap">
+              <input type="text" id="frNoteInput" class="fr-nd-input" maxlength="60" placeholder="Bagikan pikiran singkat..." autocomplete="off">
+              <span class="fr-nd-counter" id="frNoteCounter">0/60</span>
+            </div>
+
+            <label class="fr-nd-track-card" id="frNoteTrackWrap">
+              <div class="fr-nd-track-info">
+                <div class="fr-nd-track-ico" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="16" height="16"><path class="s" d="M9 18V5l12-2v13"/><circle class="s" cx="6" cy="18" r="3"/><circle class="s" cx="18" cy="16" r="3"/></svg>
+                </div>
+                <div class="fr-nd-track-copy">
+                  <strong id="frNoteTrackTitle">Sertakan lagu</strong>
+                  <span id="frNoteTrackLabel">Tidak ada lagu yang sedang diputar</span>
+                </div>
+              </div>
+              <input type="checkbox" class="fr-nd-check" id="frNoteAttachTrack" checked>
             </label>
-            <div class="dialog-actions">
-              <button type="button" class="btn btn-secondary" id="frNoteClearBtn">Hapus Catatan</button>
-              <button type="submit" class="btn btn-primary">Bagikan</button>
+
+            <div class="fr-nd-actions">
+              <button type="button" class="btn btn-secondary btn-pill fr-nd-del" id="frNoteClearBtn">Hapus</button>
+              <button type="submit" class="btn btn-primary btn-pill fr-nd-submit">Bagikan Catatan</button>
             </div>
           </form>
         </dialog>
@@ -197,6 +222,10 @@
                 <svg viewBox="0 0 24 24" width="17" height="17"><path class="s" d="M22 2L11 13"/><path class="s" d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
               </button>
             </form>
+            <div class="fr-nv-self-actions" id="frNvSelfActions" hidden>
+              <button type="button" class="btn btn-secondary btn-pill fr-nv-self-del" id="frNvDeleteBtn">Hapus Catatan</button>
+              <button type="button" class="btn btn-primary btn-pill fr-nv-self-edit" id="frNvEditBtn">Edit Catatan</button>
+            </div>
           </div>
         </div>
       </main>
@@ -212,7 +241,6 @@
       const shellEl = document.getElementById('frShell');
       const myHandleEl = document.getElementById('frMyHandle');
       const wsStatusEl = document.getElementById('frWsStatus');
-      const wsLabelEl = document.getElementById('frWsLabel');
       const tabs = Array.from(document.querySelectorAll('[data-fr-tab]'));
       const countFriendsEl = document.getElementById('frCountFriends');
       const countActivityEl = document.getElementById('frCountActivity');
@@ -326,9 +354,10 @@
       }
 
       function setWsBadge(mode, label) {
-        if (!wsStatusEl || !wsLabelEl) return;
+        if (!wsStatusEl) return;
         wsStatusEl.dataset.state = mode;
-        wsLabelEl.textContent = label;
+        wsStatusEl.title = label;
+        wsStatusEl.setAttribute('aria-label', label);
       }
 
       function getActiveFriend() {
@@ -349,6 +378,9 @@
       const nvText = document.getElementById('frNvText');
       const nvReplyForm = document.getElementById('frNvReplyForm');
       const nvInput = document.getElementById('frNvInput');
+      const nvSelfActions = document.getElementById('frNvSelfActions');
+      const nvEditBtn = document.getElementById('frNvEditBtn');
+      const nvDeleteBtn = document.getElementById('frNvDeleteBtn');
       let activeNoteFriendKey = '';
       let activeNoteTrack = null;
       let activeNoteText = '';
@@ -362,18 +394,25 @@
       }
 
       function openNoteViewer(friendKey) {
-        const f = state.friends.find((x) => x.userKey === friendKey);
-        if (!f || !nvBackdrop) return;
-        const liveTrack = f.presence?.playing && f.presence?.track?.t ? f.presence.track : null;
-        const track = liveTrack || f.note?.track || null;
-        const noteTxt = (f.note?.text || '').trim();
-        const ts = liveTrack ? 0 : Number(f.note?.updatedAt || 0);
+        if (!nvBackdrop) return;
+        const isSelf = friendKey === '__self__';
+        const np = NM.getNowPlaying ? NM.getNowPlaying() : null;
+        const f = isSelf ? state.me : state.friends.find((x) => x.userKey === friendKey);
+        if (!f) return;
 
-        activeNoteFriendKey = f.userKey;
+        const liveTrack = isSelf
+          ? (np?.playing && np?.track?.t ? np.track : null)
+          : (f.presence?.playing && f.presence?.track?.t ? f.presence.track : null);
+        const noteObj = isSelf ? state.myNote : f.note;
+        const track = (isSelf ? (noteObj?.track || liveTrack) : (liveTrack || noteObj?.track)) || null;
+        const noteTxt = (noteObj?.text || '').trim();
+        const ts = liveTrack ? 0 : Number(noteObj?.updatedAt || 0);
+
+        activeNoteFriendKey = isSelf ? '__self__' : f.userKey;
         activeNoteTrack = track;
         activeNoteText = noteTxt;
 
-        const displayName = f.handle || f.name;
+        const displayName = isSelf ? 'Catatanmu' : (f.handle || f.name);
         nvUserDesktop.textContent = displayName;
         nvUserMobile.textContent = displayName;
         nvTimeMobile.textContent = liveTrack ? '· Aktif' : ts ? `· ${fmtRelTime(ts)}` : '';
@@ -394,10 +433,32 @@
           nvText.hidden = true;
         }
 
-        nvInput.value = '';
-        nvInput.placeholder = window.innerWidth <= 860 ? `Balas ke ${displayName}...` : 'Kirim pesan...';
+        if (isSelf) {
+          nvReplyForm.hidden = true;
+          nvSelfActions.hidden = false;
+          nvDeleteBtn.hidden = !Boolean(state.myNote?.text || state.myNote?.track?.t);
+        } else {
+          nvReplyForm.hidden = false;
+          nvSelfActions.hidden = true;
+          nvInput.value = '';
+          nvInput.placeholder = window.innerWidth <= 860 ? `Balas ke ${displayName}...` : 'Kirim pesan...';
+        }
         nvBackdrop.hidden = false;
       }
+
+      nvEditBtn?.addEventListener('click', () => {
+        closeNoteViewer();
+        openNoteDialog();
+      });
+      nvDeleteBtn?.addEventListener('click', async () => {
+        closeNoteViewer();
+        try {
+          await apiFetch('/api/friends/note', { method: 'POST', body: JSON.stringify({ text: '', track: null }) });
+          state.myNote = null;
+          renderNotesStrip();
+          NM.toast?.('Catatan dihapus.');
+        } catch {}
+      });
 
       nvBackdrop?.addEventListener('click', (e) => {
         if (e.target === nvBackdrop) closeNoteViewer();
@@ -413,6 +474,7 @@
       });
       nvAvatarWrap?.addEventListener('click', () => {
         const fk = activeNoteFriendKey;
+        if (fk === '__self__') return;
         closeNoteViewer();
         if (fk) openChat(fk);
       });
@@ -503,7 +565,11 @@
         }
 
         notesStrip.innerHTML = items.join('');
-        notesStrip.querySelector('#frMyNoteBtn')?.addEventListener('click', openNoteDialog);
+        notesStrip.querySelector('#frMyNoteBtn')?.addEventListener('click', () => {
+          const hasMyContent = Boolean(state.myNote?.text || state.myNote?.track?.t);
+          if (hasMyContent) openNoteViewer('__self__');
+          else openNoteDialog();
+        });
         notesStrip.querySelectorAll('[data-note-friend]').forEach((btn) => {
           btn.addEventListener('click', () => {
             openNoteViewer(btn.dataset.noteFriend);
@@ -1016,19 +1082,51 @@
       }
 
       /* ---------- Note Dialog ---------- */
+      const noteCounter = document.getElementById('frNoteCounter');
+      const noteTrackTitle = document.getElementById('frNoteTrackTitle');
+      const ndPreviewAvatar = document.getElementById('frNdPreviewAvatar');
+      const ndPreviewText = document.getElementById('frNdPreviewText');
+      const ndPreviewTrack = document.getElementById('frNdPreviewTrack');
+      const ndPreviewTrackName = document.getElementById('frNdPreviewTrackName');
+
+      function syncNoteDialogPreview() {
+        const val = noteInput.value;
+        if (noteCounter) noteCounter.textContent = `${val.length}/60`;
+        if (ndPreviewText) {
+          const trimmed = val.trim();
+          ndPreviewText.textContent = trimmed || 'Tulis catatanmu...';
+          ndPreviewText.classList.toggle('is-empty', !trimmed);
+        }
+        const np = NM.getNowPlaying ? NM.getNowPlaying() : null;
+        const showTr = Boolean(noteAttachTrack.checked && np?.track?.t);
+        if (ndPreviewTrack) ndPreviewTrack.hidden = !showTr;
+        if (showTr && ndPreviewTrackName) ndPreviewTrackName.textContent = np.track.t;
+      }
+
+      noteInput?.addEventListener('input', syncNoteDialogPreview);
+      noteAttachTrack?.addEventListener('change', syncNoteDialogPreview);
+
       function openNoteDialog() {
         const np = NM.getNowPlaying ? NM.getNowPlaying() : null;
         noteInput.value = state.myNote?.text || '';
+        if (ndPreviewAvatar && state.me) {
+          ndPreviewAvatar.innerHTML = avatarHtml(state.me, 'fr-avatar--lg');
+        }
         if (np?.track?.t) {
-          noteTrackLabel.textContent = `Sertakan lagu: ${np.track.t}`;
+          if (noteTrackTitle) noteTrackTitle.textContent = np.track.t;
+          noteTrackLabel.textContent = np.track.a || 'Sedang diputar';
           noteAttachTrack.disabled = false;
           noteAttachTrack.checked = true;
         } else {
+          if (noteTrackTitle) noteTrackTitle.textContent = 'Sertakan lagu';
           noteTrackLabel.textContent = 'Tidak ada lagu yang sedang diputar';
           noteAttachTrack.checked = false;
           noteAttachTrack.disabled = true;
         }
+        noteClearBtn.hidden = !Boolean(state.myNote?.text || state.myNote?.track?.t);
+        syncNoteDialogPreview();
         noteDialog.showModal();
+        setTimeout(() => noteInput.focus(), 60);
       }
 
       noteForm.addEventListener('submit', async (e) => {
