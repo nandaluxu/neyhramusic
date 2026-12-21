@@ -285,6 +285,7 @@ api.get('/health', (req, res) => {
     name: 'NeyhraMusic',
     uptime: Math.floor(process.uptime()),
     node: process.version,
+    localAudioFallback: !LOCAL_AUDIO_FALLBACK_DISABLED,
     cache: cache.stats()
   });
 });
@@ -1164,6 +1165,9 @@ api.get('/music/playlist', asyncHandler(async (req, res) => {
 
 const MUSIC_API_BASE = (process.env.MUSIC_API_BASE || 'https://api.neyhraplayground.my.id').replace(/\/+$/, '');
 const MUSIC_API_KEY = String(process.env.MUSIC_API_KEY || '').trim();
+const LOCAL_AUDIO_FALLBACK_DISABLED = /^(1|true|yes|on)$/i.test(
+  String(process.env.DISABLE_LOCAL_AUDIO_FALLBACK || '').trim()
+);
 
 const AUDIO_EXT_L1_MS = 60 * 60 * 1000;
 const AUDIO_EXT_L2_SEC = 50 * 60;
@@ -1404,9 +1408,14 @@ api.get('/music/audio', asyncHandler(async (req, res) => {
       // signed URL di dalamnya valid 2 jam sehingga aman). refresh tetap no-store.
       res.setHeader('Cache-Control', refresh ? 'no-store' : 'public, max-age=60, s-maxage=120, stale-while-revalidate=600');
       return res.json({ success: true, track });
-    } catch {
+    } catch (err) {
+      if (LOCAL_AUDIO_FALLBACK_DISABLED) {
+        throw err instanceof HttpError ? err : new HttpError(err?.message || 'VPS music API sedang tidak dapat diakses.', 502);
+      }
       // VPS 502/down -> otomatis fallback ke multi-engine resolver lokal agar lagu tetap bisa diputar
     }
+  } else if (LOCAL_AUDIO_FALLBACK_DISABLED) {
+    throw new HttpError('MUSIC_API_KEY belum diatur dan downloader lokal dinonaktifkan (DISABLE_LOCAL_AUDIO_FALLBACK=1).', 503);
   }
 
   const candidate = await resolveLocalCandidate(id, refresh, { deadlineAt });
@@ -1441,9 +1450,18 @@ api.get('/music/offline-chunk', asyncHandler(async (req, res) => {
       const track = await resolveExternalAudio(id, req.query.refresh === '1');
       targetUrl = track.streamUrl;
       fallbackMime = track.mimeType || 'audio/mp4';
-    } catch {}
+    } catch (err) {
+      if (LOCAL_AUDIO_FALLBACK_DISABLED) {
+        throw err instanceof HttpError ? err : new HttpError(err?.message || 'VPS music API sedang tidak dapat diakses.', 502);
+      }
+    }
+  } else if (LOCAL_AUDIO_FALLBACK_DISABLED) {
+    throw new HttpError('MUSIC_API_KEY belum diatur dan downloader lokal dinonaktifkan (DISABLE_LOCAL_AUDIO_FALLBACK=1).', 503);
   }
   if (!targetUrl) {
+    if (LOCAL_AUDIO_FALLBACK_DISABLED) {
+      throw new HttpError('Stream audio dari VPS music API tidak tersedia.', 502);
+    }
     const candidate = await resolveLocalCandidate(id, req.query.refresh === '1');
     targetUrl = candidate.url;
     fallbackMime = candidate.mimeType || 'audio/mp4';
@@ -1472,10 +1490,13 @@ api.get('/music/offline-chunk', asyncHandler(async (req, res) => {
         fallbackMime = fresh.mimeType || fallbackMime;
       } catch {}
     }
-    if (!freshUrl) {
+    if (!freshUrl && !LOCAL_AUDIO_FALLBACK_DISABLED) {
       const fresh = await resolveLocalCandidate(id, true);
       freshUrl = fresh.url;
       fallbackMime = fresh.mimeType || fallbackMime;
+    }
+    if (!freshUrl) {
+      throw new HttpError('Upstream audio VPS gagal di-refresh.', 502);
     }
     targetUrl = freshUrl;
     upstream = await fetchChunkUpstream(targetUrl, true).catch(() => null);
@@ -1534,9 +1555,14 @@ api.get('/music/play', asyncHandler(async (req, res) => {
       const track = await resolveExternalAudio(id, refresh, { deadlineAt: playDeadlineAt });
       res.setHeader('Cache-Control', 'no-store');
       return res.redirect(302, track.streamUrl);
-    } catch {
+    } catch (err) {
+      if (LOCAL_AUDIO_FALLBACK_DISABLED) {
+        throw err instanceof HttpError ? err : new HttpError(err?.message || 'VPS music API sedang tidak dapat diakses.', 502);
+      }
       // VPS 502/down -> otomatis lanjut ke Range-aware local proxy di bawah
     }
+  } else if (LOCAL_AUDIO_FALLBACK_DISABLED) {
+    throw new HttpError('MUSIC_API_KEY belum diatur dan downloader lokal dinonaktifkan (DISABLE_LOCAL_AUDIO_FALLBACK=1).', 503);
   }
 
   const range = req.headers.range || '';
