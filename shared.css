@@ -15730,3 +15730,163 @@ body[data-page="friends"].nm-player-mini .nm-mini-dock {
     padding-bottom: 0.3rem;
   }
 }
+
+
+/* ==========================================================================
+   V7.22: Upgraded IG-Style Mobile Note Viewer Bottom Sheet
+   (Bubble Over Avatar + Generous Synced Lyric Stage + Sleek Reply Pill)
+   ========================================================================== */
+
+@media (max-width: 860px) {
+  .fr-nv-backdrop {
+    background: rgba(0, 0, 0, 0.72);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  .fr-nv-card {
+    width: 100%;
+    border-radius: 26px 26px 0 0;
+    background: #16171a;
+    border-top: 1px solid rgba(255, 255, 255, 0.11);
+    box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.65);
+    padding: 0.65rem 1.25rem calc(1.2rem + env(safe-area-inset-bottom, 0px));
+    gap: 1.05rem;
+  }
+  .fr-nv-handle {
+    width: 40px;
+    height: 4px;
+    background: rgba(255, 255, 255, 0.24);
+    margin: 0 auto 0.15rem;
+  }
+  .fr-nv-head-mobile {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    font-size: 0.92rem;
+    padding-bottom: 0.15rem;
+  }
+  .fr-nv-head-mobile strong {
+    font-weight: 700;
+    color: #ffffff;
+    letter-spacing: -0.01em;
+  }
+  .fr-nv-head-mobile span {
+    font-size: 0.8rem;
+    color: rgba(255, 255, 255, 0.48);
+  }
+
+  /* Iconic IG vertical stack: Bubble (1) floating over Avatar (2) -> Synced Lyric (3) */
+  .fr-nv-stage {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 0;
+    margin: 0.25rem 0 0.15rem;
+  }
+  .fr-nv-bubble {
+    order: 1;
+    position: relative;
+    z-index: 3;
+    width: auto;
+    min-width: 210px;
+    max-width: min(300px, calc(100vw - 48px));
+    margin-bottom: -16px;
+    padding: 0.72rem 0.9rem 0.68rem;
+    border-radius: 20px;
+    background: #24262b;
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48);
+    align-items: center;
+    gap: 0.42rem;
+  }
+  .fr-nv-bubble::after {
+    content: "";
+    position: absolute;
+    bottom: -5px;
+    left: 50%;
+    transform: translateX(-50%) rotate(45deg);
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    background: #24262b;
+    border-right: 1px solid rgba(255, 255, 255, 0.11);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.11);
+  }
+  .fr-nv-track {
+    width: 100%;
+    gap: 0.52rem;
+  }
+  .fr-nv-play-btn {
+    width: 30px;
+    height: 30px;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+  }
+  .fr-nv-track-meta strong {
+    font-size: 0.86rem;
+  }
+  .fr-nv-track-meta span {
+    font-size: 0.75rem;
+  }
+  .fr-nv-text {
+    font-size: 0.9rem;
+    line-height: 1.36;
+    color: #ffffff;
+    padding-top: 0.12rem;
+  }
+
+  .fr-nv-avatar-wrap {
+    order: 2;
+    position: relative;
+    z-index: 2;
+  }
+  .fr-avatar--nv {
+    width: 82px;
+    height: 82px;
+    font-size: 1.75rem;
+    border: 2.5px solid #16171a;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+  }
+
+  /* Generous, centerpiece single-line synced lyric below avatar */
+  .fr-nv-lyrics {
+    order: 3;
+    width: 100%;
+    min-height: 2.5rem;
+    margin-top: 0.85rem;
+    padding: 0.15rem 0.6rem;
+  }
+  .fr-nv-lyric-single {
+    font-size: 0.98rem;
+    font-weight: 700;
+    line-height: 1.4;
+    letter-spacing: -0.01em;
+    color: #ffffff;
+  }
+
+  /* Sleek reply pill & self actions */
+  .fr-nv-reply {
+    padding: 0.28rem 0.34rem 0.28rem 1rem;
+    border-radius: 999px;
+    background: #0e0f12;
+    border: 1px solid rgba(255, 255, 255, 0.13);
+  }
+  .fr-nv-input {
+    height: 38px;
+    font-size: 0.9rem;
+  }
+  .fr-nv-send {
+    width: 36px;
+    height: 36px;
+  }
+  .fr-nv-self-edit {
+    height: 44px;
+    font-size: 0.9rem;
+    border-radius: 14px;
+  }
+  .fr-nv-self-del {
+    height: 38px;
+    font-size: 0.86rem;
+  }
+}
