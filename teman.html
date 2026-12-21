@@ -579,15 +579,17 @@
         if (!container) return;
         const inner = container.querySelector('.fr-marquee-inner');
         if (!inner) return;
+        const rawText = inner.dataset.mqRaw !== undefined ? inner.dataset.mqRaw : inner.textContent;
+        inner.dataset.mqRaw = rawText;
         container.classList.remove('is-scrolling');
-        inner.style.removeProperty('--fr-mq-dist');
         inner.style.removeProperty('--fr-mq-dur');
+        inner.textContent = rawText;
         requestAnimationFrame(() => {
           const overflow = inner.scrollWidth - container.clientWidth;
-          if (overflow > 4) {
-            const dist = overflow + 14;
-            const dur = Math.max(4.5, Math.min(14, dist / 24 + 2.5));
-            inner.style.setProperty('--fr-mq-dist', `-${dist}px`);
+          if (overflow > 3 && rawText.trim()) {
+            const gap = '     ';
+            inner.innerHTML = `<span class="fr-mq-copy">${NM.esc(rawText)}${gap}</span><span class="fr-mq-copy" aria-hidden="true">${NM.esc(rawText)}${gap}</span>`;
+            const dur = Math.max(5.5, Math.min(16, (inner.scrollWidth / 2) / 26));
             inner.style.setProperty('--fr-mq-dur', `${dur.toFixed(1)}s`);
             container.classList.add('is-scrolling');
           }
@@ -975,8 +977,8 @@
 
         if (track && track.t) {
           nvTrack.hidden = false;
-          nvTrackTitle.textContent = track.t;
-          nvTrackArtist.textContent = track.a || 'NeyhraMusic';
+          delete nvTrackTitle.dataset.mqRaw; nvTrackTitle.textContent = track.t;
+          delete nvTrackArtist.dataset.mqRaw; nvTrackArtist.textContent = track.a || 'NeyhraMusic';
           refreshMarqueeEl(document.getElementById('frNvTitleMarquee'));
           refreshMarqueeEl(document.getElementById('frNvArtistMarquee'));
 
@@ -1133,6 +1135,7 @@
 
       function renderNotesStrip() {
         if (!notesStrip || !state.me) return;
+        notesStrip.hidden = state.activeTab !== 'friends';
         const np = NM.getNowPlaying ? NM.getNowPlaying() : null;
         const myTrack = state.myNote?.track?.t ? state.myNote.track : (np?.playing && np?.track?.t ? np.track : null);
         const myNoteTxt = (state.myNote?.text || '').trim();
@@ -2212,8 +2215,8 @@
         if (nsToolsNoSong) nsToolsNoSong.hidden = hasSong;
         if (nsToolsWithSong) nsToolsWithSong.hidden = !hasSong;
         if (hasSong) {
-          if (nsSongTitle) nsSongTitle.textContent = tr.t;
-          if (nsSongArtist) nsSongArtist.textContent = tr.a || 'NeyhraMusic';
+          if (nsSongTitle) delete nsSongTitle.dataset.mqRaw; nsSongTitle.textContent = tr.t;
+          if (nsSongArtist) delete nsSongArtist.dataset.mqRaw; nsSongArtist.textContent = tr.a || 'NeyhraMusic';
           refreshMarqueeEl(document.getElementById('frNsSongMarquee'));
           refreshMarqueeEl(document.getElementById('frNsArtistMarquee'));
         }
@@ -2967,6 +2970,8 @@
             t.classList.toggle('is-active', on);
             t.setAttribute('aria-selected', String(on));
           });
+          if (notesStrip) notesStrip.hidden = state.activeTab !== 'friends';
+          if (state.activeTab !== 'friends' && nvBackdrop && !nvBackdrop.hidden) closeNoteViewer();
           renderList();
         });
       });

@@ -15656,3 +15656,43 @@ body[data-page="friends"].nm-player-mini .nm-mini-dock {
   background: rgba(255, 255, 255, 0.14);
   border-radius: 999px;
 }
+
+
+/* ==========================================================================
+   V7.20: Hide Notes Strip in Aktivitas Tab, Seamless 1-Way Marquee Loop,
+   No-Glow Lyrics, & Bottom-Aligned Playlist Icons When Rail Collapsed
+   ========================================================================== */
+
+/* Hide notes strip cleanly on Aktivitas tab */
+.fr-notes-strip[hidden] {
+  display: none !important;
+}
+
+/* Seamless 1-way continuous marquee loop (never bounces backwards) */
+.fr-marquee.is-scrolling .fr-marquee-inner {
+  display: inline-flex;
+  animation: frMarqueeLoop var(--fr-mq-dur, 8s) linear infinite;
+}
+.fr-mq-copy {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+@keyframes frMarqueeLoop {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+/* Remove glow / text-shadow from synced lyrics in Note Viewer */
+.fr-nv-lyric-single,
+.fr-nv-word,
+.fr-nv-word.is-lit {
+  text-shadow: none !important;
+}
+
+/* When left rail is auto-hidden & collapsed, push + and import icons down above footer */
+@media (min-width: 861px) {
+  body.nm-rail-autohide .rail:not(:hover) > .rail-group {
+    justify-content: flex-end;
+    padding-bottom: 0.35rem;
+  }
+}
