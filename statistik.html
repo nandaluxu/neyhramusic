@@ -171,6 +171,11 @@
         const maxDaySec = Math.max(60, rawMaxSec);
         const total7Sec = last7.reduce((sum, d) => sum + (Number(d.seconds) || 0), 0);
         const avgDailySec = Math.round(total7Sec / 7);
+        const activeDays7 = last7.filter((d) => (Number(d.seconds) || 0) > 0).length;
+        const peakDayObj = last7.reduce((best, d) => ((Number(d.seconds) || 0) > (Number(best?.seconds) || 0) ? d : best), null);
+        const peakDayLabel = peakDayObj && (Number(peakDayObj.seconds) || 0) > 0
+          ? `${fmtShortDay(peakDayObj.date)} · ${fmtDurationLong(peakDayObj.seconds)}`
+          : '—';
         const maxArtistSec = Math.max(1, ...(st.topArtists || []).map((a) => Number(a.seconds) || 0));
 
         const badgesHtml = (st.badges || []).length
@@ -258,13 +263,27 @@
           </section>
 
           <div class="stats-split-row stats-split-row--chart">
-            <section class="stats-surface">
+            <section class="stats-surface stats-surface--chart">
               <div class="stats-section-head">
                 <div>
                   <h2>Durasi dengar 7 hari terakhir</h2>
                   <p class="stats-section-sub">Hari paling aktif ditandai aksen terang</p>
                 </div>
                 <span class="stats-total-pill">${fmtDurationLong(total7Sec)}</span>
+              </div>
+              <div class="stats-chart-summary">
+                <div class="stats-chart-stat">
+                  <span class="stats-chart-stat-label">Puncak</span>
+                  <strong class="stats-chart-stat-val">${NM.esc(peakDayLabel)}</strong>
+                </div>
+                <div class="stats-chart-stat">
+                  <span class="stats-chart-stat-label">Rata-rata / hari</span>
+                  <strong class="stats-chart-stat-val">${fmtDurationLong(avgDailySec)}</strong>
+                </div>
+                <div class="stats-chart-stat">
+                  <span class="stats-chart-stat-label">Hari aktif</span>
+                  <strong class="stats-chart-stat-val">${activeDays7} / 7 hari</strong>
+                </div>
               </div>
               <div class="stats-chart">
                 ${last7.map((d) => {
