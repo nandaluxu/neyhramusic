@@ -1265,8 +1265,25 @@
         <button type="button" class="p-btn" id="nmQueueBtn" aria-pressed="false" aria-expanded="false" aria-controls="nmQueueDrawer" aria-label="Buka panel antrean">${I.queue}</button>
         <button type="button" class="p-btn" id="nmMute" aria-pressed="false" aria-label="Bisukan suara">${I.vol}</button>
         <input type="range" class="range-slider volume-slider" id="nmVol" min="0" max="100" value="75" aria-label="Volume suara">
+        <button type="button" class="p-btn nm-mini-toggle-btn" id="nmMiniToggleBtn" aria-pressed="false" aria-label="Perkecil pemutar musik" title="Perkecil pemutar"><svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M6 9l6 6 6-6"/></svg></button>
       </div>
     </section>
+
+    <aside class="nm-mini-dock" id="nmMiniDock" aria-label="Pemutar mini" aria-hidden="true">
+      <div class="nm-mini-prog" aria-hidden="true"><div class="nm-mini-prog-fill" id="nmMiniProg"></div></div>
+      <button type="button" class="nm-mini-cover-btn" id="nmMiniCoverBtn" aria-label="Tampilkan pemutar penuh">
+        <div class="nm-mini-art" id="nmMiniArt"><span>♪</span></div>
+      </button>
+      <button type="button" class="nm-mini-meta" id="nmMiniMetaBtn" title="Tampilkan pemutar penuh">
+        <span class="nm-mini-title" id="nmMiniTitle">Pilih lagu</span>
+        <span class="nm-mini-artist" id="nmMiniArtist">NeyhraMusic</span>
+      </button>
+      <div class="nm-mini-actions">
+        <button type="button" class="nm-mini-btn nm-mini-btn--play" id="nmMiniPP" aria-label="Putar">${I.play}</button>
+        <button type="button" class="nm-mini-btn" id="nmMiniNext" aria-label="Lagu berikutnya">${I.next}</button>
+        <button type="button" class="nm-mini-btn nm-mini-btn--expand" id="nmMiniExpandBtn" aria-label="Perbesar pemutar musik" title="Tampilkan pemutar penuh"><svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M18 15l-6-6-6 6"/></svg></button>
+      </div>
+    </aside>
 
     <aside class="queue-drawer" id="nmLyricsDrawer" aria-label="Panel lirik" aria-hidden="true">
       <div class="drawer-resize-handle" data-resize-drawer aria-hidden="true" title="Geser untuk ubah lebar panel"></div>
@@ -3605,6 +3622,31 @@
     if (F.open) closeFullPlayer();
     else openFullPlayer('none', trigger);
   };
+  /* ---------- Global Collapsible Mini-Pill Player ---------- */
+  const MINI_PLAYER_KEY = 'nm-player-mini-v1';
+  function setMiniPlayer(on, save = true) {
+    const isMini = Boolean(on);
+    document.body.classList.toggle('nm-player-mini', isMini);
+    const dock = $('#nmMiniDock');
+    const btn = $('#nmMiniToggleBtn');
+    if (dock) dock.setAttribute('aria-hidden', String(!isMini));
+    if (btn) btn.setAttribute('aria-pressed', String(isMini));
+    if (save) {
+      try { localStorage.setItem(MINI_PLAYER_KEY, isMini ? '1' : '0'); } catch {}
+    }
+  }
+  try {
+    if (localStorage.getItem(MINI_PLAYER_KEY) === '1') setMiniPlayer(true, false);
+  } catch {}
+  $('#nmMiniToggleBtn')?.addEventListener('click', () => {
+    setMiniPlayer(!document.body.classList.contains('nm-player-mini'), true);
+  });
+  $('#nmMiniExpandBtn')?.addEventListener('click', () => setMiniPlayer(false, true));
+  $('#nmMiniCoverBtn')?.addEventListener('click', () => setMiniPlayer(false, true));
+  $('#nmMiniMetaBtn')?.addEventListener('click', () => setMiniPlayer(false, true));
+  $('#nmMiniPP')?.addEventListener('click', () => $('#nmPP')?.click());
+  $('#nmMiniNext')?.addEventListener('click', () => $('#nmNext')?.click());
+
   $('#nmPlayerCoverWrap')?.addEventListener('click', (e) => {
     e.stopPropagation();
     openNowPlayingFromBar(e.currentTarget);
@@ -5207,6 +5249,8 @@
     if (seekEl) syncSliderVisual(seekEl, pct);
     if (F.open && nmFullSeekEl) syncSliderVisual(nmFullSeekEl, pct);
     if (nmEdgeProgEl) nmEdgeProgEl.style.setProperty('--progress', `${pct.toFixed(2)}%`);
+    const miniProgEl = $('#nmMiniProg');
+    if (miniProgEl) miniProgEl.style.setProperty('--progress', `${pct.toFixed(2)}%`);
 
     const lyricNowMs = getLyricClockMs();
     if (F.open && F.panel === 'lyrics') syncActiveLyricLine(lyricNowMs);
@@ -5260,6 +5304,28 @@
     const pp = $('#nmPP');
     pp.innerHTML = S.playing ? I.pause : I.play;
     pp.setAttribute('aria-label', S.playing ? 'Jeda' : 'Putar');
+
+    const miniTitle = $('#nmMiniTitle');
+    const miniArtist = $('#nmMiniArtist');
+    const miniArt = $('#nmMiniArt');
+    const miniPP = $('#nmMiniPP');
+    if (miniTitle) miniTitle.textContent = t ? t.t : 'Pilih lagu';
+    if (miniArtist) miniArtist.textContent = t ? t.a : 'NeyhraMusic';
+    if (miniArt) {
+      if (t && t.img) {
+        if (miniArt.dataset.src !== t.img) {
+          miniArt.dataset.src = t.img;
+          miniArt.innerHTML = `<img src="${esc(t.img)}" alt="" referrerpolicy="no-referrer">`;
+        }
+      } else if (miniArt.dataset.src) {
+        miniArt.dataset.src = '';
+        miniArt.innerHTML = '<span>♪</span>';
+      }
+    }
+    if (miniPP) {
+      miniPP.innerHTML = S.playing ? I.pause : I.play;
+      miniPP.setAttribute('aria-label', S.playing ? 'Jeda' : 'Putar');
+    }
 
     const fPlay = $('#nmFullPlay');
     if (fPlay) {

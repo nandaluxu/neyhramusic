@@ -7,6 +7,7 @@ const MESSAGES_COL = 'friend_messages';
 const NOTES_COL = 'friend_notes';
 const PROFILES_COL = 'public_profiles';
 const USERS_COL = 'users';
+const STATS_COL = 'listening_stats';
 
 const NOTE_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_MSG_TEXT = 1000;
@@ -622,6 +623,59 @@ export async function getSocialOverview(me) {
 
   const presenceMap = await fetchRealtimePresence(friendKeys);
 
+  // Fetch latest single track activity per friend from listening_stats
+  const lastActivityMap = new Map();
+  if (db && friendKeys.length) {
+    try {
+      const aliasToFriend = new Map();
+      const allFriendStatsIds = [];
+      for (const fk of friendKeys) {
+        const card = cardsMap.get(fk);
+        const aliases = getAliasesForKey(fk, card?.accountId || '');
+        for (const al of aliases) {
+          aliasToFriend.set(al, fk);
+          allFriendStatsIds.push(al);
+        }
+      }
+      if (allFriendStatsIds.length) {
+        const statDocs = await db
+          .collection(STATS_COL)
+          .find(
+            { _id: { $in: Array.from(new Set(allFriendStatsIds)) } },
+            { projection: { _id: 1, tracks: 1, updatedAt: 1 } }
+          )
+          .toArray();
+        for (const doc of statDocs) {
+          const fk = aliasToFriend.get(doc._id) || normalizeUserKey(doc._id);
+          if (!fk) continue;
+          const tracksObj = doc.tracks && typeof doc.tracks === 'object' ? doc.tracks : {};
+          let latest = null;
+          for (const tr of Object.values(tracksObj)) {
+            if (!tr || !tr.title) continue;
+            const playedAt = Number(tr.lastPlayedAt || doc.updatedAt || 0);
+            if (!latest || playedAt > latest.playedAt) {
+              latest = {
+                id: String(tr.id || ''),
+                t: String(tr.title || ''),
+                a: String(tr.artist || ''),
+                artistId: String(tr.artistId || ''),
+                img: String(tr.img || ''),
+                d: Number(tr.duration || 0) || 0,
+                playedAt
+              };
+            }
+          }
+          if (latest) {
+            const prev = lastActivityMap.get(fk);
+            if (!prev || latest.playedAt > prev.playedAt) {
+              lastActivityMap.set(fk, latest);
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
   // Fetch active notes (self + friends)
   const now = Date.now();
   const notesMap = new Map();
@@ -702,7 +756,8 @@ export async function getSocialOverview(me) {
         note: note
           ? { text: note.text || '', track: note.track || null, updatedAt: note.updatedAt }
           : null,
-        presence: pres
+        presence: pres,
+        lastActivity: lastActivityMap.get(fk) || null
       };
     })
     .sort((a, b) => {
