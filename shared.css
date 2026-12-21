@@ -13434,22 +13434,42 @@ body[data-page="friends"].nm-player-mini .nm-mini-dock {
 @media (min-width: 841px) {
   body.nm-rail-autohide .workspace {
     margin-left: 72px;
-    transition: margin-left 0.22s cubic-bezier(0.22, 1, 0.36, 1), margin-right 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: margin-left 0.28s cubic-bezier(0.22, 1, 0.36, 1), margin-right 0.28s cubic-bezier(0.22, 1, 0.36, 1);
   }
   body.nm-rail-autohide .rail {
     width: 72px;
     padding: 1rem 0.5rem 1.25rem;
     z-index: 92;
-    transition: width 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, padding 0.22s ease;
     overflow-x: hidden;
+    transition:
+      width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      padding 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 0.24s ease;
+  }
+  body.nm-rail-autohide .rail .brand > span:not(.brand-mark),
+  body.nm-rail-autohide .rail .nav-label,
+  body.nm-rail-autohide .rail .nav-badge,
+  body.nm-rail-autohide .rail .rail-heading {
+    transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  body.nm-rail-autohide .rail .rail-group,
+  body.nm-rail-autohide .rail .live-listeners-pill {
+    transition:
+      opacity 0.22s ease,
+      max-height 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+      margin 0.24s ease,
+      padding 0.24s ease;
+    max-height: 800px;
+  }
+  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) {
+    overflow-y: hidden;
   }
   body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .brand > span:not(.brand-mark),
   body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .nav-label,
   body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .nav-badge,
-  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .rail-heading,
-  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) #nmLiveText,
-  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .playlist-item .pl-meta,
-  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .playlist-item span:not(.pl-thumb):not(.media-slot) {
+  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .rail-heading {
     opacity: 0;
     width: 0;
     height: 0;
@@ -13458,6 +13478,20 @@ body[data-page="friends"].nm-player-mini .nm-mini-dock {
     overflow: hidden;
     pointer-events: none;
     white-space: nowrap;
+    transform: translateX(-6px);
+  }
+  /* Completely hide Playlist section & Online indicator while collapsed */
+  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .rail-group,
+  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .live-listeners-pill {
+    opacity: 0;
+    max-height: 0;
+    margin: 0 !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    border-color: transparent !important;
+    overflow: hidden;
+    pointer-events: none;
+    transform: translateX(-8px);
   }
   body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .rail-top {
     justify-content: center;
@@ -13468,24 +13502,21 @@ body[data-page="friends"].nm-player-mini .nm-mini-dock {
     justify-content: center;
     gap: 0;
   }
-  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .nav-link,
-  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .btn-new-playlist,
-  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .live-listeners-pill {
+  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .nav-link {
     justify-content: center;
     padding-left: 0;
     padding-right: 0;
     gap: 0;
   }
-  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .playlist-item {
-    justify-content: center;
-    padding: 0.35rem;
-    gap: 0;
+  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .rail-footer-btn {
+    margin-top: auto;
   }
   body.nm-rail-autohide .rail:hover,
   body.nm-rail-autohide .rail:focus-within {
     width: var(--rail-w, 248px);
     padding: 1rem 0.75rem 1.25rem;
-    box-shadow: 14px 0 42px rgba(0, 0, 0, 0.58);
+    box-shadow: 16px 0 46px rgba(0, 0, 0, 0.62);
+    border-right-color: rgba(255, 255, 255, 0.12);
   }
 }
 
@@ -13708,5 +13739,160 @@ body[data-page="friends"].nm-player-mini .nm-mini-dock {
   .fr-msg-actions {
     opacity: 0.82;
     pointer-events: auto;
+  }
+}
+
+
+/* ==========================================================================
+   V7.8: Clean Bubble Text (Multi-line Enter), Context Menu (Right-Click / Hold),
+   & Smooth Composer Textarea
+   ========================================================================== */
+
+.fr-bubble-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.fr-bubble {
+  user-select: text;
+  -webkit-touch-callout: none;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.fr-bubble.is-holding {
+  transform: scale(0.96);
+}
+
+/* Auto-resizing multi-line chat textarea */
+.fr-composer {
+  align-items: flex-end;
+  border-radius: 24px;
+}
+.fr-composer-textarea {
+  resize: none;
+  min-height: 36px;
+  max-height: 128px;
+  padding: 0.52rem 0.25rem;
+  line-height: 1.4;
+  font-family: inherit;
+  overflow-y: auto;
+}
+
+/* Floating Message Context Menu (Desktop Popover / Mobile Bottom Sheet) */
+.fr-ctx-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  background: transparent;
+}
+.fr-ctx-backdrop[hidden],
+.fr-ctx-menu[hidden],
+.fr-ctx-item[hidden] {
+  display: none;
+}
+.fr-ctx-menu {
+  position: fixed;
+  z-index: 155;
+  width: 232px;
+  padding: 0.42rem;
+  border-radius: 18px;
+  background: rgba(25, 27, 30, 0.97);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.62);
+  opacity: 0;
+  transform: scale(0.94) translateY(6px);
+  transition: opacity 0.16s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.fr-ctx-menu.is-open {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+}
+.fr-ctx-emojis {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.18rem 0.2rem 0.28rem;
+}
+.fr-ctx-emoji {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  font-size: 1.08rem;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background 0.14s ease;
+}
+.fr-ctx-emoji:hover {
+  transform: scale(1.22);
+  background: rgba(255, 255, 255, 0.08);
+}
+.fr-ctx-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.08);
+  margin: 0.22rem 0.2rem 0.3rem;
+}
+.fr-ctx-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.56rem 0.72rem;
+  border-radius: 11px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.14s ease;
+}
+.fr-ctx-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.fr-ctx-item--danger {
+  color: #f87171;
+}
+.fr-ctx-item--danger:hover {
+  background: rgba(248, 113, 113, 0.14);
+}
+
+@media (max-width: 860px) {
+  .fr-ctx-backdrop {
+    background: rgba(0, 0, 0, 0.52);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+  }
+  .fr-ctx-menu {
+    left: 0 !important;
+    right: 0 !important;
+    top: auto !important;
+    bottom: 0;
+    width: 100%;
+    border-radius: 22px 22px 0 0;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    padding: 0.75rem 1rem calc(1.1rem + env(safe-area-inset-bottom, 0px));
+    transform: translateY(100%);
+  }
+  .fr-ctx-menu.is-open {
+    transform: translateY(0);
+  }
+  .fr-ctx-emojis {
+    justify-content: space-around;
+    padding: 0.25rem 0 0.45rem;
+  }
+  .fr-ctx-emoji {
+    width: 40px;
+    height: 40px;
+    font-size: 1.3rem;
+  }
+  .fr-ctx-item {
+    padding: 0.78rem 0.85rem;
+    font-size: 0.92rem;
   }
 }
