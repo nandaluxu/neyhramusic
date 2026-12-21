@@ -13904,3 +13904,73 @@ body[data-page="friends"].nm-player-mini .nm-mini-dock {
     font-size: 0.92rem;
   }
 }
+
+
+/* ==========================================================================
+   V7.11: Hide Topbar on /teman (Full-Height DM), Clean Scrollbar-Free
+   Chat Textarea, & Draggable Mini-Pill Player
+   ========================================================================== */
+
+/* Hide topbar completely on /teman desktop for full-height IG DM feel */
+@media (min-width: 841px) {
+  body[data-page="friends"] {
+    --topbar-h: 0px !important;
+  }
+  body[data-page="friends"] .topbar {
+    display: none !important;
+  }
+  body[data-page="friends"] .fr-shell {
+    border-top: 0 !important;
+  }
+}
+
+/* On /teman mobile, hide song search bar & mobile search icon in topbar, keep menu button */
+@media (max-width: 840px) {
+  body[data-page="friends"] .topbar .search-form,
+  body[data-page="friends"] .topbar #nmMobileSearch,
+  body[data-page="friends"] .topbar .history-nav {
+    display: none !important;
+  }
+}
+
+/* Remove distracting scrollbar from chat composer textarea */
+.fr-composer-textarea {
+  height: 36px;
+  min-height: 36px;
+  max-height: 128px;
+  padding: 0.45rem 0.25rem;
+  box-sizing: border-box;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.fr-composer-textarea::-webkit-scrollbar {
+  display: none;
+}
+
+/* Draggable Mini-Pill Dock cursor, grip, and drag feedback */
+.nm-mini-dock {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  padding-left: 0.35rem;
+}
+.nm-mini-dock.is-dragging {
+  cursor: grabbing;
+  transition: none !important;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.68);
+  border-color: rgba(255, 255, 255, 0.26);
+}
+.nm-mini-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.28);
+  padding: 0 0.05rem 0 0.2rem;
+  flex-shrink: 0;
+  transition: color 0.15s ease;
+}
+.nm-mini-dock:hover .nm-mini-grip {
+  color: rgba(255, 255, 255, 0.55);
+}

@@ -1271,8 +1271,9 @@
       </div>
     </section>
 
-    <aside class="nm-mini-dock" id="nmMiniDock" aria-label="Pemutar mini" aria-hidden="true">
+    <aside class="nm-mini-dock" id="nmMiniDock" aria-label="Pemutar mini" aria-hidden="true" title="Geser untuk memindahkan posisi">
       <div class="nm-mini-prog" aria-hidden="true"><div class="nm-mini-prog-fill" id="nmMiniProg"></div></div>
+      <span class="nm-mini-grip" aria-hidden="true"><svg viewBox="0 0 12 20" width="10" height="16"><circle cx="3.5" cy="4.5" r="1.3" fill="currentColor"/><circle cx="8.5" cy="4.5" r="1.3" fill="currentColor"/><circle cx="3.5" cy="10" r="1.3" fill="currentColor"/><circle cx="8.5" cy="10" r="1.3" fill="currentColor"/><circle cx="3.5" cy="15.5" r="1.3" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.3" fill="currentColor"/></svg></span>
       <button type="button" class="nm-mini-cover-btn" id="nmMiniCoverBtn" aria-label="Tampilkan pemutar penuh">
         <div class="nm-mini-art" id="nmMiniArt"><span>♪</span></div>
       </button>
@@ -2002,6 +2003,8 @@
   });
 
   document.addEventListener('keydown', (e) => {
+    // Disable single-key music/fullscreen/search shortcuts on /teman so typing never triggers them by accident
+    if (document.body.dataset.page === 'friends') return;
     const tag = document.activeElement?.tagName || '';
     if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(tag)) {
       e.preventDefault();
@@ -3717,9 +3720,119 @@
     const next = !document.body.classList.contains('nm-player-mini');
     setMiniPlayer(next, true, { showGuide: next && isMobileViewport() });
   });
+  let miniJustDragged = false;
   $('#nmMiniExpandBtn')?.addEventListener('click', () => setMiniPlayer(false, true));
-  $('#nmMiniCoverBtn')?.addEventListener('click', () => setMiniPlayer(false, true));
-  $('#nmMiniMetaBtn')?.addEventListener('click', () => setMiniPlayer(false, true));
+  $('#nmMiniCoverBtn')?.addEventListener('click', () => {
+    if (miniJustDragged) return;
+    setMiniPlayer(false, true);
+  });
+  $('#nmMiniMetaBtn')?.addEventListener('click', () => {
+    if (miniJustDragged) return;
+    setMiniPlayer(false, true);
+  });
+
+  // Draggable Desktop Mini-Pill Dock with persisted position
+  const MINI_POS_KEY = 'nm-mini-dock-pos-v1';
+  const miniDockEl = $('#nmMiniDock');
+  if (miniDockEl) {
+    const clampDockPos = (left, top) => {
+      const rect = miniDockEl.getBoundingClientRect();
+      const w = rect.width || 300;
+      const h = rect.height || 50;
+      const pad = 12;
+      return {
+        left: Math.max(pad, Math.min(window.innerWidth - w - pad, left)),
+        top: Math.max(pad, Math.min(window.innerHeight - h - pad, top))
+      };
+    };
+
+    const applyDockPos = (pos) => {
+      if (!pos || typeof pos.left !== 'number' || typeof pos.top !== 'number') return;
+      const c = clampDockPos(pos.left, pos.top);
+      miniDockEl.style.left = `${c.left}px`;
+      miniDockEl.style.top = `${c.top}px`;
+      miniDockEl.style.right = 'auto';
+      miniDockEl.style.bottom = 'auto';
+    };
+
+    const resetDockPos = () => {
+      miniDockEl.style.left = '';
+      miniDockEl.style.top = '';
+      miniDockEl.style.right = '';
+      miniDockEl.style.bottom = '';
+      try { localStorage.removeItem(MINI_POS_KEY); } catch {}
+    };
+
+    try {
+      const savedPos = JSON.parse(localStorage.getItem(MINI_POS_KEY) || 'null');
+      if (savedPos && !isMobileViewport()) applyDockPos(savedPos);
+    } catch {}
+
+    let dActive = false;
+    let dPointerId = null;
+    let dStartX = 0;
+    let dStartY = 0;
+    let dOrigLeft = 0;
+    let dOrigTop = 0;
+    let dMoved = false;
+
+    miniDockEl.addEventListener('pointerdown', (e) => {
+      if (isMobileViewport() || e.button !== 0) return;
+      if (e.target.closest('.nm-mini-actions')) return;
+      const rect = miniDockEl.getBoundingClientRect();
+      dActive = true;
+      dPointerId = e.pointerId;
+      dStartX = e.clientX;
+      dStartY = e.clientY;
+      dOrigLeft = rect.left;
+      dOrigTop = rect.top;
+      dMoved = false;
+      try { miniDockEl.setPointerCapture(e.pointerId); } catch {}
+    });
+
+    miniDockEl.addEventListener('pointermove', (e) => {
+      if (!dActive || e.pointerId !== dPointerId) return;
+      const dx = e.clientX - dStartX;
+      const dy = e.clientY - dStartY;
+      if (!dMoved && Math.hypot(dx, dy) > 6) {
+        dMoved = true;
+        miniDockEl.classList.add('is-dragging');
+      }
+      if (dMoved) {
+        applyDockPos({ left: dOrigLeft + dx, top: dOrigTop + dy });
+      }
+    });
+
+    const endDockDrag = (e) => {
+      if (!dActive || (dPointerId !== null && e.pointerId !== dPointerId)) return;
+      dActive = false;
+      try { miniDockEl.releasePointerCapture(e.pointerId); } catch {}
+      miniDockEl.classList.remove('is-dragging');
+      if (dMoved) {
+        miniJustDragged = true;
+        setTimeout(() => { miniJustDragged = false; }, 160);
+        const rect = miniDockEl.getBoundingClientRect();
+        try { localStorage.setItem(MINI_POS_KEY, JSON.stringify({ left: Math.round(rect.left), top: Math.round(rect.top) })); } catch {}
+      }
+      dPointerId = null;
+      dMoved = false;
+    };
+
+    miniDockEl.addEventListener('pointerup', endDockDrag);
+    miniDockEl.addEventListener('pointercancel', endDockDrag);
+    miniDockEl.addEventListener('dblclick', (e) => {
+      if (e.target.closest('.nm-mini-actions')) return;
+      resetDockPos();
+      toast('Posisi mini player direset.');
+    });
+
+    window.addEventListener('resize', () => {
+      if (isMobileViewport()) return;
+      if (miniDockEl.style.left && miniDockEl.style.top) {
+        applyDockPos({ left: parseFloat(miniDockEl.style.left), top: parseFloat(miniDockEl.style.top) });
+      }
+    });
+  }
   $('#nmMiniPP')?.addEventListener('click', () => $('#nmPP')?.click());
   $('#nmMiniNext')?.addEventListener('click', () => $('#nmNext')?.click());
   $('#nmMobileSwipeZone')?.addEventListener('click', () => setMiniPlayer(false, true));

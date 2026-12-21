@@ -1095,6 +1095,9 @@
             renderMessages(false);
           } else if (state.selectMode) {
             exitSelectMode();
+          } else if (state.replyTo) {
+            state.replyTo = null;
+            replyBar.hidden = true;
           }
         }
       });
@@ -1860,8 +1863,11 @@
       songPickerClose.addEventListener('click', () => { songPicker.hidden = true; });
 
       function resizeComposerInput() {
-        msgInput.style.height = 'auto';
-        msgInput.style.height = `${Math.min(msgInput.scrollHeight, 128)}px`;
+        msgInput.style.height = '36px';
+        const sh = msgInput.scrollHeight;
+        const nextH = Math.max(36, Math.min(sh, 128));
+        msgInput.style.height = `${nextH}px`;
+        msgInput.style.overflowY = sh > 128 ? 'auto' : 'hidden';
       }
 
       msgInput.addEventListener('input', () => {
