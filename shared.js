@@ -1206,6 +1206,7 @@
           <a href="/">Beranda</a>
           <a href="/artis">Artis</a>
           <a href="/statistik">Statistik</a>
+          <a href="/changelog">Changelog</a>
           <a href="/pengaturan">Pengaturan</a>
           <a href="#main-content">Ke atas</a>
         </nav>
@@ -6760,7 +6761,7 @@
   let navAbort = null;
   let navSeq = 0;
 
-  const SOFT_ROUTES_RE = /^\/(?:(?:index|cari|artis|playlist|pengaturan|profil|terbaru|statistik)(?:\.html)?)?$/i;
+  const SOFT_ROUTES_RE = /^\/(?:(?:index|cari|artis|playlist|pengaturan|profil|terbaru|statistik|changelog)(?:\.html)?)?$/i;
 
   function syncSidebarActive(nextPage, targetUrl) {
     const u = new URL(targetUrl, window.location.origin);

@@ -62,16 +62,47 @@
               <button type="button" class="hero-dot" data-slide="1" aria-label="Banner 2" aria-selected="false"></button>
               <button type="button" class="hero-dot" data-slide="2" aria-label="Banner 3" aria-selected="false"></button>
             </div>
-            <div class="hero-content">
-              <h1 class="hero-title">NeyhraMusic v1.0 telah rilis</h1>
-              <div class="hero-bottom">
-                <p class="hero-subtitle">Putar rilisan baru, tangga lagu, mood, dan pencarian lagu langsung dalam satu aplikasi.</p>
-                <div class="hero-actions">
-                  <button type="button" class="btn btn-primary btn-pill" id="listenBtn">
-                    <svg aria-hidden="true" viewBox="0 0 24 24"><path class="f" d="M8 5.5v13l11-6.5z"/></svg>
-                    <span>Dengarkan Musik</span>
-                  </button>
-                  <a class="btn btn-secondary btn-pill" id="heroArtistLink" href="/profil?user=neyhra">Lihat Profil Neyhra</a>
+            <div class="hero-content hero-content--slides" id="heroContentSlides">
+              <!-- Slide 1: Rilis Utama -->
+              <div class="hero-panel is-active" data-hero-panel="0" aria-hidden="false">
+                <h1 class="hero-title">NeyhraMusic v1.3 telah rilis</h1>
+                <div class="hero-bottom">
+                  <p class="hero-subtitle">Putar rilisan baru, tangga lagu, mood, dan pencarian lagu langsung dalam satu aplikasi.</p>
+                  <div class="hero-actions">
+                    <button type="button" class="btn btn-primary btn-pill" id="listenBtn">
+                      <svg aria-hidden="true" viewBox="0 0 24 24"><path class="f" d="M8 5.5v13l11-6.5z"/></svg>
+                      <span>Dengarkan Musik</span>
+                    </button>
+                    <a class="btn btn-secondary btn-pill" id="heroArtistLink" href="/profil?user=neyhra">Lihat Profil Neyhra</a>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Slide 2: Changelog v1.1 - v1.3 -->
+              <div class="hero-panel" data-hero-panel="1" aria-hidden="true">
+                <h2 class="hero-title">Apa yang Baru di v1.1 &ndash; v1.3?</h2>
+                <div class="hero-bottom">
+                  <p class="hero-subtitle">Lirik per kata, lirik video, playlist kolaborasi, tema baru, hingga limit import playlist yang lebih besar. Lihat seluruh pembaruannya di sini.</p>
+                  <div class="hero-actions">
+                    <a class="btn btn-primary btn-pill" href="/changelog">
+                      <span>Baca Selengkapnya</span>
+                      <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M5 12h14"/><path class="s" d="M13 6l6 6-6 6"/></svg>
+                    </a>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Slide 3: Statistik & Leaderboard -->
+              <div class="hero-panel" data-hero-panel="2" aria-hidden="true">
+                <h2 class="hero-title">Intip Statistik &amp; Leaderboard Kamu</h2>
+                <div class="hero-bottom">
+                  <p class="hero-subtitle">Lacak total waktu dengar, artis dan lagu paling sering diputar, streak harian, serta posisimu di peringkat pendengar global.</p>
+                  <div class="hero-actions">
+                    <a class="btn btn-primary btn-pill" href="/statistik">
+                      <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M4 20V10"/><path class="s" d="M10 20V4"/><path class="s" d="M16 20v-7"/><path class="s" d="M22 20H2"/></svg>
+                      <span>Lihat Statistik</span>
+                    </a>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1012,6 +1043,7 @@
       /* Hero Banner Auto-Rotator (interval configurable in Pengaturan) */
       (function initHeroRotator() {
         const slides = Array.from(document.querySelectorAll('#heroSlides .hero-slide'));
+        const panels = Array.from(document.querySelectorAll('#heroContentSlides .hero-panel'));
         const dots = Array.from(document.querySelectorAll('#heroDots .hero-dot'));
         if (!slides.length) return;
         let currentSlide = 0;
@@ -1020,6 +1052,11 @@
         function setSlide(idx) {
           currentSlide = ((idx % slides.length) + slides.length) % slides.length;
           slides.forEach((img, i) => img.classList.toggle('is-active', i === currentSlide));
+          panels.forEach((panel, i) => {
+            const active = i === currentSlide;
+            panel.classList.toggle('is-active', active);
+            panel.setAttribute('aria-hidden', String(!active));
+          });
           dots.forEach((dot, i) => {
             dot.classList.toggle('is-active', i === currentSlide);
             dot.setAttribute('aria-selected', String(i === currentSlide));
@@ -1031,7 +1068,14 @@
           rotateTimer = null;
           const sec = Number(NM.getPrefs().bannerInterval ?? 8);
           if (sec > 0) {
-            rotateTimer = setInterval(() => setSlide(currentSlide + 1), sec * 1000);
+            rotateTimer = setInterval(() => {
+              if (!document.body.contains(slides[0])) {
+                clearInterval(rotateTimer);
+                rotateTimer = null;
+                return;
+              }
+              setSlide(currentSlide + 1);
+            }, sec * 1000);
           }
         }
 
@@ -1043,6 +1087,7 @@
         });
 
         document.addEventListener('nm:prefs', restartTimer);
+        setSlide(0);
         restartTimer();
       })();
 

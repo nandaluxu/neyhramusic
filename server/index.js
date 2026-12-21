@@ -1644,7 +1644,7 @@ app.use((req, res, next) => {
     if (/^\/index\.html$/i.test(req.path)) {
       return res.redirect(301, '/' + qs);
     }
-    const cleanMatch = req.path.match(/^\/(cari|artis|playlist|pengaturan|profil|terbaru|embed|statistik)\.html$/i);
+    const cleanMatch = req.path.match(/^\/(cari|artis|playlist|pengaturan|profil|terbaru|embed|statistik|changelog)\.html$/i);
     if (cleanMatch) {
       return res.redirect(301, '/' + cleanMatch[1].toLowerCase() + qs);
     }
@@ -1664,7 +1664,8 @@ const HTML_PAGES = new Map([
   ['/profil', 'profil.html'],
   ['/statistik', 'statistik.html'],
   ['/terbaru', 'terbaru.html'],
-  ['/embed', 'embed.html']
+  ['/embed', 'embed.html'],
+  ['/changelog', 'changelog.html']
 ]);
 
 const htmlTemplateCache = new Map();
