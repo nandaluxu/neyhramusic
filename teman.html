@@ -1,0 +1,1109 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="color-scheme" content="dark">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Teman &amp; Pesan · NeyhraMusic</title>
+  <meta name="description" content="Saling follow untuk berteman, lihat lagu yang sedang diputar teman, bagikan lagu, dan ngobrol langsung secara real-time di NeyhraMusic.">
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="icon" type="image/png" href="/assets/logo.png">
+  <link rel="apple-touch-icon" href="/assets/logo.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>try{var p=JSON.parse(localStorage.getItem("nm-prefs-v1")||"{}");if(p.theme&&p.theme!=="monochrome")document.documentElement.setAttribute("data-theme",p.theme);}catch(e){}</script>
+  <link rel="stylesheet" href="/shared.css">
+</head>
+<body data-page="friends">
+  <div class="app">
+    <aside class="rail" id="nmRail" aria-label="Menu samping"></aside>
+
+    <div class="workspace" id="nmWorkspace">
+      <main class="page-main page-main--friends" id="main-content">
+        <!-- LOGIN REQUIRED GATE -->
+        <section class="fr-gate" id="frLoginGate" hidden>
+          <div class="fr-gate-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path class="s" d="M22 2L11 13"/><path class="s" d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+          </div>
+          <h1>Teman &amp; Pesan</h1>
+          <p>Masuk ke akun NeyhraMusic untuk saling follow dengan teman, melihat lagu yang sedang mereka putar, dan mengirim pesan real-time.</p>
+          <button type="button" class="btn btn-primary btn-pill" id="frLoginBtn">Masuk Sekarang</button>
+        </section>
+
+        <!-- MAIN IG-STYLE SPLIT WORKSPACE -->
+        <div class="fr-shell" id="frShell" hidden>
+          <!-- LEFT COLUMN: FRIENDS, TABS, SEARCH, NOTES/ACTIVITY, THREAD LIST -->
+          <aside class="fr-sidebar" aria-label="Daftar teman dan percakapan">
+            <div class="fr-side-head">
+              <div class="fr-me-title">
+                <strong id="frMyHandle">Teman</strong>
+                <span class="fr-ws-pill" id="frWsStatus" title="Status koneksi real-time">
+                  <span class="fr-ws-dot"></span>
+                  <span id="frWsLabel">Menghubungkan</span>
+                </span>
+              </div>
+              <button type="button" class="icon-control fr-find-btn" id="frFocusSearchBtn" title="Cari pengguna untuk diikuti" aria-label="Cari pengguna">
+                <svg viewBox="0 0 24 24"><path class="s" d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle class="s" cx="8.5" cy="7" r="4"/><path class="s" d="M20 8v6M23 11h-6"/></svg>
+              </button>
+            </div>
+
+            <div class="fr-tabs" role="tablist" aria-label="Kategori hubungan">
+              <button type="button" class="fr-tab is-active" role="tab" aria-selected="true" data-fr-tab="friends">
+                <span>Teman</span>
+                <span class="fr-tab-count" id="frCountFriends">0</span>
+              </button>
+              <button type="button" class="fr-tab" role="tab" aria-selected="false" data-fr-tab="following">
+                <span>Mengikuti</span>
+                <span class="fr-tab-count" id="frCountFollowing">0</span>
+              </button>
+              <button type="button" class="fr-tab" role="tab" aria-selected="false" data-fr-tab="followers">
+                <span>Pengikut</span>
+                <span class="fr-tab-count" id="frCountFollowers">0</span>
+              </button>
+            </div>
+
+            <div class="fr-search-wrap">
+              <svg class="fr-search-ico" aria-hidden="true" viewBox="0 0 24 24"><circle class="s" cx="11" cy="11" r="7"/><path class="s" d="M20 20l-3.5-3.5"/></svg>
+              <input type="search" class="fr-search-input" id="frSearchInput" placeholder="Cari teman, @handle, atau ID akun..." autocomplete="off">
+            </div>
+
+            <!-- IG-STYLE NOTES & LIVE LISTENING ACTIVITY ROW -->
+            <div class="fr-notes-strip" id="frNotesStrip" aria-label="Aktivitas mendengarkan dan catatan"></div>
+
+            <!-- LIST BODY (Friends / Following / Followers / Search Results) -->
+            <div class="fr-list" id="frList"></div>
+          </aside>
+
+          <!-- RIGHT COLUMN: CHAT PANEL -->
+          <section class="fr-chat" id="frChatPane" aria-label="Ruang percakapan">
+            <!-- EMPTY STATE (IG DM Style) -->
+            <div class="fr-empty" id="frChatEmpty">
+              <div class="fr-empty-ring" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path class="s" d="M22 2L11 13"/><path class="s" d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+              </div>
+              <h2>Pesan Kamu</h2>
+              <p>Saling follow dengan teman di NeyhraMusic untuk langsung mengobrol, melihat lagu yang sedang mereka putar, dan berbagi lagu.</p>
+              <button type="button" class="btn btn-primary btn-pill" id="frEmptyFindBtn">Cari Teman</button>
+            </div>
+
+            <!-- ACTIVE CONVERSATION -->
+            <div class="fr-convo" id="frConvo" hidden>
+              <header class="fr-convo-head">
+                <button type="button" class="icon-control fr-back-mobile" id="frBackMobile" aria-label="Kembali ke daftar teman">
+                  <svg viewBox="0 0 24 24"><path class="s" d="M19 12H5"/><path class="s" d="M11 6l-6 6 6 6"/></svg>
+                </button>
+                <a class="fr-peer-link" id="frPeerProfileLink" href="/profil">
+                  <div class="fr-avatar-wrap">
+                    <div class="fr-avatar" id="frPeerAvatar">N</div>
+                    <span class="fr-online-dot" id="frPeerOnlineDot" hidden></span>
+                  </div>
+                  <div class="fr-peer-meta">
+                    <strong id="frPeerName">Teman</strong>
+                    <span id="frPeerStatus">Offline</span>
+                  </div>
+                </a>
+                <div class="fr-convo-actions">
+                  <button type="button" class="btn btn-secondary btn-pill fr-listen-along-btn" id="frListenAlongBtn" hidden>
+                    <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14"><path class="f" d="M8 5.5v13l11-6.5z"/></svg>
+                    <span>Ikut Putar</span>
+                  </button>
+                </div>
+              </header>
+
+              <div class="fr-messages" id="frMessages"></div>
+
+              <div class="fr-typing-row" id="frTypingRow" hidden>
+                <span id="frTypingText">Sedang mengetik...</span>
+              </div>
+
+              <!-- REPLY BANNER -->
+              <div class="fr-reply-bar" id="frReplyBar" hidden>
+                <div class="fr-reply-copy">
+                  <span class="fr-reply-who" id="frReplyWho">Membalas</span>
+                  <span class="fr-reply-preview" id="frReplyPreview"></span>
+                </div>
+                <button type="button" class="icon-control" id="frReplyCancel" aria-label="Batal membalas">
+                  <svg viewBox="0 0 24 24" width="15" height="15"><path class="s" d="M18 6L6 18M6 6l12 12"/></svg>
+                </button>
+              </div>
+
+              <!-- SONG SHARE PICKER POPOVER -->
+              <div class="fr-song-picker" id="frSongPicker" hidden>
+                <div class="fr-song-picker-head">
+                  <strong>Bagikan Lagu</strong>
+                  <button type="button" class="fr-picker-close" id="frSongPickerClose" aria-label="Tutup">&times;</button>
+                </div>
+                <div class="fr-song-picker-list" id="frSongPickerList"></div>
+              </div>
+
+              <!-- COMPOSER (IG Pill Bar) -->
+              <form class="fr-composer" id="frComposerForm">
+                <button type="button" class="fr-composer-ico" id="frShareSongBtn" title="Bagikan lagu ke chat" aria-label="Bagikan lagu">
+                  <svg viewBox="0 0 24 24"><path class="s" d="M9 18V5l12-2v13"/><circle class="s" cx="6" cy="18" r="3"/><circle class="s" cx="18" cy="16" r="3"/></svg>
+                </button>
+                <input type="text" class="fr-composer-input" id="frMsgInput" placeholder="Kirim pesan..." maxlength="1000" autocomplete="off">
+                <button type="submit" class="fr-send-btn" id="frSendBtn" aria-label="Kirim pesan">Kirim</button>
+              </form>
+            </div>
+          </section>
+        </div>
+
+        <!-- NOTE DIALOG -->
+        <dialog class="nm-dialog" id="frNoteDialog" aria-labelledby="frNoteTitle">
+          <div class="dialog-head">
+            <h2 id="frNoteTitle">Catatan Musik (24 Jam)</h2>
+            <button type="button" class="icon-control" id="frNoteClose" aria-label="Tutup">&times;</button>
+          </div>
+          <form id="frNoteForm" class="fr-note-form">
+            <label class="field-label" for="frNoteInput">Tulis catatan singkat (maks. 60 karakter)</label>
+            <input type="text" id="frNoteInput" class="text-input" maxlength="60" placeholder="Lagi galau nih, rekomen lagu dong..." autocomplete="off">
+            <label class="fr-note-check" id="frNoteTrackWrap">
+              <input type="checkbox" id="frNoteAttachTrack" checked>
+              <span id="frNoteTrackLabel">Sertakan lagu yang sedang diputar</span>
+            </label>
+            <div class="dialog-actions">
+              <button type="button" class="btn btn-secondary" id="frNoteClearBtn">Hapus Catatan</button>
+              <button type="submit" class="btn btn-primary">Bagikan</button>
+            </div>
+          </form>
+        </dialog>
+      </main>
+    </div>
+  </div>
+
+  <script src="/api.js" defer></script>
+  <script src="/shared.js" defer></script>
+  <script>
+    window.addEventListener('DOMContentLoaded', () => {
+      const gateEl = document.getElementById('frLoginGate');
+      const loginBtn = document.getElementById('frLoginBtn');
+      const shellEl = document.getElementById('frShell');
+      const myHandleEl = document.getElementById('frMyHandle');
+      const wsStatusEl = document.getElementById('frWsStatus');
+      const wsLabelEl = document.getElementById('frWsLabel');
+      const tabs = Array.from(document.querySelectorAll('[data-fr-tab]'));
+      const countFriendsEl = document.getElementById('frCountFriends');
+      const countFollowingEl = document.getElementById('frCountFollowing');
+      const countFollowersEl = document.getElementById('frCountFollowers');
+      const searchInput = document.getElementById('frSearchInput');
+      const notesStrip = document.getElementById('frNotesStrip');
+      const listEl = document.getElementById('frList');
+      const chatEmpty = document.getElementById('frChatEmpty');
+      const convoEl = document.getElementById('frConvo');
+      const backMobileBtn = document.getElementById('frBackMobile');
+      const peerLink = document.getElementById('frPeerProfileLink');
+      const peerAvatar = document.getElementById('frPeerAvatar');
+      const peerOnlineDot = document.getElementById('frPeerOnlineDot');
+      const peerNameEl = document.getElementById('frPeerName');
+      const peerStatusEl = document.getElementById('frPeerStatus');
+      const listenAlongBtn = document.getElementById('frListenAlongBtn');
+      const messagesEl = document.getElementById('frMessages');
+      const typingRow = document.getElementById('frTypingRow');
+      const typingText = document.getElementById('frTypingText');
+      const replyBar = document.getElementById('frReplyBar');
+      const replyWho = document.getElementById('frReplyWho');
+      const replyPreview = document.getElementById('frReplyPreview');
+      const replyCancelBtn = document.getElementById('frReplyCancel');
+      const songPicker = document.getElementById('frSongPicker');
+      const songPickerList = document.getElementById('frSongPickerList');
+      const songPickerClose = document.getElementById('frSongPickerClose');
+      const shareSongBtn = document.getElementById('frShareSongBtn');
+      const composerForm = document.getElementById('frComposerForm');
+      const msgInput = document.getElementById('frMsgInput');
+      const noteDialog = document.getElementById('frNoteDialog');
+      const noteForm = document.getElementById('frNoteForm');
+      const noteInput = document.getElementById('frNoteInput');
+      const noteAttachTrack = document.getElementById('frNoteAttachTrack');
+      const noteTrackLabel = document.getElementById('frNoteTrackLabel');
+      const noteClearBtn = document.getElementById('frNoteClearBtn');
+
+      let state = {
+        me: null,
+        friends: [],
+        following: [],
+        followers: [],
+        myNote: null,
+        activeTab: 'friends',
+        searchResults: null,
+        activeFriendKey: '',
+        messages: [],
+        replyTo: null,
+        typingPeers: new Map()
+      };
+
+      let ws = null;
+      let wsConnected = false;
+      let wsRetryTimer = null;
+      let fallbackPollTimer = null;
+      let searchTimer = null;
+      let typingStopTimer = null;
+      let isTypingSent = false;
+
+      function authHeaders(extra = {}) {
+        const base = NM.getStatsAuthHeaders ? NM.getStatsAuthHeaders() : {};
+        return { 'Content-Type': 'application/json', ...base, ...extra };
+      }
+
+      async function apiFetch(url, opts = {}) {
+        const res = await fetch(url, {
+          credentials: 'include',
+          ...opts,
+          headers: authHeaders(opts.headers || {})
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.success === false) {
+          const err = new Error(data.error || `HTTP ${res.status}`);
+          err.status = res.status;
+          throw err;
+        }
+        return data;
+      }
+
+      function fmtRelTime(ts) {
+        if (!ts) return '';
+        const diff = Math.max(0, Math.floor((Date.now() - Number(ts)) / 1000));
+        if (diff < 45) return 'baru saja';
+        if (diff < 3600) return `${Math.floor(diff / 60)}m`;
+        if (diff < 86400) return `${Math.floor(diff / 3600)}j`;
+        return `${Math.floor(diff / 86400)}h`;
+      }
+
+      function fmtClock(ts) {
+        if (!ts) return '';
+        try {
+          return new Date(ts).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+        } catch {
+          return '';
+        }
+      }
+
+      function fmtDateLabel(ts) {
+        if (!ts) return '';
+        try {
+          return new Date(ts).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+        } catch {
+          return '';
+        }
+      }
+
+      function avatarHtml(user, sizeCls = '') {
+        const init = NM.esc((user?.name?.[0] || 'N').toUpperCase());
+        if (user?.avatar) {
+          return `<div class="fr-avatar ${sizeCls}"><img src="${NM.esc(user.avatar)}" alt="${NM.esc(user.name || '')}" loading="lazy" referrerpolicy="no-referrer"></div>`;
+        }
+        return `<div class="fr-avatar ${sizeCls}">${init}</div>`;
+      }
+
+      function setWsBadge(mode, label) {
+        if (!wsStatusEl || !wsLabelEl) return;
+        wsStatusEl.dataset.state = mode;
+        wsLabelEl.textContent = label;
+      }
+
+      function getActiveFriend() {
+        return state.friends.find((f) => f.userKey === state.activeFriendKey) || null;
+      }
+
+      /* ---------- Render Notes & Listening Activity Strip ---------- */
+      function renderNotesStrip() {
+        if (!notesStrip || !state.me) return;
+        const np = NM.getNowPlaying ? NM.getNowPlaying() : null;
+        const myBubbleText = state.myNote?.text || (np?.playing && np?.track?.t ? np.track.t : 'Catatan kamu...');
+        const myHasTrack = Boolean(state.myNote?.track?.t || (np?.playing && np?.track?.t));
+
+        const items = [];
+        items.push(`
+          <button type="button" class="fr-note-item fr-note-item--self" id="frMyNoteBtn">
+            <div class="fr-note-bubble ${myHasTrack ? 'has-track' : ''}">
+              ${myHasTrack ? '<span class="fr-eq" aria-hidden="true"><i></i><i></i><i></i></span>' : ''}
+              <span class="fr-note-txt">${NM.esc(myBubbleText)}</span>
+            </div>
+            ${avatarHtml(state.me, 'fr-avatar--lg')}
+            <span class="fr-note-name">Catatanmu</span>
+          </button>
+        `);
+
+        // Friends with live listening activity OR active note
+        const activeFriends = state.friends.filter((f) => (f.presence?.playing && f.presence?.track?.t) || f.note?.text || f.note?.track?.t);
+        for (const f of activeFriends) {
+          const liveTrack = f.presence?.playing && f.presence?.track?.t ? f.presence.track : null;
+          const track = liveTrack || f.note?.track || null;
+          const noteTxt = f.note?.text || '';
+          const titleLine = track ? track.t : noteTxt;
+          const subLine = track ? (noteTxt || track.a) : '';
+          items.push(`
+            <button type="button" class="fr-note-item" data-note-friend="${NM.esc(f.userKey)}">
+              <div class="fr-note-bubble ${track ? 'has-track' : ''}">
+                ${track ? '<span class="fr-eq" aria-hidden="true"><i></i><i></i><i></i></span>' : ''}
+                <span class="fr-note-txt">${NM.esc(titleLine)}</span>
+                ${subLine ? `<span class="fr-note-sub">${NM.esc(subLine)}</span>` : ''}
+              </div>
+              <div class="fr-avatar-wrap">
+                ${avatarHtml(f, 'fr-avatar--lg')}
+                ${f.presence?.online ? '<span class="fr-online-dot"></span>' : ''}
+              </div>
+              <span class="fr-note-name">${NM.esc(f.name)}</span>
+            </button>
+          `);
+        }
+
+        notesStrip.innerHTML = items.join('');
+        notesStrip.querySelector('#frMyNoteBtn')?.addEventListener('click', openNoteDialog);
+        notesStrip.querySelectorAll('[data-note-friend]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const fk = btn.dataset.noteFriend;
+            const f = state.friends.find((x) => x.userKey === fk);
+            if (!f) return;
+            openChat(fk);
+          });
+        });
+      }
+
+      /* ---------- Render Left List (Friends / Following / Followers / Search) ---------- */
+      function renderList() {
+        countFriendsEl.textContent = String(state.friends.length);
+        countFollowingEl.textContent = String(state.following.length);
+        countFollowersEl.textContent = String(state.followers.length);
+
+        const q = (searchInput.value || '').trim();
+        if (q.length >= 2 && Array.isArray(state.searchResults)) {
+          if (!state.searchResults.length) {
+            listEl.innerHTML = `<div class="fr-list-empty">Tidak ada pengguna yang cocok dengan "${NM.esc(q)}".</div>`;
+            return;
+          }
+          listEl.innerHTML =
+            `<div class="fr-list-label">Hasil Pencarian Pengguna</div>` +
+            state.searchResults
+              .map((u) => {
+                const btnHtml = u.isFriend
+                  ? `<button type="button" class="btn btn-secondary fr-mini-btn" data-open-chat="${NM.esc(u.userKey)}">Chat</button>`
+                  : u.isFollowing
+                  ? `<button type="button" class="btn btn-secondary fr-mini-btn" data-unfollow="${NM.esc(u.userKey)}">Mengikuti</button>`
+                  : `<button type="button" class="btn btn-primary fr-mini-btn" data-follow="${NM.esc(u.userKey)}">${u.followsMe ? 'Ikuti Balik' : 'Ikuti'}</button>`;
+                const sub = u.isFriend
+                  ? 'Saling follow · Teman'
+                  : u.followsMe
+                  ? 'Mengikuti kamu'
+                  : u.handle
+                  ? `@${u.handle}`
+                  : u.accountId
+                  ? `ID: ${u.accountId}`
+                  : 'Pengguna NeyhraMusic';
+                return `
+                  <div class="fr-user-row">
+                    <a class="fr-user-row-main" href="/profil?user=${encodeURIComponent(u.handle || u.accountId || '')}">
+                      ${avatarHtml(u)}
+                      <div class="fr-row-copy">
+                        <strong>${NM.esc(u.name)}</strong>
+                        <span>${NM.esc(sub)}</span>
+                      </div>
+                    </a>
+                    ${btnHtml}
+                  </div>`;
+              })
+              .join('');
+          bindListActions();
+          return;
+        }
+
+        if (state.activeTab === 'friends') {
+          const filtered = q
+            ? state.friends.filter((f) => f.name.toLowerCase().includes(q.toLowerCase()) || (f.handle || '').toLowerCase().includes(q.toLowerCase()))
+            : state.friends;
+          if (!filtered.length) {
+            listEl.innerHTML = `<div class="fr-list-empty">Belum ada teman yang saling follow. Cari @handle atau ID akun temanmu di kotak pencarian atas lalu saling follow.</div>`;
+            return;
+          }
+          listEl.innerHTML = filtered
+            .map((f) => {
+              const active = f.userKey === state.activeFriendKey;
+              const liveTrack = f.presence?.playing && f.presence?.track?.t ? f.presence.track : null;
+              let preview = 'Mulai obrolan baru';
+              if (f.lastMessage) {
+                const prefix = f.lastMessage.fromKey === state.me?.userKey ? 'Kamu: ' : '';
+                preview = f.lastMessage.track
+                  ? `${prefix}Membagikan lagu · ${f.lastMessage.track.t}`
+                  : `${prefix}${f.lastMessage.text}`;
+              } else if (liveTrack) {
+                preview = `Sedang memutar · ${liveTrack.t}`;
+              }
+              const timeStr = f.lastMessage?.createdAt ? fmtRelTime(f.lastMessage.createdAt) : '';
+              return `
+                <button type="button" class="fr-thread ${active ? 'is-active' : ''} ${f.unreadCount > 0 ? 'has-unread' : ''}" data-open-chat="${NM.esc(f.userKey)}">
+                  <div class="fr-avatar-wrap">
+                    ${avatarHtml(f)}
+                    ${f.presence?.online ? '<span class="fr-online-dot"></span>' : ''}
+                  </div>
+                  <div class="fr-row-copy">
+                    <div class="fr-row-top">
+                      <strong>${NM.esc(f.name)}</strong>
+                      ${timeStr ? `<span class="fr-row-time">${NM.esc(timeStr)}</span>` : ''}
+                    </div>
+                    <div class="fr-row-sub">${NM.esc(preview)}</div>
+                  </div>
+                  ${f.unreadCount > 0 ? '<span class="fr-unread-dot" aria-label="Pesan belum dibaca"></span>' : ''}
+                </button>`;
+            })
+            .join('');
+          bindListActions();
+          return;
+        }
+
+        if (state.activeTab === 'following') {
+          if (!state.following.length) {
+            listEl.innerHTML = `<div class="fr-list-empty">Tidak ada permintaan follow tertunda. Pengguna yang sudah saling follow otomatis masuk ke tab <strong>Teman</strong>.</div>`;
+            return;
+          }
+          listEl.innerHTML = state.following
+            .map(
+              (u) => `
+              <div class="fr-user-row">
+                <a class="fr-user-row-main" href="/profil?user=${encodeURIComponent(u.handle || u.accountId || '')}">
+                  ${avatarHtml(u)}
+                  <div class="fr-row-copy">
+                    <strong>${NM.esc(u.name)}</strong>
+                    <span>Menunggu diikuti balik</span>
+                  </div>
+                </a>
+                <button type="button" class="btn btn-secondary fr-mini-btn" data-unfollow="${NM.esc(u.userKey)}">Batal</button>
+              </div>`
+            )
+            .join('');
+          bindListActions();
+          return;
+        }
+
+        // Followers tab (1-click Ikuti Balik -> instant friend!)
+        if (!state.followers.length) {
+          listEl.innerHTML = `<div class="fr-list-empty">Belum ada pengikut baru. Bagikan link profilmu agar teman bisa mengikuti kamu.</div>`;
+          return;
+        }
+        listEl.innerHTML = state.followers
+          .map(
+            (u) => `
+            <div class="fr-user-row">
+              <a class="fr-user-row-main" href="/profil?user=${encodeURIComponent(u.handle || u.accountId || '')}">
+                ${avatarHtml(u)}
+                <div class="fr-row-copy">
+                  <strong>${NM.esc(u.name)}</strong>
+                  <span>Mengikuti kamu</span>
+                </div>
+              </a>
+              <button type="button" class="btn btn-primary fr-mini-btn" data-follow="${NM.esc(u.userKey)}">Ikuti Balik</button>
+            </div>`
+          )
+          .join('');
+        bindListActions();
+      }
+
+      function bindListActions() {
+        listEl.querySelectorAll('[data-open-chat]').forEach((btn) => {
+          btn.addEventListener('click', () => openChat(btn.dataset.openChat));
+        });
+        listEl.querySelectorAll('[data-follow]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            try {
+              const res = await apiFetch('/api/friends/follow', {
+                method: 'POST',
+                body: JSON.stringify({ targetKey: btn.dataset.follow })
+              });
+              NM.toast?.(res.isFriend ? 'Sekarang kalian berteman! Langsung bisa chat.' : 'Berhasil mengikuti pengguna.');
+              await loadOverview();
+              if (searchInput.value.trim().length >= 2) await runUserSearch(searchInput.value.trim());
+            } catch (e) {
+              NM.toast?.(e.message || 'Gagal mengikuti');
+              btn.disabled = false;
+            }
+          });
+        });
+        listEl.querySelectorAll('[data-unfollow]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            try {
+              await apiFetch('/api/friends/unfollow', {
+                method: 'POST',
+                body: JSON.stringify({ targetKey: btn.dataset.unfollow })
+              });
+              NM.toast?.('Berhenti mengikuti.');
+              await loadOverview();
+              if (searchInput.value.trim().length >= 2) await runUserSearch(searchInput.value.trim());
+            } catch (e) {
+              NM.toast?.(e.message || 'Gagal membatalkan follow');
+              btn.disabled = false;
+            }
+          });
+        });
+      }
+
+      /* ---------- Render Active Chat Header & Messages ---------- */
+      function renderPeerHeader() {
+        const f = getActiveFriend();
+        if (!f) return;
+        peerNameEl.textContent = f.name;
+        peerLink.setAttribute('href', `/profil?user=${encodeURIComponent(f.handle || f.accountId || '')}`);
+        if (f.avatar) {
+          peerAvatar.innerHTML = `<img src="${NM.esc(f.avatar)}" alt="${NM.esc(f.name)}" referrerpolicy="no-referrer">`;
+        } else {
+          peerAvatar.textContent = (f.name[0] || 'N').toUpperCase();
+        }
+        peerOnlineDot.hidden = !f.presence?.online;
+        const liveTrack = f.presence?.playing && f.presence?.track?.t ? f.presence.track : null;
+        if (liveTrack) {
+          peerStatusEl.textContent = `Sedang memutar: ${liveTrack.t}${liveTrack.a ? ` — ${liveTrack.a}` : ''}`;
+          listenAlongBtn.hidden = false;
+        } else if (f.presence?.online) {
+          peerStatusEl.textContent = 'Online';
+          listenAlongBtn.hidden = true;
+        } else {
+          peerStatusEl.textContent = f.presence?.lastSeen ? `Aktif ${fmtRelTime(f.presence.lastSeen)} lalu` : 'Offline';
+          listenAlongBtn.hidden = true;
+        }
+      }
+
+      function renderMessages(scrollBottom = true) {
+        const f = getActiveFriend();
+        if (!f) return;
+        if (!state.messages.length) {
+          messagesEl.innerHTML = `
+            <div class="fr-msg-intro">
+              ${avatarHtml(f, 'fr-avatar--xl')}
+              <strong>${NM.esc(f.name)}</strong>
+              <span>Kalian sudah saling follow di NeyhraMusic. Kirim sapaan atau bagikan lagu favoritmu!</span>
+            </div>`;
+          return;
+        }
+
+        let lastTs = 0;
+        let lastMineIdx = -1;
+        state.messages.forEach((m, i) => {
+          if (m.fromKey === state.me?.userKey) lastMineIdx = i;
+        });
+
+        const html = state.messages
+          .map((m, idx) => {
+            const mine = m.fromKey === state.me?.userKey;
+            const sep =
+              idx === 0 || m.createdAt - lastTs > 15 * 60 * 1000
+                ? `<div class="fr-time-sep">${NM.esc(fmtDateLabel(m.createdAt))}</div>`
+                : '';
+            lastTs = m.createdAt;
+
+            const replyHtml = m.replyTo
+              ? `<div class="fr-bubble-reply"><span>${NM.esc(m.replyTo.fromName || 'Balasan')}</span><p>${NM.esc(m.replyTo.text || (m.replyTo.trackTitle ? `Lagu: ${m.replyTo.trackTitle}` : ''))}</p></div>`
+              : '';
+
+            const trackHtml = m.track
+              ? `<div class="fr-track-card">
+                  <div class="fr-track-art">${m.track.img ? `<img src="${NM.esc(m.track.img)}" alt="" referrerpolicy="no-referrer">` : '<span>♪</span>'}</div>
+                  <div class="fr-track-meta">
+                    <strong>${NM.esc(m.track.t)}</strong>
+                    <span>${NM.esc(m.track.a || 'NeyhraMusic')}</span>
+                  </div>
+                  <button type="button" class="fr-track-play" data-play-msg="${NM.esc(m.id)}" aria-label="Putar ${NM.esc(m.track.t)}">
+                    <svg viewBox="0 0 24 24"><path class="f" d="M8 5.5v13l11-6.5z"/></svg>
+                  </button>
+                </div>`
+              : '';
+
+            const seenHtml = mine && idx === lastMineIdx && m.seenAt ? '<div class="fr-seen">Dilihat</div>' : '';
+
+            return `
+              ${sep}
+              <div class="fr-msg-row ${mine ? 'is-mine' : 'is-theirs'}">
+                ${!mine ? avatarHtml(f, 'fr-avatar--sm') : ''}
+                <div class="fr-msg-col">
+                  ${replyHtml}
+                  <div class="fr-bubble-wrap">
+                    <div class="fr-bubble ${m.track && !m.text ? 'is-media-only' : ''}" title="${NM.esc(fmtClock(m.createdAt))}">
+                      ${trackHtml}
+                      ${m.text ? `<p class="fr-bubble-text">${NM.esc(m.text)}</p>` : ''}
+                    </div>
+                    <button type="button" class="fr-reply-trigger" data-reply-msg="${NM.esc(m.id)}" title="Balas pesan" aria-label="Balas pesan">
+                      <svg viewBox="0 0 24 24" width="14" height="14"><path class="s" d="M9 17l-5-5 5-5"/><path class="s" d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>
+                    </button>
+                  </div>
+                  ${seenHtml}
+                </div>
+              </div>`;
+          })
+          .join('');
+
+        messagesEl.innerHTML = html;
+
+        messagesEl.querySelectorAll('[data-play-msg]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const m = state.messages.find((x) => x.id === btn.dataset.playMsg);
+            if (m?.track) NM.play([m.track], 0, `Dibagikan oleh ${f.name}`);
+          });
+        });
+        messagesEl.querySelectorAll('[data-reply-msg]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const m = state.messages.find((x) => x.id === btn.dataset.replyMsg);
+            if (!m) return;
+            state.replyTo = {
+              id: m.id,
+              fromKey: m.fromKey,
+              fromName: m.fromKey === state.me?.userKey ? 'Kamu' : f.name,
+              text: m.text || '',
+              trackTitle: m.track?.t || ''
+            };
+            replyWho.textContent = `Membalas ${state.replyTo.fromName}`;
+            replyPreview.textContent = state.replyTo.text || `Lagu: ${state.replyTo.trackTitle}`;
+            replyBar.hidden = false;
+            msgInput.focus();
+          });
+        });
+
+        if (scrollBottom) {
+          messagesEl.scrollTop = messagesEl.scrollHeight;
+        }
+      }
+
+      async function openChat(friendKey) {
+        const f = state.friends.find((x) => x.userKey === friendKey);
+        if (!f) return;
+        state.activeFriendKey = friendKey;
+        state.replyTo = null;
+        replyBar.hidden = true;
+        songPicker.hidden = true;
+        f.unreadCount = 0;
+
+        shellEl.classList.add('is-chat-open');
+        chatEmpty.hidden = true;
+        convoEl.hidden = false;
+        renderList();
+        renderPeerHeader();
+        messagesEl.innerHTML = '<div class="fr-list-empty">Memuat pesan...</div>';
+
+        try {
+          const res = await apiFetch(`/api/friends/messages/${encodeURIComponent(friendKey)}`);
+          if (state.activeFriendKey !== friendKey) return;
+          state.messages = res.messages || [];
+          renderMessages(true);
+        } catch (e) {
+          messagesEl.innerHTML = `<div class="fr-list-empty">${NM.esc(e.message || 'Gagal memuat pesan')}</div>`;
+        }
+      }
+
+      /* ---------- Song Share Picker ---------- */
+      function openSongPicker() {
+        const np = NM.getNowPlaying ? NM.getNowPlaying() : null;
+        const recent = (NM.getHistory ? NM.getHistory() : []).slice(0, 6);
+        const liked = (NM.getLiked ? NM.getLiked() : []).slice(0, 6);
+        const items = [];
+        const seen = new Set();
+
+        const pushTrack = (tr, badge) => {
+          if (!tr || !tr.t) return;
+          const k = tr.id || `${tr.t}|${tr.a}`;
+          if (seen.has(k)) return;
+          seen.add(k);
+          items.push({ track: { id: tr.id || '', t: tr.t, a: tr.a || '', img: tr.img || '', d: tr.d || 0 }, badge });
+        };
+
+        if (np?.track) pushTrack(np.track, 'Sedang diputar');
+        recent.forEach((t) => pushTrack(t, 'Baru diputar'));
+        liked.forEach((t) => pushTrack(t, 'Disukai'));
+
+        if (!items.length) {
+          songPickerList.innerHTML = '<div class="fr-list-empty">Putar atau sukai lagu dulu untuk dibagikan ke chat.</div>';
+        } else {
+          songPickerList.innerHTML = items
+            .map(
+              (it, idx) => `
+              <button type="button" class="fr-pick-row" data-pick-idx="${idx}">
+                <div class="fr-track-art">${it.track.img ? `<img src="${NM.esc(it.track.img)}" alt="" referrerpolicy="no-referrer">` : '<span>♪</span>'}</div>
+                <div class="fr-track-meta">
+                  <strong>${NM.esc(it.track.t)}</strong>
+                  <span>${NM.esc(it.track.a || 'NeyhraMusic')} · ${NM.esc(it.badge)}</span>
+                </div>
+                <span class="fr-pick-send">Kirim</span>
+              </button>`
+            )
+            .join('');
+          songPickerList.querySelectorAll('[data-pick-idx]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const it = items[Number(btn.dataset.pickIdx)];
+              if (!it) return;
+              songPicker.hidden = true;
+              sendChatPayload({ text: msgInput.value.trim(), track: it.track });
+              msgInput.value = '';
+            });
+          });
+        }
+        songPicker.hidden = false;
+      }
+
+      async function sendChatPayload({ text = '', track = null }) {
+        const fk = state.activeFriendKey;
+        if (!fk || (!text && !track)) return;
+        const replyPayload = state.replyTo;
+        state.replyTo = null;
+        replyBar.hidden = true;
+        sendTyping(false);
+
+        try {
+          const res = await apiFetch(`/api/friends/messages/${encodeURIComponent(fk)}`, {
+            method: 'POST',
+            body: JSON.stringify({ text, track, replyTo: replyPayload })
+          });
+          if (res.message) {
+            appendIncomingMessage(res.message);
+          }
+        } catch (e) {
+          NM.toast?.(e.message || 'Gagal mengirim pesan');
+        }
+      }
+
+      function appendIncomingMessage(msg) {
+        if (!msg || !msg.id) return;
+        const peerKey = msg.fromKey === state.me?.userKey ? msg.toKey : msg.fromKey;
+        const f = state.friends.find((x) => x.userKey === peerKey);
+        if (f) {
+          f.lastMessage = {
+            id: msg.id,
+            fromKey: msg.fromKey,
+            text: msg.text || '',
+            track: msg.track || null,
+            createdAt: msg.createdAt,
+            seenAt: msg.seenAt || null
+          };
+          if (peerKey !== state.activeFriendKey && msg.fromKey !== state.me?.userKey) {
+            f.unreadCount = (f.unreadCount || 0) + 1;
+          }
+          state.friends.sort((a, b) => (b.lastMessage?.createdAt || 0) - (a.lastMessage?.createdAt || 0));
+          renderList();
+        }
+        if (peerKey === state.activeFriendKey) {
+          if (!state.messages.some((x) => x.id === msg.id)) {
+            state.messages.push(msg);
+            renderMessages(true);
+          }
+          if (msg.fromKey !== state.me?.userKey && !document.hidden) {
+            apiFetch(`/api/friends/seen/${encodeURIComponent(peerKey)}`, { method: 'POST' }).catch(() => {});
+          }
+        }
+      }
+
+      /* ---------- Note Dialog ---------- */
+      function openNoteDialog() {
+        const np = NM.getNowPlaying ? NM.getNowPlaying() : null;
+        noteInput.value = state.myNote?.text || '';
+        if (np?.track?.t) {
+          noteTrackLabel.textContent = `Sertakan lagu: ${np.track.t}`;
+          noteAttachTrack.disabled = false;
+          noteAttachTrack.checked = true;
+        } else {
+          noteTrackLabel.textContent = 'Tidak ada lagu yang sedang diputar';
+          noteAttachTrack.checked = false;
+          noteAttachTrack.disabled = true;
+        }
+        noteDialog.showModal();
+      }
+
+      noteForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const np = NM.getNowPlaying ? NM.getNowPlaying() : null;
+        const track = noteAttachTrack.checked && np?.track ? np.track : null;
+        try {
+          const res = await apiFetch('/api/friends/note', {
+            method: 'POST',
+            body: JSON.stringify({ text: noteInput.value.trim(), track })
+          });
+          state.myNote = res.note;
+          renderNotesStrip();
+          noteDialog.close();
+          NM.toast?.('Catatan dibagikan ke teman.');
+        } catch (err) {
+          NM.toast?.(err.message || 'Gagal menyimpan catatan');
+        }
+      });
+
+      noteClearBtn.addEventListener('click', async () => {
+        try {
+          await apiFetch('/api/friends/note', { method: 'POST', body: JSON.stringify({ text: '', track: null }) });
+          state.myNote = null;
+          renderNotesStrip();
+          noteDialog.close();
+          NM.toast?.('Catatan dihapus.');
+        } catch {}
+      });
+      document.getElementById('frNoteClose').addEventListener('click', () => noteDialog.close());
+
+      /* ---------- Real-Time WebSocket Client (Pterodactyl Hub) ---------- */
+      function sendWs(obj) {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          try { ws.send(JSON.stringify(obj)); } catch {}
+        }
+      }
+
+      function pushMyPresence() {
+        const np = NM.getNowPlaying ? NM.getNowPlaying() : null;
+        sendWs({
+          type: 'presence',
+          playing: Boolean(np?.playing && np?.track?.t),
+          track: np?.playing && np?.track?.t ? np.track : null
+        });
+      }
+
+      function sendTyping(on) {
+        if (!state.activeFriendKey) return;
+        if (isTypingSent === on) return;
+        isTypingSent = on;
+        sendWs({ type: 'typing', to: state.activeFriendKey, typing: on });
+      }
+
+      function stopFallbackPolling() {
+        clearInterval(fallbackPollTimer);
+        fallbackPollTimer = null;
+      }
+
+      function startFallbackPolling() {
+        if (fallbackPollTimer) return;
+        fallbackPollTimer = setInterval(() => {
+          if (wsConnected || document.hidden || !document.body.contains(shellEl)) return;
+          if (state.activeFriendKey) {
+            apiFetch(`/api/friends/messages/${encodeURIComponent(state.activeFriendKey)}`)
+              .then((res) => {
+                if (Array.isArray(res.messages) && res.messages.length !== state.messages.length) {
+                  state.messages = res.messages;
+                  renderMessages(true);
+                }
+              })
+              .catch(() => {});
+          }
+        }, 4000);
+      }
+
+      async function connectRealtime() {
+        clearTimeout(wsRetryTimer);
+        if (!document.body.contains(shellEl)) return;
+        setWsBadge('connecting', 'Menghubungkan');
+        try {
+          const tok = await apiFetch('/api/friends/ws-token');
+          if (!tok.wsUrl || !tok.token) {
+            setWsBadge('polling', 'Mode Standar');
+            startFallbackPolling();
+            return;
+          }
+          const url = `${tok.wsUrl}?token=${encodeURIComponent(tok.token)}`;
+          ws = new WebSocket(url);
+
+          ws.addEventListener('open', () => {
+            wsConnected = true;
+            stopFallbackPolling();
+            setWsBadge('live', 'Real-Time');
+            sendWs({ type: 'subscribe', friends: state.friends.map((f) => f.userKey) });
+            pushMyPresence();
+          });
+
+          ws.addEventListener('message', (ev) => {
+            let msg;
+            try { msg = JSON.parse(ev.data); } catch { return; }
+            if (!msg || !msg.type) return;
+
+            if (msg.type === 'presence:snapshot' && msg.presence) {
+              state.friends.forEach((f) => {
+                if (msg.presence[f.userKey]) f.presence = msg.presence[f.userKey];
+              });
+              renderNotesStrip();
+              renderList();
+              renderPeerHeader();
+            } else if (msg.type === 'presence:update') {
+              const f = state.friends.find((x) => x.userKey === msg.userKey);
+              if (f) {
+                f.presence = {
+                  online: Boolean(msg.online),
+                  lastSeen: msg.lastSeen || Date.now(),
+                  playing: Boolean(msg.playing),
+                  track: msg.track || null
+                };
+                renderNotesStrip();
+                renderList();
+                if (state.activeFriendKey === f.userKey) renderPeerHeader();
+              }
+            } else if (msg.type === 'chat:message' && msg.message) {
+              appendIncomingMessage(msg.message);
+            } else if (msg.type === 'chat:seen') {
+              if (state.activeFriendKey === msg.byKey) {
+                state.messages.forEach((m) => {
+                  if (m.fromKey === state.me?.userKey && !m.seenAt) m.seenAt = msg.seenAt || Date.now();
+                });
+                renderMessages(false);
+              }
+            } else if (msg.type === 'chat:typing') {
+              if (msg.fromKey === state.activeFriendKey) {
+                const f = getActiveFriend();
+                typingText.textContent = `${f?.name || 'Teman'} sedang mengetik...`;
+                typingRow.hidden = !msg.typing;
+              }
+            } else if (msg.type === 'social:follow' || msg.type === 'social:unfollow') {
+              loadOverview();
+            } else if (msg.type === 'social:note') {
+              const f = state.friends.find((x) => x.userKey === msg.userKey);
+              if (f) {
+                f.note = msg.note || null;
+                renderNotesStrip();
+              }
+            }
+          });
+
+          ws.addEventListener('close', () => {
+            wsConnected = false;
+            setWsBadge('polling', 'Menghubungkan ulang');
+            startFallbackPolling();
+            if (document.body.contains(shellEl)) {
+              wsRetryTimer = setTimeout(connectRealtime, 4000);
+            }
+          });
+
+          ws.addEventListener('error', () => {
+            try { ws.close(); } catch {}
+          });
+        } catch {
+          setWsBadge('polling', 'Mode Standar');
+          startFallbackPolling();
+        }
+      }
+
+      async function loadOverview() {
+        const res = await apiFetch('/api/friends/overview');
+        state.me = res.me;
+        state.friends = res.friends || [];
+        state.following = res.following || [];
+        state.followers = res.followers || [];
+        state.myNote = res.myNote || null;
+
+        myHandleEl.textContent = state.me.handle ? `@${state.me.handle}` : state.me.name;
+        renderNotesStrip();
+        renderList();
+        if (state.activeFriendKey) renderPeerHeader();
+        if (wsConnected) {
+          sendWs({ type: 'subscribe', friends: state.friends.map((f) => f.userKey) });
+        }
+      }
+
+      async function runUserSearch(q) {
+        try {
+          const res = await apiFetch(`/api/friends/search?q=${encodeURIComponent(q)}`);
+          if ((searchInput.value || '').trim() !== q) return;
+          state.searchResults = res.users || [];
+          renderList();
+        } catch {
+          state.searchResults = [];
+          renderList();
+        }
+      }
+
+      /* ---------- Event Bindings ---------- */
+      tabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+          state.activeTab = tab.dataset.frTab;
+          state.searchResults = null;
+          searchInput.value = '';
+          tabs.forEach((t) => {
+            const on = t.dataset.frTab === state.activeTab;
+            t.classList.toggle('is-active', on);
+            t.setAttribute('aria-selected', String(on));
+          });
+          renderList();
+        });
+      });
+
+      searchInput.addEventListener('input', () => {
+        const q = (searchInput.value || '').trim();
+        clearTimeout(searchTimer);
+        if (q.length < 2) {
+          state.searchResults = null;
+          renderList();
+          return;
+        }
+        searchTimer = setTimeout(() => runUserSearch(q), 260);
+      });
+
+      const focusSearch = () => {
+        shellEl.classList.remove('is-chat-open');
+        searchInput.focus();
+      };
+      document.getElementById('frFocusSearchBtn').addEventListener('click', focusSearch);
+      document.getElementById('frEmptyFindBtn').addEventListener('click', focusSearch);
+
+      backMobileBtn.addEventListener('click', () => {
+        shellEl.classList.remove('is-chat-open');
+      });
+
+      listenAlongBtn.addEventListener('click', () => {
+        const f = getActiveFriend();
+        if (f?.presence?.track) {
+          NM.play([f.presence.track], 0, `Ikut Putar · ${f.name}`);
+        }
+      });
+
+      replyCancelBtn.addEventListener('click', () => {
+        state.replyTo = null;
+        replyBar.hidden = true;
+      });
+
+      shareSongBtn.addEventListener('click', () => {
+        if (songPicker.hidden) openSongPicker();
+        else songPicker.hidden = true;
+      });
+      songPickerClose.addEventListener('click', () => { songPicker.hidden = true; });
+
+      msgInput.addEventListener('input', () => {
+        if (!state.activeFriendKey) return;
+        const hasText = msgInput.value.trim().length > 0;
+        sendTyping(hasText);
+        clearTimeout(typingStopTimer);
+        if (hasText) {
+          typingStopTimer = setTimeout(() => sendTyping(false), 2400);
+        }
+      });
+
+      composerForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const text = msgInput.value.trim();
+        if (!text) return;
+        msgInput.value = '';
+        sendChatPayload({ text });
+      });
+
+      document.addEventListener('nm:player-state', () => {
+        pushMyPresence();
+        renderNotesStrip();
+      });
+
+      loginBtn.addEventListener('click', () => {
+        NM.promptLogin?.('membuka halaman Teman & Pesan');
+      });
+
+      /* ---------- Init ---------- */
+      (async function init() {
+        try {
+          await loadOverview();
+          gateEl.hidden = true;
+          shellEl.hidden = false;
+          connectRealtime();
+          const targetChat = new URLSearchParams(location.search).get('chat');
+          if (targetChat && state.friends.some((f) => f.userKey === targetChat)) {
+            openChat(targetChat);
+          }
+        } catch (err) {
+          if (err.status === 401) {
+            gateEl.hidden = false;
+            shellEl.hidden = true;
+          } else {
+            gateEl.hidden = false;
+            shellEl.hidden = true;
+            NM.toast?.(err.message || 'Gagal memuat halaman teman');
+          }
+        }
+      })();
+    });
+  </script>
+</body>
+</html>

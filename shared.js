@@ -43,6 +43,7 @@
     expand: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',
     down: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="m6 9 6 6 6-6"/></svg>',
     translate: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M4 5h9M8.5 3v2M6 12c2.5-1.5 4.2-4 5-7M6 7c1 2.2 2.8 4 5 5M14 19l3.5-9L21 19M15.2 16h4.6"/></svg>',
+    friends: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>',
     stats: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M5 20V11M12 20V5M19 20v-7"/></svg>',
     settings: '<svg aria-hidden="true" viewBox="0 0 24 24"><circle class="s" cx="12" cy="12" r="3"/><path class="s" d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
     pencil: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
@@ -1138,6 +1139,11 @@
               ${I.stats}<span class="nav-label">Statistik</span>
             </a>
           </li>
+          <li>
+            <a class="nav-link${page === 'friends' ? ' active' : ''}" href="/teman"${page === 'friends' ? ' aria-current="page"' : ''}>
+              ${I.friends}<span class="nav-label">Teman</span>
+            </a>
+          </li>
         </ul>
       </nav>
 
@@ -1206,6 +1212,7 @@
           <a href="/">Beranda</a>
           <a href="/artis">Artis</a>
           <a href="/statistik">Statistik</a>
+          <a href="/teman">Teman</a>
           <a href="/changelog">Changelog</a>
           <a href="/pengaturan">Pengaturan</a>
           <a href="#main-content">Ke atas</a>
@@ -6156,6 +6163,13 @@
     removeSearchHistory,
     clearSearchHistory,
     createSearchDropdownController,
+    getNowPlaying() {
+      const tr = S.queue && S.idx >= 0 ? S.queue[S.idx] : null;
+      return {
+        playing: Boolean(S.playing && tr),
+        track: tr ? { id: tr.id || '', t: tr.t || '', a: tr.a || '', img: tr.img || '', d: tr.d || 0 } : null
+      };
+    },
     getProfile() {
       const p = loadProfile();
       return {
@@ -7007,7 +7021,7 @@
   let navAbort = null;
   let navSeq = 0;
 
-  const SOFT_ROUTES_RE = /^\/(?:(?:index|cari|artis|playlist|pengaturan|profil|terbaru|statistik|changelog)(?:\.html)?)?$/i;
+  const SOFT_ROUTES_RE = /^\/(?:(?:index|cari|artis|playlist|pengaturan|profil|terbaru|statistik|changelog|teman)(?:\.html)?)?$/i;
 
   function syncSidebarActive(nextPage, targetUrl) {
     const u = new URL(targetUrl, window.location.origin);
@@ -7020,6 +7034,7 @@
       else if (nextPage === 'artist' && (href === '/artis' || href.includes('artis.html'))) active = true;
       else if (nextPage === 'settings' && (href === '/pengaturan' || href.includes('pengaturan.html'))) active = true;
       else if (nextPage === 'stats' && (href === '/statistik' || href.includes('statistik.html'))) active = true;
+      else if (nextPage === 'friends' && (href === '/teman' || href.includes('teman.html'))) active = true;
       else if (nextPage === 'playlist' && plId === 'liked' && href.includes('id=liked')) active = true;
       a.classList.toggle('active', active);
       if (active) a.setAttribute('aria-current', 'page');

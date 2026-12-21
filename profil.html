@@ -77,7 +77,9 @@
               <svg aria-hidden="true" viewBox="0 0 24 24"><circle class="s" cx="12" cy="12" r="3"/><path class="s" d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             </a>
             <button type="button" class="btn btn-secondary" id="profEditBtn">Edit Profil</button>
-            <a class="btn btn-secondary" href="/terbaru">Riwayat Terbaru</a>
+            <a class="btn btn-secondary" href="/terbaru" id="profRecentLink">Riwayat Terbaru</a>
+            <button type="button" class="btn btn-primary" id="profFollowUserBtn" hidden>Ikuti</button>
+            <a class="btn btn-secondary" id="profChatFriendBtn" href="/teman" hidden>Kirim Pesan</a>
           </div>
 
           <!-- PUBLIC LISTENING STATS (VISIBLE FOR OTHER USERS UNLESS DISABLED IN SETTINGS) -->
@@ -674,6 +676,7 @@
             renderArtistCards(followGrid, fol.map((f) => ({ id: f.id, name: f.name, img: f.img, sub: 'Mengikuti' })));
           }
           loadRemoteUserStats(p.accountId || p.handle || handle, p.name || handle);
+          loadRemoteFollowControls(p.accountId || p.handle || handle);
         } catch (err) {
           nameText.textContent = handle;
           statsEl.textContent = 'Profil tidak ditemukan';
@@ -682,6 +685,74 @@
       }
 
       NM.bindTrackContainer(topTracksList, () => topTracks, () => 'Lagu Teratas Bulan Ini');
+
+
+      const profFollowBtn = document.getElementById('profFollowUserBtn');
+      const profChatBtn = document.getElementById('profChatFriendBtn');
+
+      async function loadRemoteFollowControls(identifier) {
+        if (!profFollowBtn || !profChatBtn || !identifier) return;
+        const headers = { 'Content-Type': 'application/json', ...(NM.getStatsAuthHeaders ? NM.getStatsAuthHeaders() : {}) };
+        try {
+          const res = await fetch(`/api/friends/status/${encodeURIComponent(identifier)}`, {
+            credentials: 'include',
+            headers
+          });
+          if (!res.ok) return;
+          const st = await res.json();
+          if (!st.found || st.isSelf || !st.target?.userKey) return;
+
+          const renderBtn = (rel) => {
+            profFollowBtn.hidden = false;
+            if (rel.isFriend) {
+              profFollowBtn.textContent = 'Mengikuti · Teman';
+              profFollowBtn.className = 'btn btn-secondary';
+              profChatBtn.hidden = false;
+              profChatBtn.setAttribute('href', `/teman?chat=${encodeURIComponent(st.target.userKey)}`);
+            } else if (rel.isFollowing) {
+              profFollowBtn.textContent = 'Mengikuti';
+              profFollowBtn.className = 'btn btn-secondary';
+              profChatBtn.hidden = true;
+            } else {
+              profFollowBtn.textContent = rel.followsMe ? 'Ikuti Balik' : 'Ikuti';
+              profFollowBtn.className = 'btn btn-primary';
+              profChatBtn.hidden = true;
+            }
+          };
+
+          let current = { isFollowing: st.isFollowing, followsMe: st.followsMe, isFriend: st.isFriend };
+          renderBtn(current);
+
+          profFollowBtn.onclick = async () => {
+            profFollowBtn.disabled = true;
+            try {
+              const ep = current.isFollowing ? '/api/friends/unfollow' : '/api/friends/follow';
+              const r = await fetch(ep, {
+                method: 'POST',
+                credentials: 'include',
+                headers,
+                body: JSON.stringify({ targetKey: st.target.userKey })
+              });
+              const d = await r.json();
+              if (!r.ok || !d.success) throw new Error(d.error || 'Gagal memperbarui status follow');
+              current.isFollowing = Boolean(d.isFollowing);
+              current.isFriend = Boolean(d.isFriend);
+              renderBtn(current);
+              NM.toast?.(
+                current.isFriend
+                  ? 'Sekarang kalian berteman! Langsung bisa chat di halaman Teman.'
+                  : current.isFollowing
+                  ? 'Berhasil mengikuti.'
+                  : 'Berhenti mengikuti.'
+              );
+            } catch (e) {
+              NM.toast?.(e.message || 'Gagal');
+            } finally {
+              profFollowBtn.disabled = false;
+            }
+          };
+        } catch {}
+      }
 
       function initProfileView() {
         const selfProf = NM.getProfile();

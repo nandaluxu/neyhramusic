@@ -9,6 +9,18 @@ import { Readable } from 'node:stream';
 import { TtlCache } from './lib/cache.js';
 import { HttpError, extractVideoId } from './lib/http.js';
 import { mountAuthRoutes, getSessionUser, refreshSessionCookie } from './lib/auth.js';
+import {
+  createRealtimeToken,
+  getSocialOverview,
+  searchUsersForFollow,
+  getRelationStatus,
+  followUser,
+  unfollowUser,
+  getMessages,
+  sendMessage,
+  markRoomSeen,
+  setMyNote
+} from './lib/friends.js';
 import { recordListeningHeartbeat, getUserListeningStats, getPublicUserListeningStats, getListeningLeaderboard, syncUserProfileInStats } from './lib/stats.js';
 import { recordPresenceHeartbeat, redisGetJson, redisSetJson, redisDel, isVpsCacheConfigured } from './lib/redis.js';
 import {
@@ -1632,6 +1644,95 @@ api.use((req, res) => {
   res.status(404).json({ success: false, error: 'Endpoint API tidak ditemukan' });
 });
 
+
+/* ---------- Friends, Mutual Follow, Notes & Real-Time Chat ---------- */
+api.get('/friends/ws-token', asyncHandler(async (req, res) => {
+  const user = await resolveStatsUser(req);
+  if (!user) return res.status(401).json({ success: false, error: 'Masuk terlebih dahulu.' });
+  const tok = createRealtimeToken(user);
+  res.setHeader('Cache-Control', 'no-store');
+  if (!tok) return res.json({ success: true, wsUrl: '', token: '', realtime: false });
+  res.json({ success: true, ...tok, realtime: true });
+}));
+
+api.get('/friends/overview', asyncHandler(async (req, res) => {
+  const user = await resolveStatsUser(req);
+  if (!user) return res.status(401).json({ success: false, error: 'Masuk terlebih dahulu untuk melihat daftar teman.' });
+  const data = await getSocialOverview(user);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, ...data });
+}));
+
+api.get('/friends/search', asyncHandler(async (req, res) => {
+  const user = await resolveStatsUser(req);
+  if (!user) return res.status(401).json({ success: false, error: 'Masuk terlebih dahulu.' });
+  const q = String(req.query.q || '').trim();
+  const users = await searchUsersForFollow(user, q);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, users });
+}));
+
+api.get('/friends/status/:identifier', asyncHandler(async (req, res) => {
+  const user = await resolveStatsUser(req);
+  if (!user) return res.status(401).json({ success: false, error: 'Masuk terlebih dahulu.' });
+  const status = await getRelationStatus(user, req.params.identifier);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, ...status });
+}));
+
+api.post('/friends/follow', asyncHandler(async (req, res) => {
+  const user = await resolveStatsUser(req);
+  if (!user) return res.status(401).json({ success: false, error: 'Masuk terlebih dahulu untuk mengikuti pengguna.' });
+  const identifier = req.body?.targetKey || req.body?.identifier || '';
+  const result = await followUser(user, identifier);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, ...result });
+}));
+
+api.post('/friends/unfollow', asyncHandler(async (req, res) => {
+  const user = await resolveStatsUser(req);
+  if (!user) return res.status(401).json({ success: false, error: 'Masuk terlebih dahulu.' });
+  const identifier = req.body?.targetKey || req.body?.identifier || '';
+  const result = await unfollowUser(user, identifier);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, ...result });
+}));
+
+api.get('/friends/messages/:friendKey', asyncHandler(async (req, res) => {
+  const user = await resolveStatsUser(req);
+  if (!user) return res.status(401).json({ success: false, error: 'Masuk terlebih dahulu.' });
+  const data = await getMessages(user, decodeURIComponent(req.params.friendKey), {
+    limit: req.query.limit,
+    before: req.query.before
+  });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, ...data });
+}));
+
+api.post('/friends/messages/:friendKey', asyncHandler(async (req, res) => {
+  const user = await resolveStatsUser(req);
+  if (!user) return res.status(401).json({ success: false, error: 'Masuk terlebih dahulu.' });
+  const message = await sendMessage(user, decodeURIComponent(req.params.friendKey), req.body || {});
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, message });
+}));
+
+api.post('/friends/seen/:friendKey', asyncHandler(async (req, res) => {
+  const user = await resolveStatsUser(req);
+  if (!user) return res.status(401).json({ success: false, error: 'Masuk terlebih dahulu.' });
+  const result = await markRoomSeen(user, decodeURIComponent(req.params.friendKey));
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, ...result });
+}));
+
+api.post('/friends/note', asyncHandler(async (req, res) => {
+  const user = await resolveStatsUser(req);
+  if (!user) return res.status(401).json({ success: false, error: 'Masuk terlebih dahulu.' });
+  const result = await setMyNote(user, req.body || {});
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, ...result });
+}));
+
 app.use('/api', api);
 
 /* ---------- Serve NeyhraMusic Frontend (Clean URLs, no .html) ---------- */
@@ -1644,7 +1745,7 @@ app.use((req, res, next) => {
     if (/^\/index\.html$/i.test(req.path)) {
       return res.redirect(301, '/' + qs);
     }
-    const cleanMatch = req.path.match(/^\/(cari|artis|playlist|pengaturan|profil|terbaru|embed|statistik|changelog)\.html$/i);
+    const cleanMatch = req.path.match(/^\/(cari|artis|playlist|pengaturan|profil|terbaru|embed|statistik|changelog|teman)\.html$/i);
     if (cleanMatch) {
       return res.redirect(301, '/' + cleanMatch[1].toLowerCase() + qs);
     }
@@ -1665,7 +1766,8 @@ const HTML_PAGES = new Map([
   ['/statistik', 'statistik.html'],
   ['/terbaru', 'terbaru.html'],
   ['/embed', 'embed.html'],
-  ['/changelog', 'changelog.html']
+  ['/changelog', 'changelog.html'],
+  ['/teman', 'teman.html']
 ]);
 
 const htmlTemplateCache = new Map();
