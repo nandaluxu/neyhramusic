@@ -16209,3 +16209,21 @@ body[data-page="friends"].nm-player-mini .nm-mini-dock {
     min-height: 185px;
   }
 }
+
+
+/* ==========================================================================
+   v7.28 — Fix Fullscreen Player Overlay Covered by Left Rail (Auto-Hide)
+   ========================================================================== */
+@media (min-width: 841px) {
+  body.nm-rail-autohide .rail {
+    z-index: 75;
+  }
+}
+
+.full-overlay {
+  z-index: 85;
+}
+
+.player {
+  z-index: 90;
+}
