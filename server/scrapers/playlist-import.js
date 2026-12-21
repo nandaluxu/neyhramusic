@@ -4,7 +4,8 @@ import * as music from './music.js';
 const DESKTOP_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
-const MAX_TEXT_TRACKS = 200;
+const MAX_TEXT_TRACKS = 500;
+const MAX_IMPORT_TRACKS = 1000;
 const MAX_YT_TRACKS = 300;
 const DEFAULT_BATCH_SIZE = 25;
 const MAX_BATCH_SIZE = 35;
@@ -35,9 +36,9 @@ async function fetchSpotifyViaApi(kind, id) {
   const apiBase = String(process.env.MUSIC_API_BASE || 'https://api.neyhraplayground.my.id').trim().replace(/\/+$/, '');
   const spUrl = `https://open.spotify.com/${kind}/${encodeURIComponent(id)}`;
   try {
-    const res = await fetch(`${apiBase}/api/music/spotify/detail?url=${encodeURIComponent(spUrl)}`, {
+    const res = await fetch(`${apiBase}/api/music/spotify/detail?url=${encodeURIComponent(spUrl)}&maxTracks=${MAX_IMPORT_TRACKS}`, {
       headers: { 'X-Music-Key': apiKey },
-      signal: AbortSignal.timeout(15000)
+      signal: AbortSignal.timeout(25000)
     });
     if (!res.ok) return null;
     const data = await res.json().catch(() => null);
@@ -66,7 +67,7 @@ async function fetchSpotifyViaApi(kind, id) {
 
     const rawTracks = list.filter((t) => t.title);
     if (!rawTracks.length) return null;
-    return { source: 'Spotify', title, cover, rawTracks };
+    return { source: data.fallback === 'embed' ? 'Spotify (Embed)' : 'Spotify (API)', title, cover, rawTracks };
   } catch {
     return null;
   }
@@ -285,7 +286,7 @@ export async function importExternalPlaylist({
   // Follow-up batch or retry pass directly from client-supplied rawTracks
   if (Array.isArray(incomingRawTracks) && incomingRawTracks.length) {
     const sanitized = incomingRawTracks
-      .slice(0, MAX_TEXT_TRACKS)
+      .slice(0, MAX_IMPORT_TRACKS)
       .map((t) => ({
         title: String(t?.title || '').trim(),
         artist: String(t?.artist || '').trim()
