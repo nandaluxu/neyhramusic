@@ -15696,3 +15696,37 @@ body[data-page="friends"].nm-player-mini .nm-mini-dock {
     padding-bottom: 0.35rem;
   }
 }
+
+
+/* ==========================================================================
+   V7.21: Fix Left Rail Nav Clipping, Lower Playlist Section, & Hide Online
+   Indicator When Auto-Hide Collapsed
+   ========================================================================== */
+
+/* Keep top nav (<nav class="rail-group">) unclipped and fixed-height */
+.rail > nav.rail-group {
+  flex: 0 0 auto !important;
+  overflow: visible !important;
+  display: block !important;
+}
+
+/* Only the playlist section (<div class="rail-group">) flexes & scrolls internally */
+.rail > div.rail-group {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+  margin-top: 1.15rem;
+}
+
+/* When left rail auto-hide is collapsed: hide online indicator pill completely */
+@media (min-width: 861px) {
+  body.nm-rail-autohide .rail:not(:hover) .live-listeners-pill {
+    display: none !important;
+  }
+  body.nm-rail-autohide .rail:not(:hover) > div.rail-group {
+    justify-content: flex-end;
+    padding-bottom: 0.3rem;
+  }
+}
