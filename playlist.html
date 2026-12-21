@@ -85,6 +85,7 @@
               <span>Putar</span>
             </button>
             <button type="button" class="btn btn-secondary" id="plAddToggleBtn">Tambah Lagu</button>
+            <button type="button" class="btn btn-secondary" id="plDeleteModeBtn" hidden title="Masuk mode pilih &amp; hapus lagu dari playlist">Hapus Lagu</button>
             <button type="button" class="btn btn-secondary" id="plOfflineBtn" title="Simpan semua lagu di playlist ini ke penyimpanan web untuk diputar offline">Simpan Offline</button>
             <button type="button" class="btn btn-secondary" id="plCollabBtn" title="Ajak teman menambah lagu bersama di playlist ini">Kolaborasi</button>
             <button type="button" class="btn btn-secondary" id="plResetMediaBtn" hidden>Reset Gambar</button>
@@ -100,6 +101,10 @@
                 <button type="button" class="pl-menu-item" role="menuitem" data-pl-act="edit">
                   <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
                   <span>Edit detail</span>
+                </button>
+                <button type="button" class="pl-menu-item" role="menuitem" data-pl-act="delete-tracks">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+                  <span>Hapus lagu dari playlist</span>
                 </button>
                 <button type="button" class="pl-menu-item" role="menuitem" data-pl-act="private" id="plMenuPrivateItem">
                   <svg aria-hidden="true" viewBox="0 0 24 24"><rect class="s" x="5" y="11" width="14" height="10" rx="2"/><path class="s" d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
@@ -190,6 +195,35 @@
 
           <!-- TRACKLIST -->
           <section class="content-section" aria-label="Daftar lagu playlist">
+            <div class="pl-list-toolbar" id="plListToolbar">
+              <div class="pl-sort-wrap">
+                <label class="pl-sort-label" for="plSortSelect">Urutkan</label>
+                <select class="form-select pl-sort-select" id="plSortSelect" aria-label="Urutkan daftar lagu playlist">
+                  <option value="custom">Urutan kustom</option>
+                  <option value="recent">Terbaru ditambahkan</option>
+                  <option value="title-asc">Judul (A – Z)</option>
+                  <option value="title-desc">Judul (Z – A)</option>
+                  <option value="artist-asc">Artis (A – Z)</option>
+                  <option value="artist-desc">Artis (Z – A)</option>
+                  <option value="duration-asc">Durasi (Terpendek)</option>
+                  <option value="duration-desc">Durasi (Terpanjang)</option>
+                </select>
+                <button type="button" class="btn btn-secondary pl-save-sort-btn" id="plSaveSortBtn" hidden title="Simpan urutan ini sebagai urutan permanen playlist">Simpan urutan</button>
+              </div>
+            </div>
+
+            <div class="pl-delete-bar" id="plDeleteBar" hidden role="region" aria-label="Mode penghapusan lagu">
+              <div class="pl-delete-bar-info">
+                <span class="pl-delete-bar-title">Mode Penghapusan</span>
+                <span class="pl-delete-bar-count" id="plDeleteCount">0 lagu dipilih</span>
+              </div>
+              <div class="pl-delete-bar-actions">
+                <button type="button" class="btn btn-secondary pl-del-btn" id="plDelSelectAllBtn">Pilih semua</button>
+                <button type="button" class="btn pl-del-btn pl-del-confirm-btn" id="plDelConfirmBtn" disabled>Hapus Terpilih</button>
+                <button type="button" class="btn btn-secondary pl-del-btn" id="plDelCancelBtn">Selesai</button>
+              </div>
+            </div>
+
             <div class="track-table">
               <div class="track-table-head" aria-hidden="true">
                 <span>#</span>
@@ -266,8 +300,65 @@
       const plTrackList = document.getElementById('plTrackList');
 
       let searchQuery = '';
+      let sortMode = 'custom';
+      let deleteMode = false;
+      const selectedDeleteKeys = new Set();
       let tracks = [];
       let visibleTracks = [];
+
+      const plDeleteModeBtn = document.getElementById('plDeleteModeBtn');
+      const plDeleteBar = document.getElementById('plDeleteBar');
+      const plDeleteCount = document.getElementById('plDeleteCount');
+      const plDelSelectAllBtn = document.getElementById('plDelSelectAllBtn');
+      const plDelConfirmBtn = document.getElementById('plDelConfirmBtn');
+      const plDelCancelBtn = document.getElementById('plDelCancelBtn');
+      const plSortSelect = document.getElementById('plSortSelect');
+      const plSaveSortBtn = document.getElementById('plSaveSortBtn');
+      const plListToolbar = document.getElementById('plListToolbar');
+
+      function trackDelKey(tr, origIdx) {
+        if (!tr) return String(origIdx);
+        return tr.id ? `id:${tr.id}:${origIdx}` : `ta:${tr.t || ''}::${tr.a || ''}:${origIdx}`;
+      }
+
+      function canManagePlaylistTracks() {
+        return !isLikedPage && !isRemoteCol && (isOwnedLocally() || Boolean(collabTokenParam && collabPlaylist));
+      }
+
+      function syncDeleteBar() {
+        const active = deleteMode && canManagePlaylistTracks() && tracks.length > 0;
+        if (!active && deleteMode) {
+          deleteMode = false;
+          selectedDeleteKeys.clear();
+        }
+        if (plDeleteBar) plDeleteBar.hidden = !active;
+        if (plDeleteModeBtn) {
+          plDeleteModeBtn.hidden = !canManagePlaylistTracks() || !tracks.length;
+          plDeleteModeBtn.classList.toggle('is-active', active);
+          plDeleteModeBtn.textContent = active ? 'Keluar Mode Hapus' : 'Hapus Lagu';
+        }
+        if (plDeleteCount) {
+          const n = selectedDeleteKeys.size;
+          plDeleteCount.textContent = n > 0 ? `${n} lagu dipilih` : 'Pilih lagu yang ingin dihapus';
+        }
+        if (plDelConfirmBtn) {
+          const n = selectedDeleteKeys.size;
+          plDelConfirmBtn.disabled = n === 0;
+          plDelConfirmBtn.textContent = n > 0 ? `Hapus Terpilih (${n})` : 'Hapus Terpilih';
+        }
+        if (plDelSelectAllBtn) {
+          const allSelected = visibleTracks.length > 0 && visibleTracks.every((t) => selectedDeleteKeys.has(t._delKey));
+          plDelSelectAllBtn.textContent = allSelected ? 'Batal pilih semua' : 'Pilih semua';
+        }
+      }
+
+      function setDeleteMode(next) {
+        if (next && (!canManagePlaylistTracks() || !tracks.length)) return;
+        deleteMode = Boolean(next);
+        selectedDeleteKeys.clear();
+        syncDeleteBar();
+        renderTracks();
+      }
       let remotePublicPl = null;
       let viewersData = { views: 0, viewers: [] };
 
@@ -525,6 +616,11 @@
         plMoreMenu?.querySelectorAll('[data-pl-act="edit"], [data-pl-act="private"], [data-pl-act="duplicate"]').forEach((el) => {
           el.hidden = !canEdit;
         });
+        const delTracksMenu = plMoreMenu?.querySelector('[data-pl-act="delete-tracks"]');
+        if (delTracksMenu) delTracksMenu.hidden = !canManagePlaylistTracks() || !tracks.length;
+        if (plListToolbar) plListToolbar.hidden = tracks.length < 2;
+        if (plSaveSortBtn) plSaveSortBtn.hidden = !(isOwnedLocally() && !isLikedPage && sortMode !== 'custom' && tracks.length > 1);
+        syncDeleteBar();
         const delBtnSpan = plMoreMenu?.querySelector('[data-pl-act="delete"] span');
         if (delBtnSpan) delBtnSpan.textContent = 'Hapus playlist';
         const privLabel = document.getElementById('plMenuPrivateLabel');
@@ -536,9 +632,31 @@
         syncPlayBtn();
       }
 
+      function sortTrackEntries(list) {
+        const arr = list.slice();
+        if (sortMode === 'recent') {
+          arr.reverse();
+        } else if (sortMode === 'title-asc') {
+          arr.sort((a, b) => String(a.t || '').localeCompare(String(b.t || ''), 'id', { sensitivity: 'base' }));
+        } else if (sortMode === 'title-desc') {
+          arr.sort((a, b) => String(b.t || '').localeCompare(String(a.t || ''), 'id', { sensitivity: 'base' }));
+        } else if (sortMode === 'artist-asc') {
+          arr.sort((a, b) => String(a.a || '').localeCompare(String(b.a || ''), 'id', { sensitivity: 'base' }) || String(a.t || '').localeCompare(String(b.t || ''), 'id', { sensitivity: 'base' }));
+        } else if (sortMode === 'artist-desc') {
+          arr.sort((a, b) => String(b.a || '').localeCompare(String(a.a || ''), 'id', { sensitivity: 'base' }) || String(a.t || '').localeCompare(String(b.t || ''), 'id', { sensitivity: 'base' }));
+        } else if (sortMode === 'duration-asc') {
+          arr.sort((a, b) => (Number(a.d) || 0) - (Number(b.d) || 0));
+        } else if (sortMode === 'duration-desc') {
+          arr.sort((a, b) => (Number(b.d) || 0) - (Number(a.d) || 0));
+        }
+        return arr;
+      }
+
       function renderTracks() {
         const q = searchQuery.toLowerCase();
-        visibleTracks = tracks.filter(
+        const indexed = tracks.map((t, origIdx) => ({ ...t, _origIdx: origIdx, _delKey: trackDelKey(t, origIdx) }));
+        const sorted = sortTrackEntries(indexed);
+        visibleTracks = sorted.filter(
           (t) => !q || t.t.toLowerCase().includes(q) || (t.a || '').toLowerCase().includes(q)
         );
 
@@ -560,41 +678,38 @@
               <div class="state-title">${searchQuery ? 'Lagu tidak ditemukan' : isRemoteCol ? 'Belum ada lagu' : 'Playlist masih kosong'}</div>
               <p class="state-desc">${searchQuery ? `Tidak ada lagu cocok dengan "${NM.esc(searchQuery)}".` : isRemoteCol ? 'Koleksi ini belum memiliki lagu yang bisa diputar.' : isLikedPage ? 'Klik ikon hati pada lagu mana pun untuk menyimpannya di sini.' : 'Klik tombol Tambah Lagu di atas untuk mengisi playlist ini.'}</p>
             </div>`;
+          syncDeleteBar();
           return;
         }
 
-        const canReorder = isOwnedLocally() && !isLikedPage && !searchQuery && visibleTracks.length > 1;
-        const canRemoveTrack = !isLikedPage && !isRemoteCol && (isOwnedLocally() || Boolean(collabTokenParam && collabPlaylist));
-        const trashSvg = '<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path class="s" d="M3 6h18"/><path class="s" d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path class="s" d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path class="s" d="M10 11v6"/><path class="s" d="M14 11v6"/></svg>';
+        const inDelMode = deleteMode && canManagePlaylistTracks();
+        const canReorder = !inDelMode && sortMode === 'custom' && isOwnedLocally() && !isLikedPage && !searchQuery && visibleTracks.length > 1;
+        plTrackList.classList.toggle('is-delete-mode', inDelMode);
         plTrackList.innerHTML = visibleTracks
-          .map((t, i) => {
-            const rowHtml = NM.trackRow({ ...t, al: t.a }, i, { wide: true });
-            return rowHtml;
-          })
+          .map((t, i) => NM.trackRow({ ...t, al: t.a }, i, { wide: true }))
           .join('');
         NM.hydrateMediaSlots(plTrackList);
 
-        if (canRemoveTrack) {
+        if (inDelMode) {
+          const checkSvg = '<svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14"><path class="s" d="M20 6L9 17l-5-5"/></svg>';
           plTrackList.querySelectorAll('.track-row').forEach((row) => {
             const tr = visibleTracks[Number(row.dataset.index)];
             if (!tr) return;
-            row.classList.add('track-row--removable');
-            const likeBtn = row.querySelector('.like-btn');
-            if (likeBtn && !row.querySelector('.track-row-actions')) {
-              const actions = document.createElement('div');
-              actions.className = 'track-row-actions';
-              likeBtn.replaceWith(actions);
-              actions.appendChild(likeBtn);
-              const rmBtn = document.createElement('button');
-              rmBtn.type = 'button';
-              rmBtn.className = 'track-remove-btn';
-              rmBtn.dataset.action = 'remove-from-playlist';
-              rmBtn.setAttribute('aria-label', `Hapus ${tr.t} dari playlist`);
-              rmBtn.title = 'Hapus dari playlist';
-              rmBtn.innerHTML = trashSvg;
-              actions.appendChild(rmBtn);
+            const isSel = selectedDeleteKeys.has(tr._delKey);
+            row.classList.add('is-del-row');
+            row.classList.toggle('is-del-selected', isSel);
+            row.setAttribute('aria-selected', String(isSel));
+            const idxCell = row.querySelector('.track-index');
+            if (idxCell) {
+              const box = document.createElement('span');
+              box.className = 'pl-del-check' + (isSel ? ' is-checked' : '');
+              box.setAttribute('aria-hidden', 'true');
+              box.innerHTML = isSel ? checkSvg : '';
+              idxCell.replaceWith(box);
             }
           });
+          syncDeleteBar();
+          return;
         }
 
         if (canReorder && typeof NM.bindSortableList === 'function') {
@@ -629,6 +744,7 @@
             }
           });
         }
+        syncDeleteBar();
       }
 
       /* Hydrate missing thumbnails for top 4 tracks so 2x2 collage always displays real HD covers */
@@ -801,6 +917,7 @@
 
       plPlayBtn.addEventListener('click', () => {
         if (currentInPlaylist()) NM.toggle();
+        else if (visibleTracks.length) NM.play(visibleTracks, 0, getActivePlaylist().name);
         else if (tracks.length) NM.play(tracks, 0, getActivePlaylist().name);
       });
 
@@ -908,7 +1025,7 @@
         if (!e.target.closest('#plMoreWrap')) closeMoreMenu();
       });
       document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') closeMoreMenu();
+        if (e.key === 'Escape') { closeMoreMenu(); if (deleteMode) setDeleteMode(false); }
       });
 
       plMoreMenu?.addEventListener('click', async (e) => {
@@ -924,6 +1041,8 @@
         if (act === 'edit') {
           if (!target) return;
           openEditDialog();
+        } else if (act === 'delete-tracks') {
+          setDeleteMode(!deleteMode);
         } else if (act === 'private') {
           if (!target) return;
           target.isPrivate = !target.isPrivate;
@@ -1293,32 +1412,53 @@
         }
       }
 
-      plTrackList.addEventListener('click', async (e) => {
-        const rmBtn = e.target.closest('[data-action="remove-from-playlist"]');
-        if (!rmBtn) return;
-        e.preventDefault();
-        e.stopPropagation();
-        const row = rmBtn.closest('.track-row');
-        if (!row) return;
-        const item = visibleTracks[Number(row.dataset.index)];
-        if (!item) return;
+      plDeleteModeBtn?.addEventListener('click', () => {
+        setDeleteMode(!deleteMode);
+      });
+
+      plDelCancelBtn?.addEventListener('click', () => {
+        setDeleteMode(false);
+      });
+
+      plDelSelectAllBtn?.addEventListener('click', () => {
+        if (!deleteMode || !visibleTracks.length) return;
+        const allSelected = visibleTracks.every((t) => selectedDeleteKeys.has(t._delKey));
+        if (allSelected) {
+          visibleTracks.forEach((t) => selectedDeleteKeys.delete(t._delKey));
+        } else {
+          visibleTracks.forEach((t) => selectedDeleteKeys.add(t._delKey));
+        }
+        renderTracks();
+      });
+
+      plDelConfirmBtn?.addEventListener('click', async () => {
+        if (!deleteMode || !selectedDeleteKeys.size) return;
+        const toRemove = visibleTracks.filter((t) => selectedDeleteKeys.has(t._delKey));
+        if (!toRemove.length) return;
 
         if (collabTokenParam && collabPlaylist) {
-          rmBtn.disabled = true;
-          try {
-            const r = await NM_API.mutateCollabTracks(collabTokenParam, {
-              action: 'remove',
-              track: item,
-              trackId: item.id || '',
-              title: item.t || ''
-            });
-            if (r?.playlist) collabPlaylist = r.playlist;
-            renderPage();
-            NM.toast?.(`"${item.t}" dihapus dari playlist kolaboratif.`);
-            NM.announce?.(`"${item.t}" dihapus dari playlist kolaboratif.`, true);
-          } catch (err) {
-            rmBtn.disabled = false;
-            NM.toast?.(err?.message || 'Gagal menghapus lagu dari playlist kolaboratif.');
+          plDelConfirmBtn.disabled = true;
+          plDelConfirmBtn.textContent = 'Menghapus...';
+          let removedCount = 0;
+          for (const item of toRemove) {
+            try {
+              const r = await NM_API.mutateCollabTracks(collabTokenParam, {
+                action: 'remove',
+                track: item,
+                trackId: item.id || '',
+                title: item.t || ''
+              });
+              if (r?.playlist) collabPlaylist = r.playlist;
+              removedCount++;
+            } catch (err) {
+              NM.toast?.(err?.message || `Gagal menghapus "${item.t}".`);
+            }
+          }
+          deleteMode = false;
+          selectedDeleteKeys.clear();
+          renderPage();
+          if (removedCount > 0) {
+            NM.toast?.(`${removedCount} lagu dihapus dari playlist kolaboratif.`);
           }
           return;
         }
@@ -1327,18 +1467,67 @@
         const all = NM.getPlaylists();
         const target = all.find((p) => p.id === plId);
         if (!target || !Array.isArray(target.tracks)) return;
-        const idx = target.tracks.findIndex((x) => {
-          if (typeof x === 'string') return x === item.t;
-          if (x?.id && item.id) return x.id === item.id;
-          return x?.t === item.t && (!item.a || !x?.a || x.a === item.a);
-        });
-        if (idx === -1) return;
-        target.tracks.splice(idx, 1);
-        NM.savePlaylists(all);
-        document.dispatchEvent(new CustomEvent('nm:playlist-updated'));
+        const origIdxSet = new Set(toRemove.map((t) => t._origIdx));
+        const beforeLen = target.tracks.length;
+        target.tracks = target.tracks.filter((_, idx) => !origIdxSet.has(idx));
+        const removedCount = beforeLen - target.tracks.length;
+        if (removedCount > 0) {
+          NM.savePlaylists(all);
+          document.dispatchEvent(new CustomEvent('nm:playlist-updated'));
+        }
+        deleteMode = false;
+        selectedDeleteKeys.clear();
         renderPage();
-        NM.toast?.(`"${item.t}" dihapus dari playlist.`);
-        NM.announce?.(`"${item.t}" dihapus dari playlist.`, true);
+        if (removedCount > 0) {
+          const msg = removedCount === 1 ? `"${toRemove[0].t}" dihapus dari playlist.` : `${removedCount} lagu dihapus dari playlist.`;
+          NM.toast?.(msg);
+          NM.announce?.(msg, true);
+        }
+      });
+
+      // Capture phase listener: when in delete mode, clicking anywhere on a track row toggles selection instead of playing
+      plTrackList.addEventListener('click', (e) => {
+        if (!deleteMode) return;
+        const row = e.target.closest('.track-row');
+        if (!row) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const item = visibleTracks[Number(row.dataset.index)];
+        if (!item) return;
+        if (selectedDeleteKeys.has(item._delKey)) {
+          selectedDeleteKeys.delete(item._delKey);
+        } else {
+          selectedDeleteKeys.add(item._delKey);
+        }
+        renderTracks();
+      }, true);
+
+      plSortSelect?.addEventListener('change', () => {
+        sortMode = plSortSelect.value || 'custom';
+        if (plSaveSortBtn) {
+          plSaveSortBtn.hidden = !(isOwnedLocally() && !isLikedPage && sortMode !== 'custom' && tracks.length > 1);
+        }
+        renderTracks();
+      });
+
+      plSaveSortBtn?.addEventListener('click', () => {
+        if (!isOwnedLocally() || isLikedPage || sortMode === 'custom') return;
+        const all = NM.getPlaylists();
+        const target = all.find((p) => p.id === plId);
+        if (!target || !Array.isArray(target.tracks)) return;
+        const indexed = target.tracks.map((raw, origIdx) => {
+          const norm = normalizeTrack(raw);
+          return { ...norm, _raw: raw, _origIdx: origIdx };
+        });
+        const sorted = sortTrackEntries(indexed);
+        target.tracks = sorted.map((x) => x._raw);
+        NM.savePlaylists(all);
+        sortMode = 'custom';
+        if (plSortSelect) plSortSelect.value = 'custom';
+        if (plSaveSortBtn) plSaveSortBtn.hidden = true;
+        renderPage();
+        NM.toast?.('Urutan playlist disimpan.');
+        NM.announce?.('Urutan playlist berhasil disimpan.', true);
       });
 
       if ((isLikedPage || isRemoteCol) && plCollabBtn) plCollabBtn.hidden = true;
