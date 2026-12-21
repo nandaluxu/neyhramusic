@@ -620,6 +620,7 @@
         if (delTracksMenu) delTracksMenu.hidden = !canManagePlaylistTracks() || !tracks.length;
         if (plListToolbar) plListToolbar.hidden = tracks.length < 2;
         if (plSaveSortBtn) plSaveSortBtn.hidden = !(isOwnedLocally() && !isLikedPage && sortMode !== 'custom' && tracks.length > 1);
+        NM.syncCustomSelects?.();
         syncDeleteBar();
         const delBtnSpan = plMoreMenu?.querySelector('[data-pl-act="delete"] span');
         if (delBtnSpan) delBtnSpan.textContent = 'Hapus playlist';
@@ -1523,7 +1524,7 @@
         target.tracks = sorted.map((x) => x._raw);
         NM.savePlaylists(all);
         sortMode = 'custom';
-        if (plSortSelect) plSortSelect.value = 'custom';
+        if (plSortSelect) { plSortSelect.value = 'custom'; NM.syncCustomSelects?.(); }
         if (plSaveSortBtn) plSaveSortBtn.hidden = true;
         renderPage();
         NM.toast?.('Urutan playlist disimpan.');

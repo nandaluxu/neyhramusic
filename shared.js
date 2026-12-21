@@ -7823,7 +7823,14 @@
 
   /* ---------- Custom Animated Dropdowns for ALL <select> Elements ---------- */
   function syncCustomSelects(root = document) {
-    root.querySelectorAll('.nm-select').forEach((wrap) => {
+    const wraps = [];
+    if (root && root.classList && root.classList.contains('nm-select')) {
+      wraps.push(root);
+    }
+    if (root && typeof root.querySelectorAll === 'function') {
+      root.querySelectorAll('.nm-select').forEach((w) => wraps.push(w));
+    }
+    wraps.forEach((wrap) => {
       const sel = wrap.querySelector('select');
       const labelEl = wrap.querySelector('.nm-select-label');
       if (!sel || !labelEl) return;
