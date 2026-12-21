@@ -174,20 +174,26 @@ function sanitizeNoteLyrics(lyrics) {
     return null;
   }
   const lines = lyrics.lines
-    .slice(0, 40)
+    .slice(0, 60)
     .map((ln) => {
-      const text = String(ln?.text || ln?.words || '').trim().slice(0, 220);
+      const text = String(ln?.text || '').trim().slice(0, 220);
       if (!text) return null;
-      const ms = Number(ln?.ms ?? ln?.startTimeMs ?? ln?.time ?? 0) || 0;
+      const ms = Number(ln?.timeMs ?? ln?.ms ?? ln?.startTimeMs ?? ln?.time ?? 0) || 0;
       const endMs = Number(ln?.endMs ?? ln?.endTimeMs ?? 0) || 0;
       const out = { ms, text };
       if (endMs > ms) out.endMs = endMs;
       if (Array.isArray(ln?.words) && ln.words.length) {
-        out.words = ln.words.slice(0, 30).map((w) => ({
-          t: String(w?.t || w?.text || '').slice(0, 40),
-          ms: Number(w?.ms || 0) || 0,
-          endMs: Number(w?.endMs || 0) || 0
-        }));
+        const words = ln.words
+          .slice(0, 40)
+          .map((w) => {
+            const wt = String(w?.text ?? w?.t ?? '');
+            if (!wt) return null;
+            const s = Number(w?.startMs ?? w?.ms ?? 0) || 0;
+            const e = Number(w?.endMs ?? s) || s;
+            return { text: wt.slice(0, 50), startMs: s, endMs: e };
+          })
+          .filter(Boolean);
+        if (words.length) out.words = words;
       }
       return out;
     })
@@ -195,8 +201,10 @@ function sanitizeNoteLyrics(lyrics) {
   if (!lines.length) return null;
   const hasRealTimestamps = lines.some((l) => l.ms > 0);
   if (!hasRealTimestamps) return null;
+  const wordSynced = Boolean(lyrics.wordSynced || lines.some((l) => Array.isArray(l.words) && l.words.length > 0));
   return {
     synced: true,
+    wordSynced,
     lines
   };
 }

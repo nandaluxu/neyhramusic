@@ -15260,3 +15260,121 @@ body[data-page="friends"].nm-player-mini .nm-mini-dock {
     font-size: 0.94rem;
   }
 }
+
+
+/* ==========================================================================
+   V7.15: Full-Height Monochrome IG Trimmer Frame + Distinct Word-Fade vs
+   Line-Slide-Down Synced Lyric Animations
+   ========================================================================== */
+
+/* Distinct synced lyric animations:
+   - Per-baris: slide dari atas ke bawah (frLyricSlideDown)
+   - Per-kata: gelap -> terang pudar-pudar (fr-nv-word opacity + subtle glow) */
+.fr-nv-lyrics {
+  overflow: hidden;
+  min-height: 2.7rem;
+  padding: 0.25rem 0.6rem;
+}
+.fr-nv-lyric-single.is-line-swap {
+  animation: frLyricSlideDown 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes frLyricSlideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.fr-nv-lyric-single.is-word-swap {
+  animation: frLyricWordFadeIn 0.22s ease-out;
+}
+@keyframes frLyricWordFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.fr-nv-word {
+  display: inline;
+  color: #ffffff;
+  opacity: 0.32;
+  transition: opacity 0.14s linear, text-shadow 0.18s ease;
+}
+.fr-nv-word.is-lit {
+  text-shadow: 0 0 14px rgba(255, 255, 255, 0.38);
+}
+
+/* IG-Style Full/Slightly-Taller Monochrome Trimmer Frame */
+.fr-ns-scrubber-row {
+  align-items: flex-start;
+}
+.fr-ns-dur-btn,
+.fr-ns-trim-play {
+  margin-top: 10px;
+}
+.fr-ns-wave-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+}
+.fr-ns-wave-shell {
+  position: relative;
+  height: 58px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.fr-ns-wave-shell.is-dragging {
+  cursor: grabbing;
+}
+.fr-ns-wave-viewport {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  border-radius: 14px;
+  background: #16171b;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  pointer-events: none;
+}
+.fr-ns-wave-bars {
+  top: 7px;
+  bottom: 7px;
+}
+.fr-ns-wave-bars i {
+  background: rgba(255, 255, 255, 0.48);
+}
+/* Frame matches / slightly exceeds the height of the waveform behind it, pure monochrome */
+.fr-ns-wave-frame {
+  top: -3px;
+  bottom: -3px;
+  border-radius: 14px;
+  border: 2.5px solid #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45), 0 6px 18px rgba(0, 0, 0, 0.42);
+  z-index: 3;
+}
+.fr-ns-wave-progress {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.28));
+  border-right: 2px solid rgba(255, 255, 255, 0.92);
+}
+.fr-ns-wave-ticks-bar {
+  position: relative;
+  height: 15px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.fr-ns-wave-ticks {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  will-change: transform;
+}
+.fr-ns-tick {
+  font-size: 0.66rem;
+  color: rgba(255, 255, 255, 0.42);
+}

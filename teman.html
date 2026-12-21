@@ -318,13 +318,19 @@
 
               <div class="fr-ns-scrubber-row">
                 <button type="button" class="fr-ns-dur-btn" id="frNsDurToggleBtn" title="Klik untuk ganti durasi klip (30 atau 15 detik)">30</button>
-                <div class="fr-ns-wave-viewport" id="frNsWaveTrack" aria-label="Geser gelombang lagu">
-                  <div class="fr-ns-wave-strip" id="frNsWaveStrip">
-                    <div class="fr-ns-wave-bars" id="frNsWaveBars"></div>
-                    <div class="fr-ns-wave-ticks" id="frNsWaveTicks"></div>
+                <div class="fr-ns-wave-col">
+                  <div class="fr-ns-wave-shell" id="frNsWaveTrack" aria-label="Geser gelombang lagu">
+                    <div class="fr-ns-wave-viewport">
+                      <div class="fr-ns-wave-strip" id="frNsWaveStrip">
+                        <div class="fr-ns-wave-bars" id="frNsWaveBars"></div>
+                      </div>
+                    </div>
+                    <div class="fr-ns-wave-frame" id="frNsWaveWindow" aria-hidden="true">
+                      <div class="fr-ns-wave-progress" id="frNsWaveProgress"></div>
+                    </div>
                   </div>
-                  <div class="fr-ns-wave-frame" id="frNsWaveWindow" aria-hidden="true">
-                    <div class="fr-ns-wave-progress" id="frNsWaveProgress"></div>
+                  <div class="fr-ns-wave-ticks-bar" aria-hidden="true">
+                    <div class="fr-ns-wave-ticks" id="frNsWaveTicks"></div>
                   </div>
                 </div>
                 <button type="button" class="fr-ns-trim-play" id="frNsTrimPlayBtn" aria-label="Putar pratinjau">
@@ -820,14 +826,24 @@
         activeNoteLyrics = null;
         activeLyricIdx = -999;
         if (!nvLyricsBox || !nvLyricSingle) return;
-        // Strictly require synced lyrics with real timestamps; unsynced = no lyrics shown
+        // Strictly require synced lyrics with real timestamps (supports both timeMs and ms)
         const rawLines = lyricsObj?.synced && Array.isArray(lyricsObj.lines)
           ? lyricsObj.lines
-              .map((l) => ({
-                ms: Number(l?.ms ?? l?.time ?? 0) || 0,
-                endMs: Number(l?.endMs || 0) || 0,
-                text: String(l?.text || '').trim()
-              }))
+              .map((l) => {
+                const ms = Number(l?.timeMs ?? l?.ms ?? l?.startTimeMs ?? l?.time ?? 0) || 0;
+                const endMs = Number(l?.endMs ?? l?.endTimeMs ?? 0) || 0;
+                const text = String(l?.text || '').trim();
+                const words = Array.isArray(l?.words) && l.words.length
+                  ? l.words
+                      .map((w) => ({
+                        text: String(w?.text ?? w?.t ?? ''),
+                        startMs: Number(w?.startMs ?? w?.ms ?? 0) || 0,
+                        endMs: Number(w?.endMs ?? w?.startMs ?? w?.ms ?? 0) || 0
+                      }))
+                      .filter((w) => w.text)
+                  : null;
+                return { ms, endMs, text, words };
+              })
               .filter((l) => l.text)
           : [];
         const hasRealTs = rawLines.some((l) => l.ms > 0);
@@ -837,10 +853,32 @@
           return;
         }
         rawLines.sort((a, b) => a.ms - b.ms);
-        activeNoteLyrics = { synced: true, lines: rawLines };
+        const wordSynced = Boolean(lyricsObj.wordSynced || rawLines.some((l) => l.words && l.words.length > 0));
+        activeNoteLyrics = { synced: true, wordSynced, lines: rawLines };
         nvLyricsBox.hidden = false;
         const startMs = (Number(activeNoteTrack?.clipStart || 0) || 0) * 1000;
         updateViewerLyricsSync(startMs, true);
+      }
+
+      function updateWordFadeHighlight(curMs) {
+        if (!nvLyricSingle) return;
+        const spans = nvLyricSingle.querySelectorAll('.fr-nv-word');
+        if (!spans.length) return;
+        spans.forEach((sp) => {
+          const s = Number(sp.dataset.s || 0);
+          const e = Number(sp.dataset.e || s);
+          if (curMs < s) {
+            sp.style.opacity = '0.32';
+            sp.classList.remove('is-lit');
+          } else if (curMs >= e || e <= s) {
+            sp.style.opacity = '1';
+            sp.classList.add('is-lit');
+          } else {
+            const p = Math.max(0, Math.min(1, (curMs - s) / Math.max(90, e - s)));
+            sp.style.opacity = (0.32 + 0.68 * p).toFixed(2);
+            sp.classList.toggle('is-lit', p > 0.35);
+          }
+        });
       }
 
       function updateViewerLyricsSync(curMs, force = false) {
@@ -848,21 +886,36 @@
         const lines = activeNoteLyrics.lines;
         let idx = -1;
         for (let i = 0; i < lines.length; i++) {
-          if (lines[i].ms <= curMs + 180) idx = i;
+          if (lines[i].ms <= curMs + 160) idx = i;
           else break;
         }
-        // If current time is still before the first lyric line, show subtle instrumental dots
-        if (!force && idx === activeLyricIdx) return;
-        activeLyricIdx = idx;
-        if (idx < 0) {
-          nvLyricSingle.classList.add('is-instrumental');
-          nvLyricSingle.innerHTML = '<span class="fr-nv-dots" aria-hidden="true"><i></i><i></i><i></i></span>';
-          return;
+        const changed = force || idx !== activeLyricIdx;
+        if (changed) {
+          activeLyricIdx = idx;
+          if (idx < 0) {
+            nvLyricSingle.classList.remove('is-line-swap', 'is-word-swap');
+            nvLyricSingle.classList.add('is-instrumental');
+            nvLyricSingle.innerHTML = '<span class="fr-nv-dots" aria-hidden="true"><i></i><i></i><i></i></span>';
+            return;
+          }
+          const line = lines[idx];
+          const hasWords = Boolean(line.words && line.words.length > 0);
+          nvLyricSingle.classList.remove('is-instrumental', 'is-line-swap', 'is-word-swap');
+          if (hasWords) {
+            nvLyricSingle.innerHTML = line.words
+              .map((w) => `<span class="fr-nv-word" data-s="${Math.round(w.startMs)}" data-e="${Math.round(w.endMs)}">${NM.esc(w.text)}</span>`)
+              .join('');
+            void nvLyricSingle.offsetWidth;
+            nvLyricSingle.classList.add('is-word-swap');
+          } else {
+            nvLyricSingle.textContent = line.text;
+            void nvLyricSingle.offsetWidth;
+            nvLyricSingle.classList.add('is-line-swap');
+          }
         }
-        nvLyricSingle.classList.remove('is-instrumental', 'is-swap');
-        nvLyricSingle.textContent = lines[idx].text;
-        void nvLyricSingle.offsetWidth;
-        nvLyricSingle.classList.add('is-swap');
+        if (activeLyricIdx >= 0 && lines[activeLyricIdx]?.words?.length) {
+          updateWordFadeHighlight(curMs);
+        }
       }
 
       function closeNoteViewer() {
@@ -2450,6 +2503,10 @@
           const offsetX = frameLeft - (nsState.trimStart * pxPerSec);
           nsWaveStrip.style.width = `${stripW}px`;
           nsWaveStrip.style.transform = `translate3d(${offsetX.toFixed(1)}px, 0, 0)`;
+          if (nsWaveTicks) {
+            nsWaveTicks.style.width = `${stripW}px`;
+            nsWaveTicks.style.transform = `translate3d(${offsetX.toFixed(1)}px, 0, 0)`;
+          }
         }
       }
 
@@ -2599,6 +2656,9 @@
         if (nsWaveStrip) {
           const offsetX = frameLeft - (nsState.trimStart * pxPerSec);
           nsWaveStrip.style.transform = `translate3d(${offsetX.toFixed(1)}px, 0, 0)`;
+          if (nsWaveTicks) {
+            nsWaveTicks.style.transform = `translate3d(${offsetX.toFixed(1)}px, 0, 0)`;
+          }
         }
         if (nsTrimRange) {
           const rounded = Math.round(nsState.trimStart);

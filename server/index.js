@@ -1752,29 +1752,40 @@ api.post('/friends/note', asyncHandler(async (req, res) => {
       if (lyr && lyr.synced && Array.isArray(lyr.lines) && lyr.lines.length) {
         const syncedLines = lyr.lines
           .map((ln) => ({
-            ms: Number(ln.ms ?? ln.time ?? 0) || 0,
-            endMs: Number(ln.endMs || 0) || 0,
+            ms: Number(ln.timeMs ?? ln.ms ?? ln.startTimeMs ?? ln.time ?? 0) || 0,
+            endMs: Number(ln.endMs ?? ln.endTimeMs ?? 0) || 0,
             text: String(ln.text || '').trim(),
-            ...(Array.isArray(ln.words) && ln.words.length ? { words: ln.words } : {})
+            ...(Array.isArray(ln.words) && ln.words.length
+              ? {
+                  words: ln.words.map((w) => ({
+                    text: String(w.text ?? w.t ?? ''),
+                    startMs: Number(w.startMs ?? w.ms ?? 0) || 0,
+                    endMs: Number(w.endMs ?? w.startMs ?? w.ms ?? 0) || 0
+                  }))
+                }
+              : {})
           }))
           .filter((ln) => ln.text);
         const hasRealTs = syncedLines.some((ln) => ln.ms > 0);
         if (hasRealTs) {
           const startMs = Math.max(0, (Number(body.track.clipStart || 0) || 0) * 1000);
           const clipMs = (Number(body.track.clipDuration || 30) <= 15 ? 15 : 30) * 1000;
-          const endMs = startMs + clipMs + 1000;
-          // Include the active line right at/before startMs plus all lines inside the clip window
+          const endMs = startMs + clipMs + 1200;
           let leadIdx = -1;
           for (let i = 0; i < syncedLines.length; i++) {
             if (syncedLines[i].ms <= startMs) leadIdx = i;
             else break;
           }
           const inWin = syncedLines.filter((ln, i) => {
-            if (i === leadIdx && startMs - ln.ms <= 8000) return true;
+            if (i === leadIdx && startMs - ln.ms <= 10000) return true;
             return ln.ms >= startMs && ln.ms <= endMs;
           });
           if (inWin.length) {
-            cachedLyrics = { synced: true, lines: inWin };
+            cachedLyrics = {
+              synced: true,
+              wordSynced: Boolean(lyr.wordSynced || inWin.some((l) => Array.isArray(l.words) && l.words.length)),
+              lines: inWin
+            };
           }
         }
       }
