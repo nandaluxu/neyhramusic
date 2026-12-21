@@ -1285,6 +1285,14 @@
       </div>
     </aside>
 
+    <div class="nm-mobile-swipe-zone" id="nmMobileSwipeZone" role="button" tabindex="0" aria-label="Geser ke atas untuk menampilkan pemutar musik" aria-hidden="true">
+      <span class="nm-mobile-swipe-pill" aria-hidden="true"></span>
+    </div>
+    <div class="nm-swipe-guide" id="nmSwipeGuide" role="status" aria-live="polite" aria-hidden="true">
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14"><path class="s" d="M18 15l-6-6-6 6"/></svg>
+      <span>Geser ke atas untuk tampilkan pemutar</span>
+    </div>
+
     <aside class="queue-drawer" id="nmLyricsDrawer" aria-label="Panel lirik" aria-hidden="true">
       <div class="drawer-resize-handle" data-resize-drawer aria-hidden="true" title="Geser untuk ubah lebar panel"></div>
       <div class="queue-head">
@@ -2549,13 +2557,28 @@
     }
   }
 
+  let fullPlayerHistoryPushed = false;
+  window.addEventListener('popstate', () => {
+    if (F.open) {
+      fullPlayerHistoryPushed = false;
+      closeFullPlayer({ fromPopstate: true });
+    }
+  });
+
   function openFullPlayer(initialPanel = 'none', trigger = null) {
+    const wasOpen = F.open;
     closeLyricsDrawer();
     closeQueueDrawer();
     closeContextMenu();
     $('#nmUserMenu')?.classList.remove('open');
     F.returnFocus = trigger || document.activeElement;
     F.open = true;
+    if (!wasOpen && !fullPlayerHistoryPushed) {
+      try {
+        history.pushState({ ...(history.state || {}), nmFullPlayer: true }, '');
+        fullPlayerHistoryPushed = true;
+      } catch {}
+    }
     F.panel = initialPanel;
     F.lyricsOnly = false;
     document.body.classList.add('full-open');
@@ -2568,9 +2591,14 @@
     (window.innerWidth <= 860 ? $('#nmFullMobileClose') : $('#nmFullCloseBtn'))?.focus();
   }
 
-  function closeFullPlayer() {
+  function closeFullPlayer(opts) {
     if (!F.open) return;
+    const fromPopstate = Boolean(opts && opts.fromPopstate);
     F.open = false;
+    if (!fromPopstate && fullPlayerHistoryPushed) {
+      fullPlayerHistoryPushed = false;
+      try { history.back(); } catch {}
+    }
     stopWordSyncLoop();
     stopChordAutoScroll();
     document.body.classList.remove('full-open');
@@ -3622,30 +3650,157 @@
     if (F.open) closeFullPlayer();
     else openFullPlayer('none', trigger);
   };
-  /* ---------- Global Collapsible Mini-Pill Player ---------- */
+  /* ---------- Global Collapsible Mini-Pill Player + Mobile Swipe Gestures ---------- */
   const MINI_PLAYER_KEY = 'nm-player-mini-v1';
-  function setMiniPlayer(on, save = true) {
+  const SWIPE_GUIDE_COUNT_KEY = 'nm-swipe-guide-count-v1';
+  let swipeGuideTimer = null;
+
+  function isMobileViewport() {
+    return window.matchMedia('(max-width: 860px)').matches;
+  }
+
+  function hideSwipeGuide() {
+    clearTimeout(swipeGuideTimer);
+    const guide = $('#nmSwipeGuide');
+    if (guide) {
+      guide.classList.remove('is-visible');
+      guide.setAttribute('aria-hidden', 'true');
+    }
+  }
+
+  function maybeShowMobileSwipeGuide() {
+    if (!isMobileViewport()) return;
+    let count = 0;
+    try {
+      count = Number(localStorage.getItem(SWIPE_GUIDE_COUNT_KEY) || 0) + 1;
+      localStorage.setItem(SWIPE_GUIDE_COUNT_KEY, String(count));
+    } catch {
+      count = 1;
+    }
+    // Show on 1st hide, 2nd hide, and occasionally every 4th hide after that
+    if (count === 1 || count === 2 || count % 4 === 0) {
+      const guide = $('#nmSwipeGuide');
+      if (!guide) return;
+      clearTimeout(swipeGuideTimer);
+      guide.classList.add('is-visible');
+      guide.setAttribute('aria-hidden', 'false');
+      swipeGuideTimer = setTimeout(hideSwipeGuide, 3400);
+    }
+  }
+
+  function setMiniPlayer(on, save = true, opts = {}) {
     const isMini = Boolean(on);
     document.body.classList.toggle('nm-player-mini', isMini);
     const dock = $('#nmMiniDock');
     const btn = $('#nmMiniToggleBtn');
+    const swipeZone = $('#nmMobileSwipeZone');
     if (dock) dock.setAttribute('aria-hidden', String(!isMini));
     if (btn) btn.setAttribute('aria-pressed', String(isMini));
+    if (swipeZone) swipeZone.setAttribute('aria-hidden', String(!isMini));
     if (save) {
       try { localStorage.setItem(MINI_PLAYER_KEY, isMini ? '1' : '0'); } catch {}
     }
+    if (isMini && opts.showGuide) {
+      maybeShowMobileSwipeGuide();
+    } else if (!isMini) {
+      hideSwipeGuide();
+    }
   }
+
   try {
     if (localStorage.getItem(MINI_PLAYER_KEY) === '1') setMiniPlayer(true, false);
   } catch {}
+
   $('#nmMiniToggleBtn')?.addEventListener('click', () => {
-    setMiniPlayer(!document.body.classList.contains('nm-player-mini'), true);
+    const next = !document.body.classList.contains('nm-player-mini');
+    setMiniPlayer(next, true, { showGuide: next && isMobileViewport() });
   });
   $('#nmMiniExpandBtn')?.addEventListener('click', () => setMiniPlayer(false, true));
   $('#nmMiniCoverBtn')?.addEventListener('click', () => setMiniPlayer(false, true));
   $('#nmMiniMetaBtn')?.addEventListener('click', () => setMiniPlayer(false, true));
   $('#nmMiniPP')?.addEventListener('click', () => $('#nmPP')?.click());
   $('#nmMiniNext')?.addEventListener('click', () => $('#nmNext')?.click());
+  $('#nmMobileSwipeZone')?.addEventListener('click', () => setMiniPlayer(false, true));
+  $('#nmSwipeGuide')?.addEventListener('click', () => setMiniPlayer(false, true));
+
+  // Mobile Touch Gesture 1: Swipe DOWN on #nmPlayer to minimize/hide
+  const playerSwipeEl = $('#nmPlayer');
+  if (playerSwipeEl) {
+    let pStartX = 0;
+    let pStartY = 0;
+    let pDragging = false;
+    let pLastDy = 0;
+
+    playerSwipeEl.addEventListener('touchstart', (e) => {
+      if (!isMobileViewport() || document.body.classList.contains('nm-player-mini') || F.open) return;
+      if (e.touches.length !== 1) return;
+      if (e.target.closest('input[type="range"]')) return;
+      pStartX = e.touches[0].clientX;
+      pStartY = e.touches[0].clientY;
+      pDragging = true;
+      pLastDy = 0;
+    }, { passive: true });
+
+    playerSwipeEl.addEventListener('touchmove', (e) => {
+      if (!pDragging || e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - pStartX;
+      const dy = e.touches[0].clientY - pStartY;
+      if (dy > 10 && dy > Math.abs(dx) * 1.15) {
+        pLastDy = dy;
+        playerSwipeEl.classList.add('is-swiping');
+        playerSwipeEl.style.transform = `translateY(${Math.min(dy, 110)}px)`;
+      } else if (dy < 0) {
+        pLastDy = 0;
+        playerSwipeEl.style.transform = '';
+      }
+    }, { passive: true });
+
+    const endPlayerSwipe = () => {
+      if (!pDragging) return;
+      pDragging = false;
+      playerSwipeEl.classList.remove('is-swiping');
+      playerSwipeEl.style.transform = '';
+      if (pLastDy >= 42) {
+        setMiniPlayer(true, true, { showGuide: true });
+      }
+      pLastDy = 0;
+    };
+    playerSwipeEl.addEventListener('touchend', endPlayerSwipe, { passive: true });
+    playerSwipeEl.addEventListener('touchcancel', endPlayerSwipe, { passive: true });
+  }
+
+  // Mobile Touch Gesture 2: Swipe UP from bottom edge (or grab bar) to restore #nmPlayer
+  {
+    let uStartX = 0;
+    let uStartY = 0;
+    let uTracking = false;
+
+    document.addEventListener('touchstart', (e) => {
+      if (!isMobileViewport() || !document.body.classList.contains('nm-player-mini') || F.open) return;
+      if (e.touches.length !== 1) return;
+      const y = e.touches[0].clientY;
+      const fromBottomEdge = y >= window.innerHeight - 52;
+      const onZone = Boolean(e.target.closest('#nmMobileSwipeZone, #nmSwipeGuide'));
+      if (fromBottomEdge || onZone) {
+        uStartX = e.touches[0].clientX;
+        uStartY = y;
+        uTracking = true;
+      }
+    }, { passive: true });
+
+    document.addEventListener('touchmove', (e) => {
+      if (!uTracking || e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - uStartX;
+      const dy = e.touches[0].clientY - uStartY;
+      if (dy <= -34 && Math.abs(dy) > Math.abs(dx) * 1.15) {
+        uTracking = false;
+        setMiniPlayer(false, true);
+      }
+    }, { passive: true });
+
+    document.addEventListener('touchend', () => { uTracking = false; }, { passive: true });
+    document.addEventListener('touchcancel', () => { uTracking = false; }, { passive: true });
+  }
 
   $('#nmPlayerCoverWrap')?.addEventListener('click', (e) => {
     e.stopPropagation();

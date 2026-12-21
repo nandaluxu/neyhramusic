@@ -9037,7 +9037,7 @@ body.reduced-fx .lyric-gap.is-active span {
 .ch-inst-seg--pop {
   width: 100%;
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(3, 1fr);
 }
 .ch-inst-btn {
   padding: 0.28rem 0.72rem;
@@ -11617,7 +11617,7 @@ body.reduced-fx .cl-reveal {
 /* IG-Style Underline Tabs */
 .fr-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   border-bottom: 1px solid var(--border);
   padding: 0 0.5rem;
 }
@@ -12369,27 +12369,41 @@ body.reduced-fx .cl-reveal {
 
 
 /* ==========================================================================
-   V7.3: /teman Viewport Lock (No Outer Scroll, Hide Footer),
-   Aktivitas Tab (Spotify Friend Activity Style), & Global Mini-Pill Player
+   V7.4: /teman Exact Viewport Lock (Zero Bottom Clipping, Hide Footer),
+   Equal 2-Column Tabs, Aktivitas Tab, Desktop Mini-Pill & Mobile Swipe Bar
    ========================================================================== */
 
-/* Lock outer page scroll & hide footer on /teman */
+/* Lock outer page scroll & hide footer on /teman with zero bottom clipping */
 html:has(body[data-page="friends"]),
 body[data-page="friends"] {
   height: 100dvh;
   overflow: hidden !important;
 }
-body[data-page="friends"] .app,
-body[data-page="friends"] .workspace {
+body[data-page="friends"] .app {
   height: 100dvh;
   min-height: 0;
   overflow: hidden;
 }
-body[data-page="friends"] .page-main--friends {
-  height: calc(100dvh - var(--topbar-h));
+body[data-page="friends"] .workspace {
+  height: 100dvh;
   min-height: 0;
   overflow: hidden;
   padding-bottom: 0 !important;
+}
+body[data-page="friends"] .page-main--friends {
+  flex: 1 1 auto;
+  height: auto !important;
+  min-height: 0 !important;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0 0 var(--player-h) 0 !important;
+  transition: padding-bottom 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+body[data-page="friends"] .fr-shell {
+  flex: 1 1 auto;
+  height: 100% !important;
+  min-height: 0 !important;
 }
 body[data-page="friends"] .site-footer {
   display: none !important;
@@ -12405,6 +12419,10 @@ body[data-page="friends"] .fr-messages {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+body[data-page="friends"] .fr-composer {
+  flex-shrink: 0;
+  margin: 0.65rem 1.15rem calc(0.85rem + env(safe-area-inset-bottom, 0px));
 }
 
 /* Inline Follow-Back Banner inside Teman tab */
@@ -12529,9 +12547,12 @@ body[data-page="friends"] .fr-messages {
   text-decoration-color: var(--text);
 }
 
-/* Global Collapsible Mini-Pill Music Player (All Pages) */
+/* Global Collapsible Mini-Pill Music Player (Desktop) */
 .player {
   transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+}
+.player.is-swiping {
+  transition: none !important;
 }
 body.nm-player-mini {
   --player-h: 0px !important;
@@ -12570,9 +12591,8 @@ body.nm-player-mini .nm-mini-dock {
   transform: translateY(0) scale(1);
   pointer-events: auto;
 }
-/* On /teman, float mini dock just above the chat composer bar so it never blocks typing/send */
 body[data-page="friends"].nm-player-mini .nm-mini-dock {
-  bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
   right: 18px;
 }
 
@@ -12679,20 +12699,91 @@ body[data-page="friends"].nm-player-mini .nm-mini-dock {
   opacity: 0.9;
 }
 
+/* Mobile Swipe-Up Zone & Occasional Guide Pill (hidden on desktop) */
+.nm-mobile-swipe-zone,
+.nm-swipe-guide {
+  display: none;
+}
+
 @media (max-width: 860px) {
-  /* Keep minimize button visible on mobile player bar */
-  .player-right {
-    display: flex !important;
-  }
-  .player-right .nm-mini-toggle-btn {
-    display: inline-flex !important;
-  }
+  /* On mobile, swiping down hides the player cleanly (no floating mini-pill cluttering mobile UI) */
   .nm-mini-dock {
-    right: 12px;
-    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    display: none !important;
   }
-  body[data-page="friends"].nm-player-mini .nm-mini-dock {
-    bottom: calc(70px + env(safe-area-inset-bottom, 0px));
-    right: 12px;
+
+  /* Subtle top drag indicator on mobile player bar so user knows it's swipeable */
+  #nmPlayer::before {
+    content: "";
+    position: absolute;
+    top: 4px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 32px;
+    height: 3px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.22);
+    pointer-events: none;
+  }
+
+  /* Bottom grab bar when player is hidden on mobile */
+  .nm-mobile-swipe-zone {
+    position: fixed;
+    left: 50%;
+    bottom: 0;
+    transform: translateX(-50%);
+    z-index: 94;
+    width: 120px;
+    height: calc(22px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+  body.nm-player-mini .nm-mobile-swipe-zone {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .nm-mobile-swipe-pill {
+    width: 40px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.34);
+  }
+
+  /* Occasional mobile guide pill ("Geser ke atas untuk tampilkan pemutar") */
+  .nm-swipe-guide {
+    position: fixed;
+    left: 50%;
+    bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+    transform: translate(-50%, 14px);
+    z-index: 96;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.48rem 0.9rem;
+    border-radius: 999px;
+    background: rgba(20, 22, 21, 0.95);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    color: var(--text);
+    font-size: 0.76rem;
+    font-weight: 600;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .nm-swipe-guide.is-visible {
+    opacity: 1;
+    transform: translate(-50%, 0);
+    pointer-events: auto;
+  }
+  body[data-page="friends"] .nm-swipe-guide {
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
   }
 }
