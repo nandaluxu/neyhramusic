@@ -33,11 +33,42 @@ function toWsBase(httpBase) {
   return `wss://${httpBase}`;
 }
 
+/**
+ * Canonical userKey matches resolveStatsUser(req) in server/index.js:
+ * - OAuth users: raw uid string (e.g. "google:123456"), NEVER prefixed with "uid:"
+ * - Local account users: "acct:XXXXXX" (uppercase 6-char accountId)
+ */
+export function normalizeUserKey(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (s.startsWith('uid:')) return s.slice(4).trim();
+  if (s.startsWith('acct:')) return `acct:${s.slice(5).trim().toUpperCase()}`;
+  return s;
+}
+
+function getAliasesForKey(rawKey, accountId = '') {
+  const canon = normalizeUserKey(rawKey);
+  const set = new Set();
+  if (canon) {
+    set.add(canon);
+    // Include legacy "uid:" form so previously saved follows match automatically
+    if (!canon.startsWith('acct:') && !canon.startsWith('handle:')) {
+      set.add(`uid:${canon}`);
+    }
+  }
+  const acct = String(accountId || '').trim().toUpperCase();
+  if (/^[A-Z0-9]{6}$/.test(acct)) {
+    set.add(`acct:${acct}`);
+  }
+  return Array.from(set);
+}
+
 export function createRealtimeToken(user) {
   const cfg = getMusicApiConfig();
-  if (!cfg || !user?.userKey) return null;
+  const canonKey = normalizeUserKey(user?.userKey);
+  if (!cfg || !canonKey) return null;
   const payload = {
-    userKey: user.userKey,
+    userKey: canonKey,
     name: String(user.name || '').slice(0, 60),
     handle: String(user.handle || '').slice(0, 60),
     exp: Date.now() + 6 * 60 * 60 * 1000
@@ -52,7 +83,8 @@ export function createRealtimeToken(user) {
 
 export async function emitRealtimeEvent(targets = [], event = {}) {
   const cfg = getMusicApiConfig();
-  if (!cfg || !targets.length) return false;
+  const normTargets = Array.from(new Set(targets.map((t) => normalizeUserKey(t)).filter(Boolean)));
+  if (!cfg || !normTargets.length) return false;
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 2200);
@@ -62,7 +94,7 @@ export async function emitRealtimeEvent(targets = [], event = {}) {
         'Content-Type': 'application/json',
         'x-music-api-key': cfg.key
       },
-      body: JSON.stringify({ targets, event }),
+      body: JSON.stringify({ targets: normTargets, event }),
       signal: ctrl.signal
     });
     clearTimeout(timer);
@@ -74,7 +106,8 @@ export async function emitRealtimeEvent(targets = [], event = {}) {
 
 export async function fetchRealtimePresence(userKeys = []) {
   const cfg = getMusicApiConfig();
-  if (!cfg || !userKeys.length) return {};
+  const normKeys = Array.from(new Set(userKeys.map((k) => normalizeUserKey(k)).filter(Boolean)));
+  if (!cfg || !normKeys.length) return {};
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 2200);
@@ -84,7 +117,7 @@ export async function fetchRealtimePresence(userKeys = []) {
         'Content-Type': 'application/json',
         'x-music-api-key': cfg.key
       },
-      body: JSON.stringify({ userKeys }),
+      body: JSON.stringify({ userKeys: normKeys }),
       signal: ctrl.signal
     });
     clearTimeout(timer);
@@ -111,7 +144,7 @@ async function ensureIndexes(db) {
 }
 
 export function makeRoomId(a, b) {
-  return [String(a || '').trim(), String(b || '').trim()].sort().join('__');
+  return [normalizeUserKey(a), normalizeUserKey(b)].sort().join('__');
 }
 
 function sanitizeTrack(track) {
@@ -133,7 +166,7 @@ function sanitizeReply(replyTo) {
   if (!id) return null;
   return {
     id,
-    fromKey: String(replyTo.fromKey || '').trim().slice(0, 80),
+    fromKey: normalizeUserKey(replyTo.fromKey || '').slice(0, 80),
     fromName: String(replyTo.fromName || '').trim().slice(0, 60),
     text: String(replyTo.text || '').trim().slice(0, 140),
     trackTitle: String(replyTo.trackTitle || '').trim().slice(0, 120)
@@ -142,15 +175,15 @@ function sanitizeReply(replyTo) {
 
 function toUserKeyFromDoc(doc) {
   if (!doc) return '';
-  if (doc.userKey) return String(doc.userKey);
-  if (doc.uid) return `uid:${doc.uid}`;
+  if (doc.uid) return normalizeUserKey(doc.uid);
+  if (doc.userKey) return normalizeUserKey(doc.userKey);
   if (doc.accountId) return `acct:${String(doc.accountId).toUpperCase()}`;
   if (doc.handle) return `handle:${String(doc.handle).toLowerCase()}`;
   return '';
 }
 
 function normalizeUserCard(doc, fallbackKey = '') {
-  const userKey = toUserKeyFromDoc(doc) || fallbackKey;
+  const userKey = toUserKeyFromDoc(doc) || normalizeUserKey(fallbackKey);
   const handle = String(doc?.handle || '').trim();
   const name = String(doc?.name || handle || 'Pengguna Neyhra').trim();
   const accountId = String(doc?.accountId || '').trim().toUpperCase();
@@ -164,10 +197,11 @@ function normalizeUserCard(doc, fallbackKey = '') {
 export async function resolveTargetUser(identifier) {
   const raw = String(identifier || '').trim();
   if (!raw) return null;
+  const norm = normalizeUserKey(raw);
   const db = await getDb();
   if (!db) {
     return {
-      userKey: raw.includes(':') ? raw : `acct:${raw.toUpperCase()}`,
+      userKey: norm.includes(':') ? norm : `acct:${norm.toUpperCase()}`,
       accountId: /^[A-Z0-9]{6}$/i.test(raw) ? raw.toUpperCase() : '',
       handle: raw.replace(/^@/, ''),
       name: raw.replace(/^@/, ''),
@@ -178,29 +212,35 @@ export async function resolveTargetUser(identifier) {
 
   const profiles = db.collection(PROFILES_COL);
   const users = db.collection(USERS_COL);
-  const clean = raw.replace(/^@/, '').trim();
+  const clean = norm.replace(/^@/, '').trim();
   const lower = clean.toLowerCase();
   const upper = clean.toUpperCase();
 
   let uDoc = null;
   let pDoc = null;
 
-  if (raw.startsWith('uid:')) {
-    const uid = raw.slice(4);
-    uDoc = await users.findOne({ uid }, { projection: { uid: 1, accountId: 1, name: 1, handle: 1, avatar: 1, verified: 1 } });
-    if (uDoc?.accountId) {
-      pDoc = await profiles.findOne({ accountId: uDoc.accountId });
-    }
-  } else if (raw.startsWith('acct:')) {
-    const acct = raw.slice(5).toUpperCase();
+  if (norm.startsWith('acct:')) {
+    const acct = norm.slice(5).toUpperCase();
     pDoc = await profiles.findOne({ accountId: acct });
-    uDoc = await users.findOne({ accountId: acct }, { projection: { uid: 1, accountId: 1, name: 1, handle: 1, avatar: 1, verified: 1 } });
+    uDoc = await users.findOne(
+      { accountId: acct },
+      { projection: { uid: 1, accountId: 1, name: 1, handle: 1, avatar: 1, verified: 1 } }
+    );
+  } else if (norm.includes(':')) {
+    // OAuth uid like "google:123456"
+    uDoc = await users.findOne(
+      { uid: norm },
+      { projection: { uid: 1, accountId: 1, name: 1, handle: 1, avatar: 1, verified: 1 } }
+    );
+    pDoc = await profiles.findOne({
+      $or: [{ uid: norm }, ...(uDoc?.accountId ? [{ accountId: uDoc.accountId }] : [])]
+    });
   } else {
     pDoc = await profiles.findOne({
       $or: [{ handleLower: lower }, { handle: clean }, { accountId: upper }]
     });
     uDoc = await users.findOne(
-      { $or: [{ accountId: upper }, { uid: clean }] },
+      { $or: [{ accountId: upper }, { uid: clean }, ...(pDoc?.uid ? [{ uid: pDoc.uid }] : [])] },
       { projection: { uid: 1, accountId: 1, name: 1, handle: 1, avatar: 1, verified: 1 } }
     );
     if (!uDoc && pDoc?.accountId) {
@@ -224,7 +264,7 @@ export async function resolveTargetUser(identifier) {
 }
 
 async function resolveUserCardsByKeys(keys = []) {
-  const unique = Array.from(new Set(keys.filter(Boolean)));
+  const unique = Array.from(new Set(keys.map((k) => normalizeUserKey(k)).filter(Boolean)));
   const out = new Map();
   if (!unique.length) return out;
 
@@ -234,8 +274,8 @@ async function resolveUserCardsByKeys(keys = []) {
     return out;
   }
 
-  const uids = unique.filter((k) => k.startsWith('uid:')).map((k) => k.slice(4));
   const accts = unique.filter((k) => k.startsWith('acct:')).map((k) => k.slice(5).toUpperCase());
+  const uids = unique.filter((k) => !k.startsWith('acct:') && !k.startsWith('handle:'));
 
   const [uDocs, pDocs] = await Promise.all([
     uids.length || accts.length
@@ -252,8 +292,16 @@ async function resolveUserCardsByKeys(keys = []) {
           )
           .toArray()
       : [],
-    accts.length
-      ? db.collection(PROFILES_COL).find({ accountId: { $in: accts } }).toArray()
+    uids.length || accts.length
+      ? db
+          .collection(PROFILES_COL)
+          .find({
+            $or: [
+              ...(uids.length ? [{ uid: { $in: uids } }] : []),
+              ...(accts.length ? [{ accountId: { $in: accts } }] : [])
+            ]
+          })
+          .toArray()
       : []
   ]);
 
@@ -264,75 +312,93 @@ async function resolveUserCardsByKeys(keys = []) {
   }
 
   const pByAcct = new Map(pDocs.filter((p) => p.accountId).map((p) => [p.accountId.toUpperCase(), p]));
-  const uByUid = new Map(uDocs.filter((u) => u.uid).map((u) => [u.uid, u]));
+  const pByUid = new Map(pDocs.filter((p) => p.uid).map((p) => [normalizeUserKey(p.uid), p]));
+  const uByUid = new Map(uDocs.filter((u) => u.uid).map((u) => [normalizeUserKey(u.uid), u]));
   const uByAcct = new Map(uDocs.filter((u) => u.accountId).map((u) => [u.accountId.toUpperCase(), u]));
 
   for (const key of unique) {
     let u = null;
     let p = null;
-    if (key.startsWith('uid:')) {
-      u = uByUid.get(key.slice(4));
-      if (u?.accountId) p = pByAcct.get(u.accountId.toUpperCase());
-    } else if (key.startsWith('acct:')) {
+    if (key.startsWith('acct:')) {
       const a = key.slice(5).toUpperCase();
       p = pByAcct.get(a);
       u = uByAcct.get(a);
+    } else {
+      u = uByUid.get(key);
+      p = pByUid.get(key) || (u?.accountId ? pByAcct.get(u.accountId.toUpperCase()) : null);
     }
     const merged = {
-      userKey: key,
-      uid: u?.uid || '',
+      uid: u?.uid || p?.uid || '',
       accountId: u?.accountId || p?.accountId || '',
       handle: p?.handle || u?.handle || '',
       name: p?.name || u?.name || p?.handle || 'Pengguna Neyhra',
       avatar: p?.avatar || u?.avatar || '',
       verified: Boolean(u?.verified || p?.verified)
     };
-    out.set(key, normalizeUserCard(merged, key));
+    const card = normalizeUserCard(merged, key);
+    out.set(key, card);
+    if (card.userKey && card.userKey !== key) out.set(card.userKey, card);
   }
   return out;
 }
 
-export async function isMutualFriend(keyA, keyB) {
+export async function isMutualFriend(userA, userB) {
+  const keyA = typeof userA === 'string' ? normalizeUserKey(userA) : normalizeUserKey(userA?.userKey);
+  const keyB = typeof userB === 'string' ? normalizeUserKey(userB) : normalizeUserKey(userB?.userKey);
   if (!keyA || !keyB || keyA === keyB) return false;
+
+  const aliasesA = getAliasesForKey(keyA, typeof userA === 'object' ? userA?.accountId : '');
+  const aliasesB = getAliasesForKey(keyB, typeof userB === 'object' ? userB?.accountId : '');
+
   const db = await getDb();
   if (!db) {
-    return memFollows.has(`${keyA}|${keyB}`) && memFollows.has(`${keyB}|${keyA}`);
+    let ab = false;
+    let ba = false;
+    for (const a of aliasesA) {
+      for (const b of aliasesB) {
+        if (memFollows.has(`${a}|${b}`)) ab = true;
+        if (memFollows.has(`${b}|${a}`)) ba = true;
+      }
+    }
+    return ab && ba;
   }
   await ensureIndexes(db);
-  const count = await db.collection(FOLLOWS_COL).countDocuments({
-    $or: [
-      { followerKey: keyA, targetKey: keyB },
-      { followerKey: keyB, targetKey: keyA }
-    ]
-  });
-  return count >= 2;
+  const [ab, ba] = await Promise.all([
+    db.collection(FOLLOWS_COL).findOne({ followerKey: { $in: aliasesA }, targetKey: { $in: aliasesB } }),
+    db.collection(FOLLOWS_COL).findOne({ followerKey: { $in: aliasesB }, targetKey: { $in: aliasesA } })
+  ]);
+  return Boolean(ab && ba);
 }
 
 export async function getRelationStatus(me, identifier) {
+  const myKey = normalizeUserKey(me.userKey);
   const target = await resolveTargetUser(identifier);
   if (!target) return { found: false };
-  if (target.userKey === me.userKey) {
+  if (target.userKey === myKey) {
     return { found: true, isSelf: true, target };
   }
+
+  const myAliases = getAliasesForKey(myKey, me.accountId);
+  const targetAliases = getAliasesForKey(target.userKey, target.accountId);
+
   const db = await getDb();
   let isFollowing = false;
   let followsMe = false;
   if (!db) {
-    isFollowing = memFollows.has(`${me.userKey}|${target.userKey}`);
-    followsMe = memFollows.has(`${target.userKey}|${me.userKey}`);
+    for (const a of myAliases) {
+      for (const b of targetAliases) {
+        if (memFollows.has(`${a}|${b}`)) isFollowing = true;
+        if (memFollows.has(`${b}|${a}`)) followsMe = true;
+      }
+    }
   } else {
     await ensureIndexes(db);
-    const docs = await db
-      .collection(FOLLOWS_COL)
-      .find({
-        $or: [
-          { followerKey: me.userKey, targetKey: target.userKey },
-          { followerKey: target.userKey, targetKey: me.userKey }
-        ]
-      })
-      .toArray();
-    isFollowing = docs.some((d) => d.followerKey === me.userKey && d.targetKey === target.userKey);
-    followsMe = docs.some((d) => d.followerKey === target.userKey && d.targetKey === me.userKey);
+    const [outDoc, inDoc] = await Promise.all([
+      db.collection(FOLLOWS_COL).findOne({ followerKey: { $in: myAliases }, targetKey: { $in: targetAliases } }),
+      db.collection(FOLLOWS_COL).findOne({ followerKey: { $in: targetAliases }, targetKey: { $in: myAliases } })
+    ]);
+    isFollowing = Boolean(outDoc);
+    followsMe = Boolean(inDoc);
   }
   return {
     found: true,
@@ -345,13 +411,14 @@ export async function getRelationStatus(me, identifier) {
 }
 
 export async function followUser(me, identifier) {
+  const myKey = normalizeUserKey(me.userKey);
   const target = await resolveTargetUser(identifier);
   if (!target) {
     const err = new Error('Pengguna tidak ditemukan.');
     err.status = 404;
     throw err;
   }
-  if (target.userKey === me.userKey) {
+  if (target.userKey === myKey) {
     const err = new Error('Tidak dapat mengikuti akun sendiri.');
     err.status = 400;
     throw err;
@@ -360,24 +427,24 @@ export async function followUser(me, identifier) {
   const now = Date.now();
   const db = await getDb();
   if (!db) {
-    memFollows.set(`${me.userKey}|${target.userKey}`, {
-      followerKey: me.userKey,
+    memFollows.set(`${myKey}|${target.userKey}`, {
+      followerKey: myKey,
       targetKey: target.userKey,
       createdAt: now
     });
   } else {
     await ensureIndexes(db);
     await db.collection(FOLLOWS_COL).updateOne(
-      { followerKey: me.userKey, targetKey: target.userKey },
-      { $setOnInsert: { followerKey: me.userKey, targetKey: target.userKey, createdAt: now } },
+      { followerKey: myKey, targetKey: target.userKey },
+      { $setOnInsert: { followerKey: myKey, targetKey: target.userKey, createdAt: now } },
       { upsert: true }
     );
   }
 
-  const isFriend = await isMutualFriend(me.userKey, target.userKey);
+  const isFriend = await isMutualFriend({ userKey: myKey, accountId: me.accountId }, target);
   emitRealtimeEvent([target.userKey], {
     type: 'social:follow',
-    fromKey: me.userKey,
+    fromKey: myKey,
     fromName: me.name,
     isFriend,
     ts: now
@@ -387,21 +454,32 @@ export async function followUser(me, identifier) {
 }
 
 export async function unfollowUser(me, identifier) {
+  const myKey = normalizeUserKey(me.userKey);
   const target = await resolveTargetUser(identifier);
-  const targetKey = target?.userKey || String(identifier || '').trim();
+  const targetKey = target?.userKey || normalizeUserKey(identifier);
   if (!targetKey) return { isFollowing: false, isFriend: false };
+
+  const myAliases = getAliasesForKey(myKey, me.accountId);
+  const targetAliases = getAliasesForKey(targetKey, target?.accountId || '');
 
   const db = await getDb();
   if (!db) {
-    memFollows.delete(`${me.userKey}|${targetKey}`);
+    for (const a of myAliases) {
+      for (const b of targetAliases) {
+        memFollows.delete(`${a}|${b}`);
+      }
+    }
   } else {
     await ensureIndexes(db);
-    await db.collection(FOLLOWS_COL).deleteOne({ followerKey: me.userKey, targetKey });
+    await db.collection(FOLLOWS_COL).deleteMany({
+      followerKey: { $in: myAliases },
+      targetKey: { $in: targetAliases }
+    });
   }
 
   emitRealtimeEvent([targetKey], {
     type: 'social:unfollow',
-    fromKey: me.userKey,
+    fromKey: myKey,
     ts: Date.now()
   }).catch(() => {});
 
@@ -409,6 +487,8 @@ export async function unfollowUser(me, identifier) {
 }
 
 export async function searchUsersForFollow(me, rawQ) {
+  const myKey = normalizeUserKey(me.userKey);
+  const myAliases = getAliasesForKey(myKey, me.accountId);
   const q = String(rawQ || '').trim().replace(/^@/, '');
   if (q.length < 2) return [];
   const db = await getDb();
@@ -448,45 +528,55 @@ export async function searchUsersForFollow(me, rawQ) {
       avatar: p?.avatar || u.avatar || '',
       verified: Boolean(u.verified || p?.verified)
     });
-    if (card.userKey && card.userKey !== me.userKey) byKey.set(card.userKey, card);
+    if (card.userKey && card.userKey !== myKey) byKey.set(card.userKey, card);
   }
   for (const p of pDocs) {
     const u = p.accountId ? uByAcct.get(p.accountId.toUpperCase()) : null;
     const card = normalizeUserCard({
-      uid: u?.uid || '',
+      uid: u?.uid || p.uid || '',
       accountId: u?.accountId || p.accountId || '',
       handle: p.handle || u?.handle || '',
       name: p.name || u?.name || p.handle || 'Pengguna Neyhra',
       avatar: p.avatar || u?.avatar || '',
       verified: Boolean(u?.verified || p.verified)
     });
-    if (card.userKey && card.userKey !== me.userKey && !byKey.has(card.userKey)) {
+    if (card.userKey && card.userKey !== myKey && !byKey.has(card.userKey)) {
       byKey.set(card.userKey, card);
     }
   }
 
-  const keys = Array.from(byKey.keys()).slice(0, 15);
-  if (!keys.length) return [];
+  const cards = Array.from(byKey.values()).slice(0, 15);
+  if (!cards.length) return [];
+
+  const allTargetAliases = Array.from(
+    new Set(cards.flatMap((c) => getAliasesForKey(c.userKey, c.accountId)))
+  );
 
   await ensureIndexes(db);
   const rels = await db
     .collection(FOLLOWS_COL)
     .find({
       $or: [
-        { followerKey: me.userKey, targetKey: { $in: keys } },
-        { followerKey: { $in: keys }, targetKey: me.userKey }
+        { followerKey: { $in: myAliases }, targetKey: { $in: allTargetAliases } },
+        { followerKey: { $in: allTargetAliases }, targetKey: { $in: myAliases } }
       ]
     })
     .toArray();
 
-  const myFollowing = new Set(rels.filter((r) => r.followerKey === me.userKey).map((r) => r.targetKey));
-  const myFollowers = new Set(rels.filter((r) => r.targetKey === me.userKey).map((r) => r.followerKey));
+  const myAliasSet = new Set(myAliases);
+  const outSet = new Set(
+    rels.filter((r) => myAliasSet.has(r.followerKey)).map((r) => normalizeUserKey(r.targetKey))
+  );
+  const inSet = new Set(
+    rels.filter((r) => myAliasSet.has(r.targetKey)).map((r) => normalizeUserKey(r.followerKey))
+  );
 
-  return keys.map((k) => {
-    const isFollowing = myFollowing.has(k);
-    const followsMe = myFollowers.has(k);
+  return cards.map((c) => {
+    const cAliases = getAliasesForKey(c.userKey, c.accountId).map(normalizeUserKey);
+    const isFollowing = cAliases.some((a) => outSet.has(a));
+    const followsMe = cAliases.some((a) => inSet.has(a));
     return {
-      ...byKey.get(k),
+      ...c,
       isFollowing,
       followsMe,
       isFriend: Boolean(isFollowing && followsMe)
@@ -495,65 +585,72 @@ export async function searchUsersForFollow(me, rawQ) {
 }
 
 export async function getSocialOverview(me) {
+  const myKey = normalizeUserKey(me.userKey);
+  const myAliases = getAliasesForKey(myKey, me.accountId);
   const db = await getDb();
-  let followingKeys = [];
-  let followerKeys = [];
+
+  let rawFollowingKeys = [];
+  let rawFollowerKeys = [];
 
   if (!db) {
+    const aliasSet = new Set(myAliases);
     for (const f of memFollows.values()) {
-      if (f.followerKey === me.userKey) followingKeys.push(f.targetKey);
-      if (f.targetKey === me.userKey) followerKeys.push(f.followerKey);
+      if (aliasSet.has(f.followerKey)) rawFollowingKeys.push(normalizeUserKey(f.targetKey));
+      if (aliasSet.has(f.targetKey)) rawFollowerKeys.push(normalizeUserKey(f.followerKey));
     }
   } else {
     await ensureIndexes(db);
     const [outDocs, inDocs] = await Promise.all([
-      db.collection(FOLLOWS_COL).find({ followerKey: me.userKey }).toArray(),
-      db.collection(FOLLOWS_COL).find({ targetKey: me.userKey }).toArray()
+      db.collection(FOLLOWS_COL).find({ followerKey: { $in: myAliases } }).toArray(),
+      db.collection(FOLLOWS_COL).find({ targetKey: { $in: myAliases } }).toArray()
     ]);
-    followingKeys = outDocs.map((d) => d.targetKey);
-    followerKeys = inDocs.map((d) => d.followerKey);
+    rawFollowingKeys = outDocs.map((d) => normalizeUserKey(d.targetKey)).filter((k) => k && k !== myKey);
+    rawFollowerKeys = inDocs.map((d) => normalizeUserKey(d.followerKey)).filter((k) => k && k !== myKey);
   }
 
-  const followingSet = new Set(followingKeys);
-  const followerSet = new Set(followerKeys);
-  const friendKeys = followingKeys.filter((k) => followerSet.has(k));
-  const pendingOutKeys = followingKeys.filter((k) => !followerSet.has(k));
-  const pendingInKeys = followerKeys.filter((k) => !followingSet.has(k));
+  // Resolve all keys to canonical user cards first so acct:XXXXXX and google:123 for the same user unify!
+  const allRawKeys = Array.from(new Set([...rawFollowingKeys, ...rawFollowerKeys]));
+  const cardsMap = await resolveUserCardsByKeys(allRawKeys);
 
-  const allKeys = Array.from(new Set([...friendKeys, ...pendingOutKeys, ...pendingInKeys]));
-  const [cardsMap, presenceMap] = await Promise.all([
-    resolveUserCardsByKeys(allKeys),
-    fetchRealtimePresence(friendKeys)
-  ]);
+  const canonOf = (k) => cardsMap.get(k)?.userKey || k;
+  const followingSet = new Set(rawFollowingKeys.map(canonOf).filter((k) => k && k !== myKey));
+  const followerSet = new Set(rawFollowerKeys.map(canonOf).filter((k) => k && k !== myKey));
+
+  const friendKeys = Array.from(followingSet).filter((k) => followerSet.has(k));
+  const pendingOutKeys = Array.from(followingSet).filter((k) => !followerSet.has(k));
+  const pendingInKeys = Array.from(followerSet).filter((k) => !followingSet.has(k));
+
+  const presenceMap = await fetchRealtimePresence(friendKeys);
 
   // Fetch active notes (self + friends)
   const now = Date.now();
   const notesMap = new Map();
   if (!db) {
-    for (const k of [me.userKey, ...friendKeys]) {
+    for (const k of [myKey, ...friendKeys]) {
       const n = memNotes.get(k);
       if (n && n.expiresAt > now) notesMap.set(k, n);
     }
   } else {
     const nDocs = await db
       .collection(NOTES_COL)
-      .find({ userKey: { $in: [me.userKey, ...friendKeys] }, expiresAt: { $gt: now } })
+      .find({ userKey: { $in: [myKey, ...friendKeys] }, expiresAt: { $gt: now } })
       .toArray();
-    for (const n of nDocs) notesMap.set(n.userKey, n);
+    for (const n of nDocs) notesMap.set(normalizeUserKey(n.userKey), n);
   }
 
   // Fetch last message + unread count per friend room
   const lastMsgByRoom = new Map();
   const unreadByFrom = new Map();
   if (friendKeys.length) {
-    const roomIds = friendKeys.map((fk) => makeRoomId(me.userKey, fk));
+    const roomIds = friendKeys.map((fk) => makeRoomId(myKey, fk));
     if (!db) {
       for (const m of memMessages) {
         if (!roomIds.includes(m.roomId)) continue;
         const prev = lastMsgByRoom.get(m.roomId);
         if (!prev || m.createdAt > prev.createdAt) lastMsgByRoom.set(m.roomId, m);
-        if (m.toKey === me.userKey && !m.seenAt) {
-          unreadByFrom.set(m.fromKey, (unreadByFrom.get(m.fromKey) || 0) + 1);
+        if (normalizeUserKey(m.toKey) === myKey && !m.seenAt) {
+          const fk = normalizeUserKey(m.fromKey);
+          unreadByFrom.set(fk, (unreadByFrom.get(fk) || 0) + 1);
         }
       }
     } else {
@@ -569,20 +666,20 @@ export async function getSocialOverview(me) {
         db
           .collection(MESSAGES_COL)
           .aggregate([
-            { $match: { toKey: me.userKey, fromKey: { $in: friendKeys }, seenAt: null } },
+            { $match: { toKey: { $in: myAliases }, fromKey: { $in: friendKeys }, seenAt: null } },
             { $group: { _id: '$fromKey', count: { $sum: 1 } } }
           ])
           .toArray()
       ]);
       for (const row of latestAgg) lastMsgByRoom.set(row._id, row.doc);
-      for (const row of unreadAgg) unreadByFrom.set(row._id, row.count);
+      for (const row of unreadAgg) unreadByFrom.set(normalizeUserKey(row._id), row.count);
     }
   }
 
   const friends = friendKeys
     .map((fk) => {
       const card = cardsMap.get(fk) || normalizeUserCard({}, fk);
-      const roomId = makeRoomId(me.userKey, fk);
+      const roomId = makeRoomId(myKey, fk);
       const lm = lastMsgByRoom.get(roomId);
       const note = notesMap.get(fk) || null;
       const pres = presenceMap[fk] || { online: false, lastSeen: 0, playing: false, track: null };
@@ -595,7 +692,7 @@ export async function getSocialOverview(me) {
         lastMessage: lm
           ? {
               id: lm.id,
-              fromKey: lm.fromKey,
+              fromKey: normalizeUserKey(lm.fromKey),
               text: lm.text || '',
               track: lm.track || null,
               createdAt: lm.createdAt,
@@ -632,14 +729,14 @@ export async function getSocialOverview(me) {
     isFriend: false
   }));
 
-  const myNoteDoc = notesMap.get(me.userKey);
+  const myNoteDoc = notesMap.get(myKey);
   const myNote = myNoteDoc
     ? { text: myNoteDoc.text || '', track: myNoteDoc.track || null, updatedAt: myNoteDoc.updatedAt }
     : null;
 
   return {
     me: {
-      userKey: me.userKey,
+      userKey: myKey,
       accountId: me.accountId || '',
       handle: me.handle || '',
       name: me.name || 'Pengguna Neyhra',
@@ -653,13 +750,14 @@ export async function getSocialOverview(me) {
 }
 
 export async function getMessages(me, friendKey, { limit = 60, before = 0 } = {}) {
-  const fk = String(friendKey || '').trim();
-  if (!fk || fk === me.userKey) {
+  const myKey = normalizeUserKey(me.userKey);
+  const fk = normalizeUserKey(friendKey);
+  if (!fk || fk === myKey) {
     const err = new Error('Teman tidak valid.');
     err.status = 400;
     throw err;
   }
-  const roomId = makeRoomId(me.userKey, fk);
+  const roomId = makeRoomId(myKey, fk);
   const lim = Math.min(100, Math.max(10, Number(limit) || 60));
   const db = await getDb();
   let list = [];
@@ -673,13 +771,13 @@ export async function getMessages(me, friendKey, { limit = 60, before = 0 } = {}
       .reverse();
     let marked = false;
     for (const m of memMessages) {
-      if (m.roomId === roomId && m.toKey === me.userKey && !m.seenAt) {
+      if (m.roomId === roomId && normalizeUserKey(m.toKey) === myKey && !m.seenAt) {
         m.seenAt = now;
         marked = true;
       }
     }
     if (marked) {
-      emitRealtimeEvent([fk], { type: 'chat:seen', roomId, byKey: me.userKey, seenAt: now }).catch(() => {});
+      emitRealtimeEvent([fk], { type: 'chat:seen', roomId, byKey: myKey, seenAt: now }).catch(() => {});
     }
   } else {
     await ensureIndexes(db);
@@ -694,8 +792,8 @@ export async function getMessages(me, friendKey, { limit = 60, before = 0 } = {}
     list = docs.reverse().map((d) => ({
       id: d.id,
       roomId: d.roomId,
-      fromKey: d.fromKey,
-      toKey: d.toKey,
+      fromKey: normalizeUserKey(d.fromKey),
+      toKey: normalizeUserKey(d.toKey),
       text: d.text || '',
       track: d.track || null,
       replyTo: d.replyTo || null,
@@ -705,9 +803,9 @@ export async function getMessages(me, friendKey, { limit = 60, before = 0 } = {}
 
     const upd = await db
       .collection(MESSAGES_COL)
-      .updateMany({ roomId, toKey: me.userKey, seenAt: null }, { $set: { seenAt: now } });
+      .updateMany({ roomId, toKey: { $in: getAliasesForKey(myKey, me.accountId) }, seenAt: null }, { $set: { seenAt: now } });
     if (upd.modifiedCount > 0) {
-      emitRealtimeEvent([fk], { type: 'chat:seen', roomId, byKey: me.userKey, seenAt: now }).catch(() => {});
+      emitRealtimeEvent([fk], { type: 'chat:seen', roomId, byKey: myKey, seenAt: now }).catch(() => {});
     }
   }
 
@@ -715,14 +813,16 @@ export async function getMessages(me, friendKey, { limit = 60, before = 0 } = {}
 }
 
 export async function sendMessage(me, friendKey, { text = '', track = null, replyTo = null } = {}) {
-  const fk = String(friendKey || '').trim();
-  if (!fk || fk === me.userKey) {
+  const myKey = normalizeUserKey(me.userKey);
+  const fk = normalizeUserKey(friendKey);
+  if (!fk || fk === myKey) {
     const err = new Error('Teman tidak valid.');
     err.status = 400;
     throw err;
   }
 
-  const mutual = await isMutualFriend(me.userKey, fk);
+  const target = await resolveTargetUser(fk);
+  const mutual = await isMutualFriend({ userKey: myKey, accountId: me.accountId }, target || fk);
   if (!mutual) {
     const err = new Error('Kalian harus saling follow terlebih dahulu untuk mengirim pesan.');
     err.status = 403;
@@ -739,12 +839,13 @@ export async function sendMessage(me, friendKey, { text = '', track = null, repl
   }
 
   const now = Date.now();
-  const roomId = makeRoomId(me.userKey, fk);
+  const canonFk = target?.userKey || fk;
+  const roomId = makeRoomId(myKey, canonFk);
   const msg = {
     id: `m_${now.toString(36)}_${crypto.randomBytes(4).toString('hex')}`,
     roomId,
-    fromKey: me.userKey,
-    toKey: fk,
+    fromKey: myKey,
+    toKey: canonFk,
     text: cleanText,
     track: cleanTrack,
     replyTo: cleanReply,
@@ -760,8 +861,7 @@ export async function sendMessage(me, friendKey, { text = '', track = null, repl
     await db.collection(MESSAGES_COL).insertOne(msg);
   }
 
-  // Push instantly over Pterodactyl WebSocket hub (0-delay delivery!)
-  await emitRealtimeEvent([me.userKey, fk], {
+  await emitRealtimeEvent([myKey, canonFk], {
     type: 'chat:message',
     roomId,
     message: msg
@@ -771,16 +871,17 @@ export async function sendMessage(me, friendKey, { text = '', track = null, repl
 }
 
 export async function markRoomSeen(me, friendKey) {
-  const fk = String(friendKey || '').trim();
+  const myKey = normalizeUserKey(me.userKey);
+  const fk = normalizeUserKey(friendKey);
   if (!fk) return { updated: 0 };
-  const roomId = makeRoomId(me.userKey, fk);
+  const roomId = makeRoomId(myKey, fk);
   const now = Date.now();
   const db = await getDb();
   let updated = 0;
 
   if (!db) {
     for (const m of memMessages) {
-      if (m.roomId === roomId && m.toKey === me.userKey && !m.seenAt) {
+      if (m.roomId === roomId && normalizeUserKey(m.toKey) === myKey && !m.seenAt) {
         m.seenAt = now;
         updated++;
       }
@@ -789,30 +890,31 @@ export async function markRoomSeen(me, friendKey) {
     await ensureIndexes(db);
     const res = await db
       .collection(MESSAGES_COL)
-      .updateMany({ roomId, toKey: me.userKey, seenAt: null }, { $set: { seenAt: now } });
+      .updateMany({ roomId, toKey: { $in: getAliasesForKey(myKey, me.accountId) }, seenAt: null }, { $set: { seenAt: now } });
     updated = res.modifiedCount || 0;
   }
 
   if (updated > 0) {
-    emitRealtimeEvent([fk], { type: 'chat:seen', roomId, byKey: me.userKey, seenAt: now }).catch(() => {});
+    emitRealtimeEvent([fk], { type: 'chat:seen', roomId, byKey: myKey, seenAt: now }).catch(() => {});
   }
   return { updated, seenAt: now };
 }
 
 export async function setMyNote(me, { text = '', track = null } = {}) {
+  const myKey = normalizeUserKey(me.userKey);
   const cleanText = String(text || '').trim().slice(0, MAX_NOTE_TEXT);
   const cleanTrack = sanitizeTrack(track);
   const now = Date.now();
   const db = await getDb();
 
   if (!cleanText && !cleanTrack) {
-    if (!db) memNotes.delete(me.userKey);
-    else await db.collection(NOTES_COL).deleteOne({ userKey: me.userKey });
+    if (!db) memNotes.delete(myKey);
+    else await db.collection(NOTES_COL).deleteOne({ userKey: myKey });
     return { note: null };
   }
 
   const note = {
-    userKey: me.userKey,
+    userKey: myKey,
     text: cleanText,
     track: cleanTrack,
     updatedAt: now,
@@ -820,20 +922,19 @@ export async function setMyNote(me, { text = '', track = null } = {}) {
   };
 
   if (!db) {
-    memNotes.set(me.userKey, note);
+    memNotes.set(myKey, note);
   } else {
     await ensureIndexes(db);
-    await db.collection(NOTES_COL).updateOne({ userKey: me.userKey }, { $set: note }, { upsert: true });
+    await db.collection(NOTES_COL).updateOne({ userKey: myKey }, { $set: note }, { upsert: true });
   }
 
-  // Notify mutual friends immediately
   try {
     const ov = await getSocialOverview(me);
     const fKeys = (ov.friends || []).map((f) => f.userKey);
     if (fKeys.length) {
       emitRealtimeEvent(fKeys, {
         type: 'social:note',
-        userKey: me.userKey,
+        userKey: myKey,
         note: { text: note.text, track: note.track, updatedAt: note.updatedAt }
       }).catch(() => {});
     }
