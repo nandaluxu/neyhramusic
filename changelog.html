@@ -30,314 +30,184 @@
     <div class="workspace" id="nmWorkspace">
       <main class="page-main" id="main-content">
         <div class="cl-page">
-          <!-- HERO CARD -->
-          <header class="cl-hero">
-            <div class="cl-hero-glow" aria-hidden="true"></div>
-            <div class="cl-hero-top">
-              <a class="cl-back-link" href="/">
-                <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path class="s" d="M19 12H5"/><path class="s" d="M11 6l-6 6 6 6"/></svg>
-                <span>Kembali ke Beranda</span>
-              </a>
-              <span class="cl-eyebrow">
-                <span class="cl-live-dot" aria-hidden="true"></span>
-                <span>Catatan Rilis Resmi</span>
-              </span>
-            </div>
-
-            <h1 class="cl-title">Changelog NeyhraMusic</h1>
-            <p class="cl-subtitle">Semua perjalanan pembaruan fitur, optimasi pemutaran audio, penyegaran antarmuka, dan perbaikan bug di setiap versi NeyhraMusic.</p>
-
-            <div class="cl-stats" aria-label="Ringkasan rilis">
-              <div class="cl-stat-card cl-stat-card--accent">
-                <span class="cl-stat-val">v1.3</span>
-                <span class="cl-stat-lbl">Versi Terbaru</span>
+          <header class="cl-header cl-reveal">
+            <a class="cl-back" href="/">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15"><path class="s" d="M19 12H5"/><path class="s" d="M11 6l-6 6 6 6"/></svg>
+              <span>Beranda</span>
+            </a>
+            <div class="cl-header-row">
+              <div>
+                <h1 class="cl-title">Changelog</h1>
+                <p class="cl-subtitle">Pembaruan fitur, peningkatan kualitas pemutaran, dan perbaikan bug NeyhraMusic.</p>
               </div>
-              <div class="cl-stat-card">
-                <span class="cl-stat-val">3 Rilis</span>
-                <span class="cl-stat-lbl">v1.1 &ndash; v1.3</span>
-              </div>
-              <div class="cl-stat-card">
-                <span class="cl-stat-val">17</span>
-                <span class="cl-stat-lbl">Total Pembaruan</span>
-              </div>
-            </div>
-
-            <div class="cl-controls">
-              <div class="cl-filters" id="clFilters" role="tablist" aria-label="Filter versi changelog">
-                <button type="button" class="cl-filter-pill is-active" role="tab" aria-selected="true" data-version="all">Semua Versi</button>
-                <button type="button" class="cl-filter-pill" role="tab" aria-selected="false" data-version="1.3">v1.3 <span class="cl-pill-dot" aria-hidden="true"></span></button>
-                <button type="button" class="cl-filter-pill" role="tab" aria-selected="false" data-version="1.2">v1.2</button>
-                <button type="button" class="cl-filter-pill" role="tab" aria-selected="false" data-version="1.1">v1.1</button>
-              </div>
-              <div class="cl-cat-filters" id="clCatFilters" role="group" aria-label="Filter kategori pembaruan">
-                <button type="button" class="cl-cat-chip is-active" data-cat="all">Semua</button>
-                <button type="button" class="cl-cat-chip cl-cat-chip--new" data-cat="new">Fitur Baru</button>
-                <button type="button" class="cl-cat-chip cl-cat-chip--improve" data-cat="improve">Peningkatan</button>
-                <button type="button" class="cl-cat-chip cl-cat-chip--fix" data-cat="fix">Perbaikan</button>
-              </div>
+              <nav class="cl-ver-tabs" id="clFilters" role="tablist" aria-label="Filter versi">
+                <button type="button" class="cl-ver-tab is-active" role="tab" aria-selected="true" data-version="all">Semua</button>
+                <button type="button" class="cl-ver-tab" role="tab" aria-selected="false" data-version="1.3">v1.3</button>
+                <button type="button" class="cl-ver-tab" role="tab" aria-selected="false" data-version="1.2">v1.2</button>
+                <button type="button" class="cl-ver-tab" role="tab" aria-selected="false" data-version="1.1">v1.1</button>
+              </nav>
             </div>
           </header>
 
-          <!-- TIMELINE -->
-          <div class="cl-timeline" id="clTimeline">
+          <div class="cl-feed" id="clTimeline">
             <!-- v1.3 -->
-            <article class="cl-release cl-release--v13 is-latest" data-release="1.3" id="v1-3">
-              <div class="cl-release-rail" aria-hidden="true">
-                <span class="cl-node"></span>
-                <span class="cl-line"></span>
-              </div>
-              <div class="cl-card">
-                <div class="cl-card-accent" aria-hidden="true"></div>
-                <div class="cl-card-head">
-                  <div class="cl-version-row">
-                    <span class="cl-ver-chip">v1.3</span>
-                    <h2 class="cl-version">Versi 1.3</h2>
-                    <span class="cl-badge cl-badge--latest">Terbaru</span>
-                  </div>
-                  <p class="cl-summary">Peningkatan kapasitas import playlist, tambahan tema lirik video baru, penyegaran tampilan statistik &amp; leaderboard, serta perbaikan stabilitas koleksi.</p>
-                  <div class="cl-counts">
-                    <span class="cl-count cl-count--new">1 Fitur Baru</span>
-                    <span class="cl-count cl-count--improve">2 Peningkatan</span>
-                    <span class="cl-count cl-count--fix">2 Perbaikan</span>
-                  </div>
+            <article class="cl-entry cl-reveal" data-release="1.3" id="v1-3">
+              <div class="cl-meta">
+                <div class="cl-meta-sticky">
+                  <span class="cl-ver-num">v1.3</span>
+                  <span class="cl-ver-status is-latest">Terbaru</span>
                 </div>
-                <ul class="cl-list">
-                  <li class="cl-item" data-cat="improve">
-                    <span class="cl-tag cl-tag--improve">
-                      <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-                      <span>Peningkatan</span>
-                    </span>
-                    <div class="cl-item-body">
-                      <strong>Penambahan Limit Import Playlist</strong>
-                      <p>Batas import playlist kini ditingkatkan secara signifikan sehingga playlist panjang dapat masuk penuh tanpa terpotong di 100 lagu.</p>
-                    </div>
-                  </li>
-                  <li class="cl-item" data-cat="new">
-                    <span class="cl-tag cl-tag--new">
-                      <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
-                      <span>Fitur Baru</span>
-                    </span>
-                    <div class="cl-item-body">
+              </div>
+              <div class="cl-body">
+                <h2 class="cl-entry-title">Import Playlist Lebih Besar &amp; Tema Lirik Video Baru</h2>
+                <p class="cl-entry-lead">Fokus pada kapasitas import playlist, variasi visual lirik video, penyegaran halaman statistik, serta perbaikan bug koleksi.</p>
+
+                <div class="cl-group">
+                  <h3 class="cl-group-label"><span class="cl-dot cl-dot--new" aria-hidden="true"></span>Fitur Baru</h3>
+                  <ul class="cl-items">
+                    <li class="cl-row cl-reveal">
                       <strong>6 Tema Lirik Video Baru</strong>
-                      <p>Tambahan 6 preset tema visual baru pada mode lirik video untuk pengalaman menonton lirik yang lebih ekspresif dan variatif.</p>
-                    </div>
-                  </li>
-                  <li class="cl-item" data-cat="improve">
-                    <span class="cl-tag cl-tag--improve">
-                      <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-                      <span>Peningkatan</span>
-                    </span>
-                    <div class="cl-item-body">
+                      <p>Tambahan 6 tema visual baru untuk mode lirik video agar tampilan latar dan tipografi makin variatif saat memutar lagu.</p>
+                    </li>
+                  </ul>
+                </div>
+
+                <div class="cl-group">
+                  <h3 class="cl-group-label"><span class="cl-dot cl-dot--improve" aria-hidden="true"></span>Peningkatan</h3>
+                  <ul class="cl-items">
+                    <li class="cl-row cl-reveal">
+                      <strong>Penambahan Limit Import Playlist</strong>
+                      <p>Kapasitas import playlist dari Spotify ditingkatkan secara signifikan sehingga playlist panjang masuk penuh tanpa terpotong di 100 lagu.</p>
+                    </li>
+                    <li class="cl-row cl-reveal">
                       <strong>Penyegaran UI Leaderboard &amp; Statistik</strong>
-                      <p>Tampilan halaman Statistik dan Leaderboard global diperbagus agar ringkasan waktu dengar, streak harian, dan peringkat lebih rapi serta nyaman dibaca.</p>
-                    </div>
-                  </li>
-                  <li class="cl-item" data-cat="fix">
-                    <span class="cl-tag cl-tag--fix">
-                      <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2.1-2.1 2.4-2.2z"/></svg>
-                      <span>Perbaikan</span>
-                    </span>
-                    <div class="cl-item-body">
-                      <strong>Perbaikan Bug Simpan Lagu</strong>
+                      <p>Tampilan halaman Statistik dan Leaderboard diperbaiki agar ringkasan waktu dengar, streak harian, dan peringkat lebih rapi dan nyaman dibaca.</p>
+                    </li>
+                  </ul>
+                </div>
+
+                <div class="cl-group">
+                  <h3 class="cl-group-label"><span class="cl-dot cl-dot--fix" aria-hidden="true"></span>Perbaikan</h3>
+                  <ul class="cl-items">
+                    <li class="cl-row cl-reveal">
+                      <strong>Bug Simpan Lagu</strong>
                       <p>Memperbaiki kendala saat menyimpan atau menyukai lagu ke pustaka agar status simpan selalu tersinkronisasi dengan benar.</p>
-                    </div>
-                  </li>
-                  <li class="cl-item" data-cat="fix">
-                    <span class="cl-tag cl-tag--fix">
-                      <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2.1-2.1 2.4-2.2z"/></svg>
-                      <span>Perbaikan</span>
-                    </span>
-                    <div class="cl-item-body">
-                      <strong>Perbaikan Bug Mood &amp; Genre</strong>
+                    </li>
+                    <li class="cl-row cl-reveal">
+                      <strong>Bug Mood &amp; Genre</strong>
                       <p>Memperbaiki masalah pemuatan daftar putar dan kategori pada tab Mood &amp; Genre agar seluruh pilihan tampil normal.</p>
-                    </div>
-                  </li>
-                </ul>
+                    </li>
+                  </ul>
+                </div>
               </div>
             </article>
 
             <!-- v1.2 -->
-            <article class="cl-release cl-release--v12" data-release="1.2" id="v1-2">
-              <div class="cl-release-rail" aria-hidden="true">
-                <span class="cl-node"></span>
-                <span class="cl-line"></span>
-              </div>
-              <div class="cl-card">
-                <div class="cl-card-accent" aria-hidden="true"></div>
-                <div class="cl-card-head">
-                  <div class="cl-version-row">
-                    <span class="cl-ver-chip">v1.2</span>
-                    <h2 class="cl-version">Versi 1.2</h2>
-                    <span class="cl-badge">Rilis Besar</span>
-                  </div>
-                  <p class="cl-summary">Hadirnya fitur sosial dan personalisasi: playlist kolaborasi, statistik &amp; leaderboard, lirik video, kustomisasi profil, serta pembaruan tampilan beranda.</p>
-                  <div class="cl-counts">
-                    <span class="cl-count cl-count--new">4 Fitur Baru</span>
-                    <span class="cl-count cl-count--improve">1 Peningkatan</span>
-                    <span class="cl-count cl-count--fix">2 Perbaikan</span>
-                  </div>
+            <article class="cl-entry cl-reveal" data-release="1.2" id="v1-2">
+              <div class="cl-meta">
+                <div class="cl-meta-sticky">
+                  <span class="cl-ver-num">v1.2</span>
+                  <span class="cl-ver-status">Rilis Besar</span>
                 </div>
-                <ul class="cl-list">
-                  <li class="cl-item" data-cat="new">
-                    <span class="cl-tag cl-tag--new">
-                      <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
-                      <span>Fitur Baru</span>
-                    </span>
-                    <div class="cl-item-body">
+              </div>
+              <div class="cl-body">
+                <h2 class="cl-entry-title">Kolaborasi Playlist, Statistik &amp; Lirik Video</h2>
+                <p class="cl-entry-lead">Hadirnya fitur sosial, personalisasi profil dan playlist, mode lirik video, serta pembaruan tampilan beranda.</p>
+
+                <div class="cl-group">
+                  <h3 class="cl-group-label"><span class="cl-dot cl-dot--new" aria-hidden="true"></span>Fitur Baru</h3>
+                  <ul class="cl-items">
+                    <li class="cl-row cl-reveal">
                       <strong>Playlist Collaboration</strong>
-                      <p>Kini kamu bisa berkolaborasi dengan teman untuk menambahkan dan mengelola lagu bersama-sama dalam satu playlist yang sama.</p>
-                    </div>
-                  </li>
-                  <li class="cl-item" data-cat="new">
-                    <span class="cl-tag cl-tag--new">
-                      <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
-                      <span>Fitur Baru</span>
-                    </span>
-                    <div class="cl-item-body">
+                      <p>Undang teman untuk ikut menambahkan dan mengelola lagu bersama-sama di dalam satu playlist yang sama.</p>
+                    </li>
+                    <li class="cl-row cl-reveal">
                       <strong>Statistik &amp; Leaderboard</strong>
-                      <p>Pantau total waktu mendengarkan, artis dan lagu favorit, streak harian, serta posisimu di papan peringkat pendengar NeyhraMusic.</p>
-                    </div>
-                  </li>
-                  <li class="cl-item" data-cat="new">
-                    <span class="cl-tag cl-tag--new">
-                      <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
-                      <span>Fitur Baru</span>
-                    </span>
-                    <div class="cl-item-body">
+                      <p>Pantau total waktu dengar, artis dan lagu favorit, streak harian, serta posisimu di papan peringkat pendengar NeyhraMusic.</p>
+                    </li>
+                    <li class="cl-row cl-reveal">
                       <strong>Lirik Video</strong>
-                      <p>Hadirnya fitur lirik video dengan tampilan visual dinamis yang tersinkronisasi langsung dengan alunan musik.</p>
-                    </div>
-                  </li>
-                  <li class="cl-item" data-cat="new">
-                    <span class="cl-tag cl-tag--new">
-                      <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
-                      <span>Fitur Baru</span>
-                    </span>
-                    <div class="cl-item-body">
-                      <strong>Ganti Foto Profil (PFP), Sampul &amp; Banner Playlist</strong>
-                      <p>Personalisasi akun dan koleksimu dengan mengganti foto profil, cover playlist, serta gambar banner playlist sesuka hati.</p>
-                    </div>
-                  </li>
-                  <li class="cl-item" data-cat="improve">
-                    <span class="cl-tag cl-tag--improve">
-                      <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-                      <span>Peningkatan</span>
-                    </span>
-                    <div class="cl-item-body">
+                      <p>Mode lirik video dengan tampilan visual dinamis yang tersinkronisasi langsung dengan alunan musik.</p>
+                    </li>
+                    <li class="cl-row cl-reveal">
+                      <strong>Ganti Foto Profil (PFP), Foto &amp; Banner Playlist</strong>
+                      <p>Personalisasi akun dan koleksimu dengan mengganti foto profil, sampul playlist, serta gambar banner playlist.</p>
+                    </li>
+                  </ul>
+                </div>
+
+                <div class="cl-group">
+                  <h3 class="cl-group-label"><span class="cl-dot cl-dot--improve" aria-hidden="true"></span>Peningkatan</h3>
+                  <ul class="cl-items">
+                    <li class="cl-row cl-reveal">
                       <strong>Pembaruan Tampilan Beranda</strong>
-                      <p>Tata letak dan estetika halaman Beranda diperbagus agar eksplorasi lagu, rekomendasi, dan rak koleksi terasa lebih lega dan modern.</p>
-                    </div>
-                  </li>
-                  <li class="cl-item" data-cat="fix">
-                    <span class="cl-tag cl-tag--fix">
-                      <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2.1-2.1 2.4-2.2z"/></svg>
-                      <span>Perbaikan</span>
-                    </span>
-                    <div class="cl-item-body">
-                      <strong>Perbaikan Bug Playlist</strong>
+                      <p>Tata letak halaman Beranda diperbagus agar eksplorasi lagu, rekomendasi, dan rak koleksi terasa lebih lega dan terstruktur.</p>
+                    </li>
+                  </ul>
+                </div>
+
+                <div class="cl-group">
+                  <h3 class="cl-group-label"><span class="cl-dot cl-dot--fix" aria-hidden="true"></span>Perbaikan</h3>
+                  <ul class="cl-items">
+                    <li class="cl-row cl-reveal">
+                      <strong>Bug Playlist</strong>
                       <p>Menangani berbagai kendala saat membuka, memperbarui, maupun menyinkronkan isi playlist pengguna.</p>
-                    </div>
-                  </li>
-                  <li class="cl-item" data-cat="fix">
-                    <span class="cl-tag cl-tag--fix">
-                      <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2.1-2.1 2.4-2.2z"/></svg>
-                      <span>Perbaikan</span>
-                    </span>
-                    <div class="cl-item-body">
-                      <strong>Perbaikan Bug Minor Pencarian &amp; Cover Lagu</strong>
-                      <p>Memperbaiki kendala pencarian lagu yang sempat bermasalah serta gambar cover lagu yang tidak tampil di beberapa kondisi.</p>
-                    </div>
-                  </li>
-                </ul>
+                    </li>
+                    <li class="cl-row cl-reveal">
+                      <strong>Bug Minor Pencarian &amp; Cover Lagu</strong>
+                      <p>Memperbaiki kendala pencarian yang sempat bermasalah serta cover lagu yang tidak tampil pada beberapa kondisi.</p>
+                    </li>
+                  </ul>
+                </div>
               </div>
             </article>
 
             <!-- v1.1 -->
-            <article class="cl-release cl-release--v11" data-release="1.1" id="v1-1">
-              <div class="cl-release-rail" aria-hidden="true">
-                <span class="cl-node"></span>
-              </div>
-              <div class="cl-card">
-                <div class="cl-card-accent" aria-hidden="true"></div>
-                <div class="cl-card-head">
-                  <div class="cl-version-row">
-                    <span class="cl-ver-chip">v1.1</span>
-                    <h2 class="cl-version">Versi 1.1</h2>
-                    <span class="cl-badge">Rilis Fitur</span>
-                  </div>
-                  <p class="cl-summary">Fondasi pemutaran audio yang lebih stabil, halaman artis &amp; pencarian genre, fitur download musik, 7 tema baru, serta lirik tersinkronisasi per kata.</p>
-                  <div class="cl-counts">
-                    <span class="cl-count cl-count--new">4 Fitur Baru</span>
-                    <span class="cl-count cl-count--improve">1 Peningkatan</span>
-                  </div>
+            <article class="cl-entry cl-reveal" data-release="1.1" id="v1-1">
+              <div class="cl-meta">
+                <div class="cl-meta-sticky">
+                  <span class="cl-ver-num">v1.1</span>
+                  <span class="cl-ver-status">Rilis Fitur</span>
                 </div>
-                <ul class="cl-list">
-                  <li class="cl-item" data-cat="new">
-                    <span class="cl-tag cl-tag--new">
-                      <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
-                      <span>Fitur Baru</span>
-                    </span>
-                    <div class="cl-item-body">
+              </div>
+              <div class="cl-body">
+                <h2 class="cl-entry-title">Halaman Artis, Download Musik &amp; Lirik Per Kata</h2>
+                <p class="cl-entry-lead">Peningkatan stabilitas pemutaran audio, eksplorasi artis &amp; genre, unduh lagu, 7 tema baru, dan lirik sinkron per kata.</p>
+
+                <div class="cl-group">
+                  <h3 class="cl-group-label"><span class="cl-dot cl-dot--new" aria-hidden="true"></span>Fitur Baru</h3>
+                  <ul class="cl-items">
+                    <li class="cl-row cl-reveal">
                       <strong>Halaman Artis &amp; Pencarian Berdasarkan Genre</strong>
-                      <p>Menambahkan halaman profil khusus artis lengkap dengan katalog karyanya, serta dukungan pencarian musik berdasarkan genre.</p>
-                    </div>
-                  </li>
-                  <li class="cl-item" data-cat="improve">
-                    <span class="cl-tag cl-tag--improve">
-                      <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-                      <span>Peningkatan</span>
-                    </span>
-                    <div class="cl-item-body">
-                      <strong>Optimasi Pemutaran Musik</strong>
-                      <p>Mengoptimalkan sistem pemutar dan pengambilan audio yang sebelumnya sering gagal agar pemutaran lagu jauh lebih cepat dan stabil.</p>
-                    </div>
-                  </li>
-                  <li class="cl-item" data-cat="new">
-                    <span class="cl-tag cl-tag--new">
-                      <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
-                      <span>Fitur Baru</span>
-                    </span>
-                    <div class="cl-item-body">
-                      <strong>Fitur Download Musik</strong>
-                      <p>Kini pengguna dapat mengunduh lagu untuk disimpan langsung dan diputar kembali dengan lebih praktis.</p>
-                    </div>
-                  </li>
-                  <li class="cl-item" data-cat="new">
-                    <span class="cl-tag cl-tag--new">
-                      <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
-                      <span>Fitur Baru</span>
-                    </span>
-                    <div class="cl-item-body">
+                      <p>Halaman profil khusus artis lengkap dengan katalog karyanya, disertai dukungan pencarian lagu berdasarkan genre.</p>
+                    </li>
+                    <li class="cl-row cl-reveal">
+                      <strong>Download Musik</strong>
+                      <p>Simpan lagu langsung ke penyimpanan lokal agar dapat diputar kembali dengan lebih praktis.</p>
+                    </li>
+                    <li class="cl-row cl-reveal">
                       <strong>7 Tema Tampilan Baru</strong>
-                      <p>Menambahkan 7 pilihan palet tema baru yang bisa dipilih kapan saja melalui menu Pengaturan untuk menyesuaikan suasana aplikasi.</p>
-                    </div>
-                  </li>
-                  <li class="cl-item" data-cat="new">
-                    <span class="cl-tag cl-tag--new">
-                      <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
-                      <span>Fitur Baru</span>
-                    </span>
-                    <div class="cl-item-body">
+                      <p>Tambahan 7 pilihan palet tema baru yang dapat diganti kapan saja di halaman Pengaturan.</p>
+                    </li>
+                    <li class="cl-row cl-reveal">
                       <strong>Lirik Per Kata &amp; Pengaturan Animasi Lirik</strong>
-                      <p>Lirik kini mengikuti ketukan lagu kata demi kata, dilengkapi pengaturan animasi lirik agar pengguna bebas memilih gaya transisi favoritnya.</p>
-                    </div>
-                  </li>
-                </ul>
+                      <p>Lirik mengikuti ketukan lagu kata demi kata, dilengkapi pengaturan gaya animasi lirik sesuai kenyamananmu.</p>
+                    </li>
+                  </ul>
+                </div>
+
+                <div class="cl-group">
+                  <h3 class="cl-group-label"><span class="cl-dot cl-dot--improve" aria-hidden="true"></span>Peningkatan</h3>
+                  <ul class="cl-items">
+                    <li class="cl-row cl-reveal">
+                      <strong>Optimasi Pemutaran Musik</strong>
+                      <p>Mengoptimalkan sistem pemutar dan pengambilan audio yang sebelumnya sering gagal agar pemutaran lagu jauh lebih lancar dan stabil.</p>
+                    </li>
+                  </ul>
+                </div>
               </div>
             </article>
           </div>
-
-          <!-- BOTTOM CTA -->
-          <section class="cl-cta" aria-label="Jelajahi fitur terbaru">
-            <div class="cl-cta-copy">
-              <h2>Siap mencoba pembaruan v1.3?</h2>
-              <p>Kembali ke beranda untuk memutar musik atau buka statistik untuk melihat peringkat pendengarmu.</p>
-            </div>
-            <div class="cl-cta-actions">
-              <a class="btn btn-primary btn-pill" href="/">Buka Beranda</a>
-              <a class="btn btn-secondary btn-pill" href="/statistik">Lihat Statistik</a>
-            </div>
-          </section>
         </div>
       </main>
     </div>
@@ -347,48 +217,79 @@
   <script src="/shared.js" defer></script>
   <script>
     window.addEventListener('DOMContentLoaded', () => {
-      const verBtns = Array.from(document.querySelectorAll('#clFilters .cl-filter-pill'));
-      const catBtns = Array.from(document.querySelectorAll('#clCatFilters .cl-cat-chip'));
-      const releases = Array.from(document.querySelectorAll('#clTimeline .cl-release'));
-      if (!verBtns.length || !releases.length) return;
+      const verBtns = Array.from(document.querySelectorAll('#clFilters .cl-ver-tab'));
+      const entries = Array.from(document.querySelectorAll('#clTimeline .cl-entry'));
+      const revealEls = Array.from(document.querySelectorAll('.cl-reveal'));
 
-      let activeVer = 'all';
-      let activeCat = 'all';
+      // Assign subtle stagger delay to rows inside each release
+      entries.forEach((entry) => {
+        const rows = entry.querySelectorAll('.cl-row.cl-reveal');
+        rows.forEach((row, idx) => {
+          row.style.setProperty('--cl-delay', `${Math.min(idx * 45, 270)}ms`);
+        });
+      });
 
-      function applyFilters() {
+      const reduced =
+        document.body.classList.contains('reduced-fx') ||
+        (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+      let io = null;
+      if (reduced || !('IntersectionObserver' in window)) {
+        revealEls.forEach((el) => el.classList.add('is-visible'));
+      } else {
+        io = new IntersectionObserver(
+          (obsEntries) => {
+            obsEntries.forEach((e) => {
+              if (e.isIntersecting) {
+                e.target.classList.add('is-visible');
+                io.unobserve(e.target);
+              }
+            });
+          },
+          { rootMargin: '0px 0px -48px 0px', threshold: 0.06 }
+        );
+        revealEls.forEach((el) => io.observe(el));
+        // Immediately reveal anything already near top of viewport on initial paint
+        requestAnimationFrame(() => {
+          const vh = window.innerHeight || 800;
+          revealEls.forEach((el) => {
+            const rect = el.getBoundingClientRect();
+            if (rect.top < vh * 0.96) {
+              el.classList.add('is-visible');
+              io?.unobserve(el);
+            }
+          });
+        });
+      }
+
+      function applyFilter(version) {
         verBtns.forEach((btn) => {
-          const active = btn.dataset.version === activeVer;
+          const active = btn.dataset.version === version;
           btn.classList.toggle('is-active', active);
           btn.setAttribute('aria-selected', String(active));
         });
-        catBtns.forEach((btn) => {
-          btn.classList.toggle('is-active', btn.dataset.cat === activeCat);
-        });
-        releases.forEach((card) => {
-          const verOk = activeVer === 'all' || card.dataset.release === activeVer;
-          const items = Array.from(card.querySelectorAll('.cl-item'));
-          let shownItems = 0;
-          items.forEach((it) => {
-            const catOk = activeCat === 'all' || it.dataset.cat === activeCat;
-            it.hidden = !catOk;
-            if (catOk) shownItems++;
-          });
-          card.hidden = !(verOk && shownItems > 0);
+        entries.forEach((entry) => {
+          const show = version === 'all' || entry.dataset.release === version;
+          entry.hidden = !show;
+          if (show && !reduced) {
+            entry.classList.remove('is-visible');
+            entry.querySelectorAll('.cl-row.cl-reveal').forEach((r) => r.classList.remove('is-visible'));
+            requestAnimationFrame(() => {
+              entry.classList.add('is-visible');
+              entry.querySelectorAll('.cl-row.cl-reveal').forEach((r) => {
+                if (io) io.observe(r);
+                else r.classList.add('is-visible');
+              });
+            });
+          } else if (show) {
+            entry.classList.add('is-visible');
+            entry.querySelectorAll('.cl-row.cl-reveal').forEach((r) => r.classList.add('is-visible'));
+          }
         });
       }
 
       verBtns.forEach((btn) => {
-        btn.addEventListener('click', () => {
-          activeVer = btn.dataset.version || 'all';
-          applyFilters();
-        });
-      });
-
-      catBtns.forEach((btn) => {
-        btn.addEventListener('click', () => {
-          activeCat = btn.dataset.cat || 'all';
-          applyFilters();
-        });
+        btn.addEventListener('click', () => applyFilter(btn.dataset.version || 'all'));
       });
     });
   </script>
