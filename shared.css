@@ -15430,11 +15430,13 @@ body[data-page="friends"].nm-player-mini .nm-mini-dock {
    ========================================================================== */
 
 /* Hide original note item smoothly in the strip while its preview is open */
-.fr-note-item.is-previewing {
+.fr-note-item .fr-note-bubble {
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+.fr-note-item.is-previewing .fr-note-bubble {
   opacity: 0;
   pointer-events: none;
-  transform: scale(0.94);
-  transition: opacity 0.16s ease, transform 0.16s ease;
+  transform: scale(0.9);
 }
 
 /* Refined bubble, avatar, typography & button proportions inside Note Viewer */
