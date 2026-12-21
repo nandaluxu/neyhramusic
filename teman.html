@@ -1014,8 +1014,28 @@
           nvInput.placeholder = window.innerWidth <= 860 ? `Balas ke ${displayName}...` : 'Kirim pesan...';
         }
         nvBackdrop.hidden = false;
+        positionDesktopNotePopover();
         refreshAllMarquees(nvCard);
       }
+
+      function positionDesktopNotePopover() {
+        if (!nvCard || !notesStrip) return;
+        if (window.innerWidth <= 860) {
+          nvCard.style.removeProperty('--fr-nv-top');
+          nvCard.style.removeProperty('--fr-nv-left');
+          return;
+        }
+        const rect = notesStrip.getBoundingClientRect();
+        const cardW = 328;
+        const left = Math.max(16, Math.min(window.innerWidth - cardW - 16, Math.round(rect.left + 122)));
+        const top = Math.max(16, Math.min(window.innerHeight - 360, Math.round(rect.top - 10)));
+        nvCard.style.setProperty('--fr-nv-left', `${left}px`);
+        nvCard.style.setProperty('--fr-nv-top', `${top}px`);
+      }
+
+      window.addEventListener('resize', () => {
+        if (nvBackdrop && !nvBackdrop.hidden) positionDesktopNotePopover();
+      });
 
       nvEditBtn?.addEventListener('click', () => {
         closeNoteViewer();
