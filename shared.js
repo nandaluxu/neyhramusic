@@ -1599,9 +1599,240 @@
   const suggestBox = $('#nmSuggestBox');
   let suggestTimer = null;
 
+  /* ---------- Search History & Keyboard Arrow Dropdown Helper ---------- */
+  const SEARCH_HISTORY_KEY = 'nm-search-history-v1';
+  const MAX_SEARCH_HISTORY = 10;
+  const ICON_CLOCK = '<svg aria-hidden="true" viewBox="0 0 24 24"><circle class="s" cx="12" cy="12" r="9"/><path class="s" d="M12 7v5l3.5 2"/></svg>';
+  const ICON_X_SM = '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M18 6L6 18M6 6l12 12"/></svg>';
+
+  function getSearchHistory() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(SEARCH_HISTORY_KEY) || '[]');
+      if (!Array.isArray(raw)) return [];
+      return raw.map((x) => String(x || '').trim()).filter(Boolean).slice(0, MAX_SEARCH_HISTORY);
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveSearchHistory(list) {
+    try {
+      localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(list.slice(0, MAX_SEARCH_HISTORY)));
+    } catch (e) {}
+  }
+
+  function addSearchHistory(q) {
+    const clean = String(q || '').trim();
+    if (!clean) return getSearchHistory();
+    const low = clean.toLowerCase();
+    const next = [clean, ...getSearchHistory().filter((x) => x.toLowerCase() !== low)].slice(0, MAX_SEARCH_HISTORY);
+    saveSearchHistory(next);
+    return next;
+  }
+
+  function removeSearchHistory(q) {
+    const low = String(q || '').trim().toLowerCase();
+    const next = getSearchHistory().filter((x) => x.toLowerCase() !== low);
+    saveSearchHistory(next);
+    return next;
+  }
+
+  function clearSearchHistory() {
+    saveSearchHistory([]);
+    return [];
+  }
+
+  function createSearchDropdownController({ input, box, clearBtn, onSelect }) {
+    let activeIdx = -1;
+    let typedDraft = '';
+
+    function getOptionEls() {
+      return box ? Array.from(box.querySelectorAll('.suggest-option[data-query]')) : [];
+    }
+
+    function setActive(idx, updateInputValue = false) {
+      const opts = getOptionEls();
+      if (!opts.length) {
+        activeIdx = -1;
+        return;
+      }
+      if (idx < -1) idx = opts.length - 1;
+      else if (idx >= opts.length) idx = -1;
+      activeIdx = idx;
+
+      opts.forEach((el, i) => {
+        const on = i === activeIdx;
+        el.classList.toggle('is-kb-active', on);
+        el.setAttribute('aria-selected', String(on));
+        if (on) el.scrollIntoView({ block: 'nearest' });
+      });
+
+      if (updateInputValue && input) {
+        const nextVal = activeIdx >= 0 ? (opts[activeIdx].dataset.query || '') : typedDraft;
+        input.value = nextVal;
+        clearBtn?.classList.toggle('visible', nextVal.trim().length > 0);
+      }
+    }
+
+    function hide() {
+      activeIdx = -1;
+      box?.classList.remove('open');
+    }
+
+    function render({ query = '', suggestions = [] } = {}) {
+      if (!box) return;
+      const q = String(query || '').trim();
+      const qLow = q.toLowerCase();
+      const history = getSearchHistory();
+      const matchedHistory = q
+        ? history.filter((h) => h.toLowerCase().includes(qLow)).slice(0, 3)
+        : history.slice(0, 8);
+      const histSet = new Set(matchedHistory.map((h) => h.toLowerCase()));
+      const filteredSugs = (suggestions || [])
+        .map((s) => (typeof s === 'string' ? s : s?.query || ''))
+        .map((s) => s.trim())
+        .filter((s) => s && !histSet.has(s.toLowerCase()))
+        .slice(0, 6);
+
+      if (!matchedHistory.length && !filteredSugs.length && q.length < 2) {
+        hide();
+        return;
+      }
+
+      const parts = [];
+      if (matchedHistory.length) {
+        parts.push(
+          `<div class="suggest-head"><span>Riwayat pencarian</span>${
+            !q ? '<button type="button" class="suggest-clear-all" data-clear-history>Hapus semua</button>' : ''
+          }</div>`
+        );
+        parts.push(
+          matchedHistory
+            .map(
+              (h) =>
+                `<div class="suggest-row">` +
+                `<button type="button" class="suggest-item suggest-option suggest-item--history" role="option" aria-selected="false" data-query="${esc(h)}">${ICON_CLOCK}<span>${esc(h)}</span></button>` +
+                `<button type="button" class="suggest-remove" data-remove-history="${esc(h)}" aria-label="Hapus ${esc(h)} dari riwayat" title="Hapus dari riwayat">${ICON_X_SM}</button>` +
+                `</div>`
+            )
+            .join('')
+        );
+      }
+
+      if (filteredSugs.length) {
+        if (matchedHistory.length) {
+          parts.push('<div class="suggest-head"><span>Saran pencarian</span></div>');
+        }
+        parts.push(
+          filteredSugs
+            .map(
+              (s) =>
+                `<button type="button" class="suggest-item suggest-option" role="option" aria-selected="false" data-query="${esc(s)}">${I.search}<span>${esc(s)}</span></button>`
+            )
+            .join('')
+        );
+      } else if (q.length >= 2 && !matchedHistory.length) {
+        parts.push(
+          `<button type="button" class="suggest-item suggest-option" role="option" aria-selected="false" data-query="${esc(q)}">${I.search}<span>Cari "<strong>${esc(q)}</strong>"</span></button>`
+        );
+      }
+
+      parts.push('<div class="suggest-kbd-hint" aria-hidden="true"><span><kbd>&uarr;</kbd><kbd>&darr;</kbd> pilih</span><span><kbd>Enter</kbd> cari</span><span><kbd>Esc</kbd> tutup</span></div>');
+
+      box.innerHTML = parts.join('');
+      activeIdx = -1;
+      box.classList.add('open');
+
+      box.querySelectorAll('.suggest-option[data-query]').forEach((btn, i) => {
+        btn.addEventListener('mouseenter', () => setActive(i, false));
+        btn.addEventListener('mousedown', (e) => e.preventDefault());
+        btn.addEventListener('click', () => {
+          const val = btn.dataset.query || '';
+          if (input) input.value = val;
+          clearBtn?.classList.toggle('visible', val.trim().length > 0);
+          hide();
+          onSelect(val);
+        });
+      });
+
+      box.querySelectorAll('[data-remove-history]').forEach((rmBtn) => {
+        rmBtn.addEventListener('mousedown', (e) => e.preventDefault());
+        rmBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          removeSearchHistory(rmBtn.dataset.removeHistory || '');
+          render({ query: (input?.value || '').trim(), suggestions });
+          input?.focus();
+        });
+      });
+
+      box.querySelector('[data-clear-history]')?.addEventListener('mousedown', (e) => e.preventDefault());
+      box.querySelector('[data-clear-history]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        clearSearchHistory();
+        render({ query: (input?.value || '').trim(), suggestions: [] });
+        input?.focus();
+      });
+    }
+
+    function handleKeydown(e) {
+      if (!box) return false;
+      const isOpen = box.classList.contains('open');
+
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (!isOpen) {
+          typedDraft = input?.value || '';
+          render({ query: typedDraft.trim(), suggestions: [] });
+        }
+        const opts = getOptionEls();
+        if (!opts.length) return false;
+        e.preventDefault();
+        if (activeIdx === -1) typedDraft = input?.value || '';
+        const nextIdx = e.key === 'ArrowDown' ? activeIdx + 1 : activeIdx - 1;
+        setActive(nextIdx, true);
+        return true;
+      }
+
+      if (e.key === 'Enter' && isOpen && activeIdx >= 0) {
+        const opts = getOptionEls();
+        const chosen = opts[activeIdx];
+        if (chosen) {
+          e.preventDefault();
+          const val = chosen.dataset.query || '';
+          if (input) input.value = val;
+          clearBtn?.classList.toggle('visible', val.trim().length > 0);
+          hide();
+          onSelect(val);
+          return true;
+        }
+      }
+
+      if (e.key === 'Escape' && isOpen) {
+        e.preventDefault();
+        if (activeIdx >= 0 && input) {
+          input.value = typedDraft;
+          clearBtn?.classList.toggle('visible', typedDraft.trim().length > 0);
+        }
+        hide();
+        return true;
+      }
+
+      return false;
+    }
+
+    function syncDraft(val) {
+      typedDraft = String(val || '');
+      activeIdx = -1;
+    }
+
+    return { render, hide, handleKeydown, syncDraft };
+  }
+
+  let topDropdown = null;
+
   function hideSuggestions() {
     clearTimeout(suggestTimer);
-    suggestBox?.classList.remove('open');
+    if (topDropdown) topDropdown.hide();
+    else suggestBox?.classList.remove('open');
   }
 
   function closeSearch() {
@@ -1624,6 +1855,7 @@
       }
       return;
     }
+    addSearchHistory(query);
     closeSearch();
     if (onSearchPage) {
       try {
@@ -1635,9 +1867,17 @@
     }
   }
 
+  topDropdown = createSearchDropdownController({
+    input: searchInput,
+    box: suggestBox,
+    clearBtn: searchClear,
+    onSelect: (val) => goToSearch(val)
+  });
+
   async function loadSuggestions(q) {
-    if (!window.NM_API || q.length < 2 || !suggestBox) {
-      hideSuggestions();
+    if (!suggestBox) return;
+    if (!window.NM_API || q.length < 2) {
+      topDropdown.render({ query: q, suggestions: [] });
       return;
     }
     try {
@@ -1647,24 +1887,9 @@
         hideSuggestions();
         return;
       }
-      const itemsHtml = list
-        .map(
-          (item) =>
-            `<button type="button" class="suggest-item" role="option" data-suggest="${esc(item.query)}">${I.search}<span>${esc(item.query)}</span></button>`
-        )
-        .join('');
-      const directHtml = `<button type="button" class="suggest-item" role="option" data-suggest="${esc(q)}">${I.search}<span>Cari "<strong>${esc(q)}</strong>"</span></button>`;
-      suggestBox.innerHTML = itemsHtml || directHtml;
-      suggestBox.classList.add('open');
-      suggestBox.querySelectorAll('[data-suggest]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          searchInput.value = btn.dataset.suggest;
-          searchClear?.classList.toggle('visible', true);
-          goToSearch(btn.dataset.suggest);
-        });
-      });
+      topDropdown.render({ query: q, suggestions: list });
     } catch (e) {
-      hideSuggestions();
+      topDropdown.render({ query: q, suggestions: [] });
     }
   }
 
@@ -1673,12 +1898,27 @@
     goToSearch(searchInput?.value || '');
   });
 
+  searchInput?.addEventListener('focus', () => {
+    const q = (searchInput.value || '').trim();
+    topDropdown.syncDraft(searchInput.value || '');
+    if (q.length < 2) {
+      topDropdown.render({ query: q, suggestions: [] });
+    } else {
+      loadSuggestions(q);
+    }
+  });
+
+  searchInput?.addEventListener('keydown', (e) => {
+    topDropdown.handleKeydown(e);
+  });
+
   searchInput?.addEventListener('input', () => {
     const q = (searchInput.value || '').trim();
+    topDropdown.syncDraft(searchInput.value || '');
     searchClear?.classList.toggle('visible', q.length > 0);
     clearTimeout(suggestTimer);
     if (q.length < 2) {
-      hideSuggestions();
+      topDropdown.render({ query: q, suggestions: [] });
       return;
     }
     suggestTimer = setTimeout(() => loadSuggestions(q), 220);
@@ -1687,10 +1927,11 @@
   searchClear?.addEventListener('click', () => {
     if (!searchInput) return;
     searchInput.value = '';
+    topDropdown.syncDraft('');
     searchClear.classList.remove('visible');
-    hideSuggestions();
     if (document.body.dataset.page === 'search') goToSearch('');
     searchInput.focus();
+    topDropdown.render({ query: '', suggestions: [] });
   });
 
   document.addEventListener('click', (e) => {
@@ -5910,6 +6151,11 @@
     openImportDialog,
     skeletonTracks,
     skeletonCards,
+    getSearchHistory,
+    addSearchHistory,
+    removeSearchHistory,
+    clearSearchHistory,
+    createSearchDropdownController,
     getProfile() {
       const p = loadProfile();
       return {

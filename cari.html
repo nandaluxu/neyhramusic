@@ -228,14 +228,25 @@
         loadingEl.classList.toggle('visible', on);
       }
 
+      const pageDropdown = NM.createSearchDropdownController({
+        input: pageInput,
+        box: pageSuggest,
+        clearBtn: pageClear,
+        onSelect: (val) => {
+          if (topInput) topInput.value = val;
+          pageInput.blur();
+          runSearch(val);
+        }
+      });
+
       function hidePageSuggest() {
         clearTimeout(suggestTimer);
-        pageSuggest.classList.remove('open');
+        pageDropdown.hide();
       }
 
       async function loadPageSuggestions(q) {
         if (!window.NM_API || q.length < 2) {
-          hidePageSuggest();
+          pageDropdown.render({ query: q, suggestions: [] });
           return;
         }
         try {
@@ -245,24 +256,9 @@
             hidePageSuggest();
             return;
           }
-          const html = list
-            .map((item) => `<button type="button" class="suggest-item" role="option" data-psug="${NM.esc(item.query)}">${NM.icons.search}<span>${NM.esc(item.query)}</span></button>`)
-            .join('');
-          pageSuggest.innerHTML = html || `<button type="button" class="suggest-item" role="option" data-psug="${NM.esc(q)}">${NM.icons.search}<span>Cari "<strong>${NM.esc(q)}</strong>"</span></button>`;
-          pageSuggest.classList.add('open');
-          pageSuggest.querySelectorAll('[data-psug]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-              const val = btn.dataset.psug;
-              pageInput.value = val;
-              if (topInput) topInput.value = val;
-              pageClear.classList.add('visible');
-              hidePageSuggest();
-              pageInput.blur();
-              runSearch(val);
-            });
-          });
+          pageDropdown.render({ query: q, suggestions: list });
         } catch (e) {
-          hidePageSuggest();
+          pageDropdown.render({ query: q, suggestions: [] });
         }
       }
 
@@ -352,6 +348,7 @@
       async function runSearch(query) {
         const q = String(query || '').trim();
         activeQuery = q;
+        if (q && NM.addSearchHistory) NM.addSearchHistory(q);
         pageInput.value = q;
         if (topInput) topInput.value = q;
         pageClear.classList.toggle('visible', q.length > 0);
@@ -614,12 +611,27 @@
         runSearch(pageInput.value);
       });
 
+      pageInput.addEventListener('focus', () => {
+        const q = (pageInput.value || '').trim();
+        pageDropdown.syncDraft(pageInput.value || '');
+        if (q.length < 2) {
+          pageDropdown.render({ query: q, suggestions: [] });
+        } else {
+          loadPageSuggestions(q);
+        }
+      });
+
+      pageInput.addEventListener('keydown', (e) => {
+        pageDropdown.handleKeydown(e);
+      });
+
       pageInput.addEventListener('input', () => {
         const q = (pageInput.value || '').trim();
+        pageDropdown.syncDraft(pageInput.value || '');
         pageClear.classList.toggle('visible', q.length > 0);
         clearTimeout(suggestTimer);
         if (q.length < 2) {
-          hidePageSuggest();
+          pageDropdown.render({ query: q, suggestions: [] });
           return;
         }
         suggestTimer = setTimeout(() => loadPageSuggestions(q), 220);
@@ -628,10 +640,11 @@
       pageClear.addEventListener('click', () => {
         pageInput.value = '';
         if (topInput) topInput.value = '';
+        pageDropdown.syncDraft('');
         pageClear.classList.remove('visible');
-        hidePageSuggest();
         runSearch('');
         pageInput.focus();
+        pageDropdown.render({ query: '', suggestions: [] });
       });
 
       document.addEventListener('click', (e) => {
