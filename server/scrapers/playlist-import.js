@@ -24,9 +24,52 @@ async function resolveShortUrl(rawUrl) {
 }
 
 function parseSpotifyUrl(urlStr) {
-  const m = urlStr.match(/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(playlist|album|track)\/([A-Za-z0-9]+)/i);
+  const m = urlStr.match(/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(playlist|album|track|artist)\/([A-Za-z0-9]+)/i);
   if (!m) return null;
   return { kind: m[1].toLowerCase(), id: m[2] };
+}
+
+async function fetchSpotifyViaApi(kind, id) {
+  const apiKey = String(process.env.MUSIC_API_KEY || '').trim();
+  if (!apiKey) return null;
+  const apiBase = String(process.env.MUSIC_API_BASE || 'https://api.neyhraplayground.my.id').trim().replace(/\/+$/, '');
+  const spUrl = `https://open.spotify.com/${kind}/${encodeURIComponent(id)}`;
+  try {
+    const res = await fetch(`${apiBase}/api/music/spotify/detail?url=${encodeURIComponent(spUrl)}`, {
+      headers: { 'X-Music-Key': apiKey },
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    if (!data || !data.success) return null;
+
+    const title = data.title || data.name || 'Playlist Spotify';
+    const cover = data.cover || data.image || '';
+    let list = [];
+    if (kind === 'track') {
+      list = [{
+        title: String(data.title || '').trim(),
+        artist: String(data.artist || (Array.isArray(data.artists) ? data.artists.join(', ') : '') || '').trim()
+      }];
+    } else if (kind === 'artist') {
+      list = (data.topTracks || []).map((tr) => ({
+        title: String(tr.title || '').trim(),
+        artist: String(tr.artist || data.name || '').trim()
+      }));
+    } else {
+      const items = Array.isArray(data.tracks) && data.tracks.length ? data.tracks : (data.trackList || []);
+      list = items.map((tr) => ({
+        title: String(tr.title || '').trim(),
+        artist: String(tr.artist || tr.subtitle || '').replace(/\u00A0/g, ' ').trim()
+      }));
+    }
+
+    const rawTracks = list.filter((t) => t.title);
+    if (!rawTracks.length) return null;
+    return { source: 'Spotify', title, cover, rawTracks };
+  } catch {
+    return null;
+  }
 }
 
 function parseYouTubePlaylistId(urlStr) {
@@ -278,7 +321,11 @@ export async function importExternalPlaylist({
 
     const spotify = parseSpotifyUrl(cleanUrl);
     if (spotify) {
-      const sp = await fetchSpotifyEmbed(spotify.kind, spotify.id);
+      const sp = (await fetchSpotifyViaApi(spotify.kind, spotify.id))
+        || (spotify.kind !== 'artist' ? await fetchSpotifyEmbed(spotify.kind, spotify.id) : null);
+      if (!sp) {
+        throw new HttpError('Gagal mengambil data Spotify. Pastikan link bersifat publik.', 502);
+      }
       const { matched, unmatched, nextOffset } = await matchTracksBatch(sp.rawTracks, {
         offset: 0,
         limit,
