@@ -342,7 +342,8 @@
     chordInstrument: 'guitar',
     chordTranspose: 0,
     audioFade: true,
-    publicStats: true
+    publicStats: true,
+    autoHideRail: false
   };
   try {
     Object.assign(P, JSON.parse(localStorage.getItem(PREF_KEY) || '{}'));
@@ -363,6 +364,7 @@
     } catch (e) {}
     applyTheme(P.theme);
     document.body.classList.toggle('reduced-fx', !P.animations);
+    document.body.classList.toggle('nm-rail-autohide', Boolean(P.autoHideRail));
     document.dispatchEvent(new CustomEvent('nm:prefs', { detail: { ...P } }));
   }
   savePrefs();

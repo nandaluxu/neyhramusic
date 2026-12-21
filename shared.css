@@ -13423,3 +13423,290 @@ body[data-page="friends"].nm-player-mini .nm-mini-dock {
   padding-left: 1.25rem;
   padding-right: 1.25rem;
 }
+
+
+/* ==========================================================================
+   V7.7: Desktop Auto-Hide Sidebar Rail (IG-Style Hover Expand),
+   Chat Multi-Select, Copy, Delete, Emoji Reactions, & Scroll-to-Bottom FAB
+   ========================================================================== */
+
+/* IG-Style Auto-Hide Left Sidebar (Desktop only, opt-in via /pengaturan) */
+@media (min-width: 841px) {
+  body.nm-rail-autohide .workspace {
+    margin-left: 72px;
+    transition: margin-left 0.22s cubic-bezier(0.22, 1, 0.36, 1), margin-right 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  body.nm-rail-autohide .rail {
+    width: 72px;
+    padding: 1rem 0.5rem 1.25rem;
+    z-index: 92;
+    transition: width 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, padding 0.22s ease;
+    overflow-x: hidden;
+  }
+  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .brand > span:not(.brand-mark),
+  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .nav-label,
+  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .nav-badge,
+  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .rail-heading,
+  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) #nmLiveText,
+  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .playlist-item .pl-meta,
+  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .playlist-item span:not(.pl-thumb):not(.media-slot) {
+    opacity: 0;
+    width: 0;
+    height: 0;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .rail-top {
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+  }
+  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .brand {
+    justify-content: center;
+    gap: 0;
+  }
+  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .nav-link,
+  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .btn-new-playlist,
+  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .live-listeners-pill {
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+    gap: 0;
+  }
+  body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .playlist-item {
+    justify-content: center;
+    padding: 0.35rem;
+    gap: 0;
+  }
+  body.nm-rail-autohide .rail:hover,
+  body.nm-rail-autohide .rail:focus-within {
+    width: var(--rail-w, 248px);
+    padding: 1rem 0.75rem 1.25rem;
+    box-shadow: 14px 0 42px rgba(0, 0, 0, 0.58);
+  }
+}
+
+/* Chat Multi-Select Header Bar */
+.fr-select-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.58rem 1rem;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.fr-select-bar[hidden] {
+  display: none;
+}
+.fr-select-left {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  font-size: 0.88rem;
+  color: var(--text);
+}
+.fr-select-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.fr-sel-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  height: 34px;
+  padding: 0 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-control);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+.fr-sel-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+}
+.fr-sel-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+.fr-sel-close {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  justify-content: center;
+}
+.fr-sel-del {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.28);
+  background: rgba(248, 113, 113, 0.08);
+}
+.fr-sel-del:hover:not(:disabled) {
+  background: rgba(248, 113, 113, 0.18);
+}
+
+/* Message Row Selection State & Checkbox */
+.fr-msg-check {
+  display: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  background: transparent;
+  color: var(--bg);
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  align-self: center;
+  cursor: pointer;
+  padding: 0;
+}
+.fr-msg-check.is-checked {
+  background: var(--lime);
+  border-color: var(--lime);
+}
+.fr-convo.is-select-mode .fr-msg-check {
+  display: inline-flex;
+}
+.fr-convo.is-select-mode .fr-msg-row {
+  cursor: pointer;
+  padding: 0.2rem 0.45rem;
+  border-radius: 12px;
+}
+.fr-msg-row.is-selected {
+  background: rgba(255, 255, 255, 0.06);
+}
+.fr-convo.is-select-mode .fr-msg-actions {
+  display: none !important;
+}
+
+/* Per-Message Hover Action Bar (React, Reply, Copy, Select, Delete) */
+.fr-msg-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s ease;
+  flex-shrink: 0;
+}
+.fr-msg-row:hover .fr-msg-actions,
+.fr-msg-row:focus-within .fr-msg-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.fr-act-ico {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.fr-act-ico:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+}
+.fr-act-ico--del:hover {
+  background: rgba(248, 113, 113, 0.16);
+  color: #f87171;
+}
+
+/* Emoji Reactions on Bubble & Quick Picker */
+.fr-bubble {
+  position: relative;
+}
+.fr-reactions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  margin-top: 0.35rem;
+}
+.fr-react-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.18rem;
+  padding: 0.1rem 0.42rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--text);
+  font-size: 0.76rem;
+  line-height: 1.25;
+  cursor: pointer;
+}
+.fr-msg-row.is-mine .fr-react-chip {
+  background: rgba(0, 0, 0, 0.16);
+  border-color: rgba(0, 0, 0, 0.16);
+  color: #111;
+}
+.fr-react-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.22rem 0.38rem;
+  border-radius: 999px;
+  background: #1f2124;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+  z-index: 15;
+}
+.fr-react-opt {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  font-size: 0.95rem;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+.fr-react-opt:hover {
+  transform: scale(1.2);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* Scroll-to-Bottom FAB inside Chat */
+.fr-convo {
+  position: relative;
+}
+.fr-scroll-bottom {
+  position: absolute;
+  right: 1.25rem;
+  bottom: 4.8rem;
+  z-index: 18;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid var(--border-control);
+  background: rgba(20, 22, 21, 0.92);
+  backdrop-filter: blur(10px);
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+.fr-scroll-bottom[hidden] {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .fr-msg-actions {
+    opacity: 0.82;
+    pointer-events: auto;
+  }
+}

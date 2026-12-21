@@ -18,6 +18,8 @@ import {
   unfollowUser,
   getMessages,
   sendMessage,
+  deleteMessages,
+  reactMessage,
   markRoomSeen,
   setMyNote
 } from './lib/friends.js';
@@ -1706,6 +1708,22 @@ api.post('/friends/messages/:friendKey', asyncHandler(async (req, res) => {
   const message = await sendMessage(user, decodeURIComponent(req.params.friendKey), req.body || {});
   res.setHeader('Cache-Control', 'no-store');
   res.json({ success: true, message });
+}));
+
+api.post('/friends/messages/:friendKey/delete', asyncHandler(async (req, res) => {
+  const user = await resolveStatsUser(req);
+  if (!user) return res.status(401).json({ success: false, error: 'Masuk terlebih dahulu.' });
+  const result = await deleteMessages(user, decodeURIComponent(req.params.friendKey), req.body?.messageIds || []);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, ...result });
+}));
+
+api.post('/friends/messages/:friendKey/react', asyncHandler(async (req, res) => {
+  const user = await resolveStatsUser(req);
+  if (!user) return res.status(401).json({ success: false, error: 'Masuk terlebih dahulu.' });
+  const result = await reactMessage(user, decodeURIComponent(req.params.friendKey), req.body || {});
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, ...result });
 }));
 
 api.post('/friends/seen/:friendKey', asyncHandler(async (req, res) => {

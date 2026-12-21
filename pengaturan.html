@@ -77,6 +77,13 @@
               </div>
               <div class="setting-row">
                 <div class="setting-copy">
+                  <span class="setting-name" id="lblAutoHideRail">Auto-Hide Sidebar Kiri (Desktop)</span>
+                  <span class="setting-desc">Kecilkan panel kiri jadi ikon saja dan otomatis melebar saat kursor diarahkan (ala Instagram)</span>
+                </div>
+                <button type="button" class="switch-btn" role="switch" id="setAutoHideRail" aria-labelledby="lblAutoHideRail" aria-checked="false"></button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy">
                   <span class="setting-name" id="lblPublicStats">Tampilkan Statistik di Profil Publik</span>
                   <span class="setting-desc">Izinkan pengguna lain melihat waktu dengar, streak, artis teratas, dan lagu teratas di halaman profilmu</span>
                 </div>
@@ -381,6 +388,7 @@
     window.addEventListener('DOMContentLoaded', () => {
       const setAnim = document.getElementById('setAnim');
       const setTilt = document.getElementById('setTilt');
+      const setAutoHideRail = document.getElementById('setAutoHideRail');
       const setPublicStats = document.getElementById('setPublicStats');
       const setAuto = document.getElementById('setAuto');
       const setBannerInterval = document.getElementById('setBannerInterval');
@@ -438,6 +446,7 @@
         renderThemes();
         setAnim.setAttribute('aria-checked', String(Boolean(p.animations)));
         setTilt.setAttribute('aria-checked', String(Boolean(p.tilt3d)));
+        if (setAutoHideRail) setAutoHideRail.setAttribute('aria-checked', String(Boolean(p.autoHideRail)));
         if (setPublicStats) setPublicStats.setAttribute('aria-checked', String(p.publicStats !== false));
         setAuto.setAttribute('aria-checked', String(Boolean(p.autoplayNext)));
         setBannerInterval.value = String(p.bannerInterval ?? 8);
@@ -485,6 +494,13 @@
         NM.setPref('tilt3d', next);
         syncAll();
         say(next ? 'Efek 3D tilt cover diaktifkan.' : 'Efek 3D tilt cover dimatikan.');
+      });
+
+      setAutoHideRail?.addEventListener('click', () => {
+        const next = !NM.getPrefs().autoHideRail;
+        NM.setPref('autoHideRail', next);
+        syncAll();
+        say(next ? 'Auto-Hide sidebar kiri diaktifkan · arahkan kursor untuk melebar.' : 'Auto-Hide sidebar kiri dimatikan.');
       });
 
       setPublicStats?.addEventListener('click', () => {

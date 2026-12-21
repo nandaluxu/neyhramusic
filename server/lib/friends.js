@@ -852,6 +852,7 @@ export async function getMessages(me, friendKey, { limit = 60, before = 0 } = {}
       text: d.text || '',
       track: d.track || null,
       replyTo: d.replyTo || null,
+      reactions: d.reactions && typeof d.reactions === 'object' ? d.reactions : {},
       createdAt: d.createdAt,
       seenAt: d.seenAt || null
     }));
@@ -904,6 +905,7 @@ export async function sendMessage(me, friendKey, { text = '', track = null, repl
     text: cleanText,
     track: cleanTrack,
     replyTo: cleanReply,
+    reactions: {},
     createdAt: now,
     seenAt: null
   };
@@ -996,4 +998,123 @@ export async function setMyNote(me, { text = '', track = null } = {}) {
   } catch {}
 
   return { note: { text: note.text, track: note.track, updatedAt: note.updatedAt } };
+}
+
+
+const ALLOWED_REACTIONS = new Set(['❤️', '😂', '😮', '😢', '🔥', '👍']);
+
+export async function deleteMessages(me, friendKey, messageIds = []) {
+  const myKey = normalizeUserKey(me.userKey);
+  const fk = normalizeUserKey(friendKey);
+  if (!fk || fk === myKey) {
+    const err = new Error('Teman tidak valid.');
+    err.status = 400;
+    throw err;
+  }
+  const ids = Array.from(
+    new Set(
+      (Array.isArray(messageIds) ? messageIds : [messageIds])
+        .map((x) => String(x || '').trim())
+        .filter(Boolean)
+    )
+  ).slice(0, 50);
+  if (!ids.length) return { deletedIds: [] };
+
+  const target = await resolveTargetUser(fk);
+  const canonFk = target?.userKey || fk;
+  const roomId = makeRoomId(myKey, canonFk);
+  const myAliases = getAliasesForKey(myKey, me.accountId);
+  const myAliasSet = new Set(myAliases);
+
+  let deletedIds = [];
+  const db = await getDb();
+  if (!db) {
+    for (let i = memMessages.length - 1; i >= 0; i--) {
+      const m = memMessages[i];
+      if (m.roomId === roomId && ids.includes(m.id) && myAliasSet.has(m.fromKey)) {
+        deletedIds.push(m.id);
+        memMessages.splice(i, 1);
+      }
+    }
+  } else {
+    await ensureIndexes(db);
+    const owned = await db
+      .collection(MESSAGES_COL)
+      .find(
+        { roomId, id: { $in: ids }, fromKey: { $in: myAliases } },
+        { projection: { id: 1 } }
+      )
+      .toArray();
+    deletedIds = owned.map((d) => d.id);
+    if (deletedIds.length) {
+      await db.collection(MESSAGES_COL).deleteMany({ roomId, id: { $in: deletedIds } });
+    }
+  }
+
+  if (deletedIds.length) {
+    emitRealtimeEvent([myKey, canonFk], {
+      type: 'chat:delete',
+      roomId,
+      messageIds: deletedIds,
+      byKey: myKey
+    }).catch(() => {});
+  }
+  return { deletedIds };
+}
+
+export async function reactMessage(me, friendKey, { messageId = '', emoji = '' } = {}) {
+  const myKey = normalizeUserKey(me.userKey);
+  const fk = normalizeUserKey(friendKey);
+  const mid = String(messageId || '').trim();
+  const em = String(emoji || '').trim();
+  if (!fk || !mid) {
+    const err = new Error('Parameter reaksi tidak valid.');
+    err.status = 400;
+    throw err;
+  }
+  if (em && !ALLOWED_REACTIONS.has(em)) {
+    const err = new Error('Emoji reaksi tidak didukung.');
+    err.status = 400;
+    throw err;
+  }
+
+  const target = await resolveTargetUser(fk);
+  const canonFk = target?.userKey || fk;
+  const roomId = makeRoomId(myKey, canonFk);
+  const db = await getDb();
+  let reactions = {};
+
+  if (!db) {
+    const msg = memMessages.find((m) => m.roomId === roomId && m.id === mid);
+    if (!msg) {
+      const err = new Error('Pesan tidak ditemukan.');
+      err.status = 404;
+      throw err;
+    }
+    reactions = { ...(msg.reactions || {}) };
+    if (!em || reactions[myKey] === em) delete reactions[myKey];
+    else reactions[myKey] = em;
+    msg.reactions = reactions;
+  } else {
+    await ensureIndexes(db);
+    const doc = await db.collection(MESSAGES_COL).findOne({ roomId, id: mid });
+    if (!doc) {
+      const err = new Error('Pesan tidak ditemukan.');
+      err.status = 404;
+      throw err;
+    }
+    reactions = doc.reactions && typeof doc.reactions === 'object' ? { ...doc.reactions } : {};
+    if (!em || reactions[myKey] === em) delete reactions[myKey];
+    else reactions[myKey] = em;
+    await db.collection(MESSAGES_COL).updateOne({ roomId, id: mid }, { $set: { reactions } });
+  }
+
+  emitRealtimeEvent([myKey, canonFk], {
+    type: 'chat:react',
+    roomId,
+    messageId: mid,
+    reactions
+  }).catch(() => {});
+
+  return { messageId: mid, reactions };
 }

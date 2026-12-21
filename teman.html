@@ -106,7 +106,31 @@
                 </div>
               </header>
 
+              <!-- MULTI-SELECT ACTION BAR -->
+              <div class="fr-select-bar" id="frSelectBar" hidden>
+                <div class="fr-select-left">
+                  <button type="button" class="fr-sel-btn fr-sel-close" id="frSelCancelBtn" aria-label="Batal pilih">
+                    <svg viewBox="0 0 24 24" width="16" height="16"><path class="s" d="M18 6L6 18M6 6l12 12"/></svg>
+                  </button>
+                  <strong id="frSelCount">0 dipilih</strong>
+                </div>
+                <div class="fr-select-actions">
+                  <button type="button" class="fr-sel-btn" id="frSelCopyBtn" title="Salin pesan terpilih">
+                    <svg viewBox="0 0 24 24" width="15" height="15"><rect class="s" x="9" y="9" width="13" height="13" rx="2"/><path class="s" d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    <span>Salin</span>
+                  </button>
+                  <button type="button" class="fr-sel-btn fr-sel-del" id="frSelDeleteBtn" title="Hapus pesan milikmu yang terpilih">
+                    <svg viewBox="0 0 24 24" width="15" height="15"><path class="s" d="M3 6h18"/><path class="s" d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path class="s" d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+                    <span>Hapus</span>
+                  </button>
+                </div>
+              </div>
+
               <div class="fr-messages" id="frMessages"></div>
+
+              <button type="button" class="fr-scroll-bottom" id="frScrollBottomBtn" hidden aria-label="Ke pesan terbaru" title="Ke pesan terbaru">
+                <svg viewBox="0 0 24 24" width="18" height="18"><path class="s" d="M6 9l6 6 6-6"/></svg>
+              </button>
 
               <div class="fr-typing-row" id="frTypingRow" hidden>
                 <span id="frTypingText">Sedang mengetik...</span>
@@ -257,6 +281,12 @@
       const peerStatusEl = document.getElementById('frPeerStatus');
       const listenAlongBtn = document.getElementById('frListenAlongBtn');
       const messagesEl = document.getElementById('frMessages');
+      const selectBarEl = document.getElementById('frSelectBar');
+      const selCountEl = document.getElementById('frSelCount');
+      const selCancelBtn = document.getElementById('frSelCancelBtn');
+      const selCopyBtn = document.getElementById('frSelCopyBtn');
+      const selDeleteBtn = document.getElementById('frSelDeleteBtn');
+      const scrollBottomBtn = document.getElementById('frScrollBottomBtn');
       const typingRow = document.getElementById('frTypingRow');
       const typingText = document.getElementById('frTypingText');
       const replyBar = document.getElementById('frReplyBar');
@@ -287,6 +317,9 @@
         activeFriendKey: '',
         messages: [],
         replyTo: null,
+        selectMode: false,
+        selectedIds: new Set(),
+        openReactMsgId: '',
         typingPeers: new Map()
       };
 
@@ -856,9 +889,197 @@
         }
       }
 
+      const QUICK_EMOJIS = ['❤️', '😂', '😮', '😢', '🔥', '👍'];
+
+      function fmtCopyStamp(ts) {
+        const d = new Date(Number(ts) || Date.now());
+        const dd = String(d.getDate()).padStart(2, '0');
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const hh = String(d.getHours()).padStart(2, '0');
+        const mi = String(d.getMinutes()).padStart(2, '0');
+        return `${dd}/${mm} ${hh}.${mi}`;
+      }
+
+      function msgPlainBody(m) {
+        const parts = [];
+        if (m.track?.t) parts.push(`[Lagu: ${m.track.t}${m.track.a ? ' - ' + m.track.a : ''}]`);
+        if (m.text) parts.push(m.text);
+        return parts.join(' ').trim();
+      }
+
+      async function copyTextToClipboard(str) {
+        if (!str) return false;
+        try {
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(str);
+            return true;
+          }
+        } catch {}
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = str;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+          return true;
+        } catch {
+          return false;
+        }
+      }
+
+      function syncSelectBar() {
+        if (!selectBarEl) return;
+        const count = state.selectedIds.size;
+        const active = state.selectMode && count > 0;
+        selectBarEl.hidden = !active;
+        convoEl.classList.toggle('is-select-mode', active);
+        if (selCountEl) selCountEl.textContent = `${count} dipilih`;
+        if (selDeleteBtn) {
+          const mineCount = state.messages.filter(
+            (m) => state.selectedIds.has(m.id) && m.fromKey === state.me?.userKey
+          ).length;
+          selDeleteBtn.disabled = mineCount === 0;
+          selDeleteBtn.title = mineCount > 0
+            ? `Hapus ${mineCount} pesan milikmu`
+            : 'Hanya pesan milikmu sendiri yang bisa dihapus';
+        }
+      }
+
+      function exitSelectMode() {
+        state.selectMode = false;
+        state.selectedIds.clear();
+        syncSelectBar();
+        renderMessages(false);
+      }
+
+      function toggleSelectMessage(msgId) {
+        if (!msgId) return;
+        state.openReactMsgId = '';
+        if (state.selectedIds.has(msgId)) state.selectedIds.delete(msgId);
+        else state.selectedIds.add(msgId);
+        state.selectMode = state.selectedIds.size > 0;
+        syncSelectBar();
+        renderMessages(false);
+      }
+
+      async function copySelectedMessages() {
+        const f = getActiveFriend();
+        const picked = state.messages.filter((m) => state.selectedIds.has(m.id));
+        if (!picked.length) return;
+        let out = '';
+        if (picked.length === 1) {
+          out = msgPlainBody(picked[0]);
+        } else {
+          const myLabel = state.me?.name || state.me?.handle || 'Kamu';
+          const peerLabel = f?.name || f?.handle || 'Teman';
+          out = picked
+            .map((m) => {
+              const who = m.fromKey === state.me?.userKey ? myLabel : peerLabel;
+              return `[${fmtCopyStamp(m.createdAt)}] ${who}: ${msgPlainBody(m)}`;
+            })
+            .join('\n');
+        }
+        const ok = await copyTextToClipboard(out);
+        NM.toast?.(ok ? (picked.length > 1 ? `${picked.length} pesan disalin.` : 'Pesan disalin.') : 'Gagal menyalin pesan.');
+        exitSelectMode();
+      }
+
+      async function deleteMessageIds(ids) {
+        const fk = state.activeFriendKey;
+        const cleanIds = (ids || []).filter(Boolean);
+        if (!fk || !cleanIds.length) return;
+        try {
+          const res = await apiFetch(`/api/friends/messages/${encodeURIComponent(fk)}/delete`, {
+            method: 'POST',
+            body: JSON.stringify({ messageIds: cleanIds })
+          });
+          const deleted = res.deletedIds || [];
+          if (deleted.length) {
+            applyDeletedMessages(deleted);
+            NM.toast?.(deleted.length > 1 ? `${deleted.length} pesan dihapus.` : 'Pesan dihapus.');
+          } else {
+            NM.toast?.('Hanya pesan milikmu sendiri yang bisa dihapus.');
+          }
+        } catch (e) {
+          NM.toast?.(e.message || 'Gagal menghapus pesan');
+        }
+      }
+
+      function applyDeletedMessages(deletedIds) {
+        if (!Array.isArray(deletedIds) || !deletedIds.length) return;
+        const delSet = new Set(deletedIds);
+        state.messages = state.messages.filter((m) => !delSet.has(m.id));
+        deletedIds.forEach((id) => state.selectedIds.delete(id));
+        if (state.selectedIds.size === 0) state.selectMode = false;
+        syncSelectBar();
+        renderMessages(false);
+        // Update sidebar preview if needed
+        const f = getActiveFriend();
+        if (f && f.lastMessage && delSet.has(f.lastMessage.id)) {
+          const last = state.messages[state.messages.length - 1] || null;
+          f.lastMessage = last
+            ? { id: last.id, fromKey: last.fromKey, text: last.text || '', track: last.track || null, createdAt: last.createdAt, seenAt: last.seenAt || null }
+            : null;
+          renderList();
+        }
+      }
+
+      async function toggleReaction(msgId, emoji) {
+        const fk = state.activeFriendKey;
+        if (!fk || !msgId) return;
+        state.openReactMsgId = '';
+        try {
+          const res = await apiFetch(`/api/friends/messages/${encodeURIComponent(fk)}/react`, {
+            method: 'POST',
+            body: JSON.stringify({ messageId: msgId, emoji })
+          });
+          const m = state.messages.find((x) => x.id === msgId);
+          if (m && res.reactions) {
+            m.reactions = res.reactions;
+            renderMessages(false);
+          }
+        } catch {}
+      }
+
+      selCancelBtn?.addEventListener('click', exitSelectMode);
+      selCopyBtn?.addEventListener('click', copySelectedMessages);
+      selDeleteBtn?.addEventListener('click', async () => {
+        const mineIds = state.messages
+          .filter((m) => state.selectedIds.has(m.id) && m.fromKey === state.me?.userKey)
+          .map((m) => m.id);
+        if (!mineIds.length) return;
+        await deleteMessageIds(mineIds);
+        exitSelectMode();
+      });
+
+      messagesEl?.addEventListener('scroll', () => {
+        if (!scrollBottomBtn) return;
+        const dist = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight;
+        scrollBottomBtn.hidden = dist < 180;
+      }, { passive: true });
+
+      scrollBottomBtn?.addEventListener('click', () => {
+        messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: 'smooth' });
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          if (state.openReactMsgId) {
+            state.openReactMsgId = '';
+            renderMessages(false);
+          } else if (state.selectMode) {
+            exitSelectMode();
+          }
+        }
+      });
+
       function renderMessages(scrollBottom = true) {
         const f = getActiveFriend();
         if (!f) return;
+        syncSelectBar();
         if (!state.messages.length) {
           messagesEl.innerHTML = `
             <div class="fr-msg-intro">
@@ -875,9 +1096,10 @@
           if (m.fromKey === state.me?.userKey) lastMineIdx = i;
         });
 
-        const html = state.messages
+        const htmlStr = state.messages
           .map((m, idx) => {
             const mine = m.fromKey === state.me?.userKey;
+            const selected = state.selectedIds.has(m.id);
             const sep =
               idx === 0 || m.createdAt - lastTs > 15 * 60 * 1000
                 ? `<div class="fr-time-sep">${NM.esc(fmtDateLabel(m.createdAt))}</div>`
@@ -901,22 +1123,58 @@
                 </div>`
               : '';
 
+            const reactEntries = Object.values(m.reactions || {}).filter(Boolean);
+            let reactHtml = '';
+            if (reactEntries.length) {
+              const counts = new Map();
+              for (const em of reactEntries) counts.set(em, (counts.get(em) || 0) + 1);
+              reactHtml = `<div class="fr-reactions">${Array.from(counts.entries())
+                .map(([em, c]) => `<button type="button" class="fr-react-chip" data-quick-react="${NM.esc(m.id)}" data-emoji="${NM.esc(em)}">${NM.esc(em)}${c > 1 ? `<span>${c}</span>` : ''}</button>`)
+                .join('')}</div>`;
+            }
+
+            const reactPickerHtml =
+              state.openReactMsgId === m.id
+                ? `<div class="fr-react-picker">${QUICK_EMOJIS.map(
+                    (em) => `<button type="button" class="fr-react-opt" data-quick-react="${NM.esc(m.id)}" data-emoji="${em}">${em}</button>`
+                  ).join('')}</div>`
+                : '';
+
             const seenHtml = mine && idx === lastMineIdx && m.seenAt ? '<div class="fr-seen">Dilihat</div>' : '';
 
             return `
               ${sep}
-              <div class="fr-msg-row ${mine ? 'is-mine' : 'is-theirs'}">
+              <div class="fr-msg-row ${mine ? 'is-mine' : 'is-theirs'} ${selected ? 'is-selected' : ''}" data-msg-row="${NM.esc(m.id)}">
+                <button type="button" class="fr-msg-check ${selected ? 'is-checked' : ''}" data-select-msg="${NM.esc(m.id)}" aria-label="Pilih pesan">
+                  ${selected ? '<svg viewBox="0 0 24 24" width="12" height="12"><path class="s" d="M20 6L9 17l-5-5"/></svg>' : ''}
+                </button>
                 ${!mine ? avatarHtml(f, 'fr-avatar--sm') : ''}
                 <div class="fr-msg-col">
                   ${replyHtml}
                   <div class="fr-bubble-wrap">
-                    <div class="fr-bubble ${m.track && !m.text ? 'is-media-only' : ''}" title="${NM.esc(fmtClock(m.createdAt))}">
+                    <div class="fr-bubble ${m.track && !m.text ? 'is-media-only' : ''}" data-bubble-msg="${NM.esc(m.id)}" title="${NM.esc(fmtClock(m.createdAt))}">
                       ${trackHtml}
                       ${m.text ? `<p class="fr-bubble-text">${NM.esc(m.text)}</p>` : ''}
+                      ${reactHtml}
                     </div>
-                    <button type="button" class="fr-reply-trigger" data-reply-msg="${NM.esc(m.id)}" title="Balas pesan" aria-label="Balas pesan">
-                      <svg viewBox="0 0 24 24" width="14" height="14"><path class="s" d="M9 17l-5-5 5-5"/><path class="s" d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>
-                    </button>
+                    ${reactPickerHtml}
+                    <div class="fr-msg-actions">
+                      <button type="button" class="fr-act-ico" data-open-react="${NM.esc(m.id)}" title="Reaksi" aria-label="Beri reaksi">
+                        <svg viewBox="0 0 24 24" width="14" height="14"><circle class="s" cx="12" cy="12" r="9"/><path class="s" d="M8.5 14.5s1.2 1.8 3.5 1.8 3.5-1.8 3.5-1.8"/><circle class="f" cx="9" cy="10" r="1"/><circle class="f" cx="15" cy="10" r="1"/></svg>
+                      </button>
+                      <button type="button" class="fr-act-ico" data-reply-msg="${NM.esc(m.id)}" title="Balas" aria-label="Balas pesan">
+                        <svg viewBox="0 0 24 24" width="14" height="14"><path class="s" d="M9 17l-5-5 5-5"/><path class="s" d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>
+                      </button>
+                      <button type="button" class="fr-act-ico" data-copy-msg="${NM.esc(m.id)}" title="Salin" aria-label="Salin pesan">
+                        <svg viewBox="0 0 24 24" width="14" height="14"><rect class="s" x="9" y="9" width="13" height="13" rx="2"/><path class="s" d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                      </button>
+                      <button type="button" class="fr-act-ico" data-select-msg="${NM.esc(m.id)}" title="Pilih pesan" aria-label="Pilih pesan">
+                        <svg viewBox="0 0 24 24" width="14" height="14"><rect class="s" x="3" y="3" width="18" height="18" rx="4"/><path class="s" d="M8.5 12.5l2.5 2.5 4.8-5.5"/></svg>
+                      </button>
+                      ${mine ? `<button type="button" class="fr-act-ico fr-act-ico--del" data-delete-msg="${NM.esc(m.id)}" title="Hapus" aria-label="Hapus pesan">
+                        <svg viewBox="0 0 24 24" width="14" height="14"><path class="s" d="M3 6h18"/><path class="s" d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path class="s" d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+                      </button>` : ''}
+                    </div>
                   </div>
                   ${seenHtml}
                 </div>
@@ -924,16 +1182,19 @@
           })
           .join('');
 
-        messagesEl.innerHTML = html;
+        messagesEl.innerHTML = htmlStr;
 
         messagesEl.querySelectorAll('[data-play-msg]').forEach((btn) => {
-          btn.addEventListener('click', () => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
             const m = state.messages.find((x) => x.id === btn.dataset.playMsg);
             if (m?.track) NM.play([m.track], 0, `Dibagikan oleh ${f.name}`);
           });
         });
+
         messagesEl.querySelectorAll('[data-reply-msg]').forEach((btn) => {
-          btn.addEventListener('click', () => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
             const m = state.messages.find((x) => x.id === btn.dataset.replyMsg);
             if (!m) return;
             state.replyTo = {
@@ -950,8 +1211,63 @@
           });
         });
 
+        messagesEl.querySelectorAll('[data-copy-msg]').forEach((btn) => {
+          btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const m = state.messages.find((x) => x.id === btn.dataset.copyMsg);
+            if (!m) return;
+            const ok = await copyTextToClipboard(msgPlainBody(m));
+            NM.toast?.(ok ? 'Pesan disalin.' : 'Gagal menyalin.');
+          });
+        });
+
+        messagesEl.querySelectorAll('[data-select-msg]').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            toggleSelectMessage(btn.dataset.selectMsg);
+          });
+        });
+
+        messagesEl.querySelectorAll('[data-delete-msg]').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            deleteMessageIds([btn.dataset.deleteMsg]);
+          });
+        });
+
+        messagesEl.querySelectorAll('[data-open-react]').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const id = btn.dataset.openReact;
+            state.openReactMsgId = state.openReactMsgId === id ? '' : id;
+            renderMessages(false);
+          });
+        });
+
+        messagesEl.querySelectorAll('[data-quick-react]').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            toggleReaction(btn.dataset.quickReact, btn.dataset.emoji);
+          });
+        });
+
+        // In select mode, clicking any row toggles selection; outside select mode, double-click bubble toggles ❤️
+        messagesEl.querySelectorAll('[data-msg-row]').forEach((row) => {
+          row.addEventListener('click', () => {
+            if (state.selectMode) toggleSelectMessage(row.dataset.msgRow);
+          });
+        });
+        messagesEl.querySelectorAll('[data-bubble-msg]').forEach((bub) => {
+          bub.addEventListener('dblclick', (e) => {
+            if (state.selectMode) return;
+            e.stopPropagation();
+            toggleReaction(bub.dataset.bubbleMsg, '❤️');
+          });
+        });
+
         if (scrollBottom) {
           messagesEl.scrollTop = messagesEl.scrollHeight;
+          if (scrollBottomBtn) scrollBottomBtn.hidden = true;
         }
       }
 
@@ -960,7 +1276,11 @@
         if (!f) return;
         state.activeFriendKey = friendKey;
         state.replyTo = null;
+        state.selectMode = false;
+        state.selectedIds.clear();
+        state.openReactMsgId = '';
         replyBar.hidden = true;
+        syncSelectBar();
         songPicker.hidden = true;
         f.unreadCount = 0;
 
@@ -1262,6 +1582,14 @@
               }
             } else if (msg.type === 'chat:message' && msg.message) {
               appendIncomingMessage(msg.message);
+            } else if (msg.type === 'chat:delete' && Array.isArray(msg.messageIds)) {
+              applyDeletedMessages(msg.messageIds);
+            } else if (msg.type === 'chat:react' && msg.messageId) {
+              const targetMsg = state.messages.find((x) => x.id === msg.messageId);
+              if (targetMsg) {
+                targetMsg.reactions = msg.reactions || {};
+                renderMessages(false);
+              }
             } else if (msg.type === 'chat:seen') {
               if (state.activeFriendKey === msg.byKey) {
                 state.messages.forEach((m) => {
