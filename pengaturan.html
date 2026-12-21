@@ -99,6 +99,19 @@
             </div>
           </section>
 
+          <section class="settings-group" data-settings-cat="tampilan" aria-labelledby="sg-chat">
+            <h2 class="settings-group-title" id="sg-chat">Chat &amp; Teman</h2>
+            <div class="settings-list">
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <span class="setting-name" id="lblChatEnterToSend">Kirim Pesan dengan Enter</span>
+                  <span class="setting-desc">Tekan Enter untuk langsung mengirim chat dan Shift + Enter untuk baris baru (jika mati, gunakan Ctrl + Enter untuk mengirim)</span>
+                </div>
+                <button type="button" class="switch-btn" role="switch" id="setChatEnterToSend" aria-labelledby="lblChatEnterToSend" aria-checked="false"></button>
+              </div>
+            </div>
+          </section>
+
           <section class="settings-group" data-settings-cat="pemutaran" aria-labelledby="sg-playback">
             <h2 class="settings-group-title" id="sg-playback">Pemutaran &amp; Lirik</h2>
             <div class="settings-list">
@@ -382,6 +395,7 @@
               <div class="kbd-item"><span>Lagu Berikutnya / Sebelumnya</span><kbd class="kbd-key">Shift + N / P</kbd></div>
               <div class="kbd-item"><span>Toggle Chord (Jika Aktif)</span><kbd class="kbd-key">C</kbd></div>
               <div class="kbd-item"><span>Tutup Panel / Dialog</span><kbd class="kbd-key">Esc</kbd></div>
+              <div class="kbd-item"><span>Kirim Pesan Chat</span><kbd class="kbd-key">Enter / Ctrl + Enter</kbd></div>
             </div>
           </section>
         </div>
@@ -398,6 +412,7 @@
       const setAutoHideRail = document.getElementById('setAutoHideRail');
       const setMiniPill = document.getElementById('setMiniPill');
       const setPublicStats = document.getElementById('setPublicStats');
+      const setChatEnterToSend = document.getElementById('setChatEnterToSend');
       const setAuto = document.getElementById('setAuto');
       const setBannerInterval = document.getElementById('setBannerInterval');
       const setLyricsSource = document.getElementById('setLyricsSource');
@@ -457,6 +472,7 @@
         if (setAutoHideRail) setAutoHideRail.setAttribute('aria-checked', String(Boolean(p.autoHideRail)));
         if (setMiniPill) setMiniPill.setAttribute('aria-checked', String(Boolean(p.miniPlayerPill)));
         if (setPublicStats) setPublicStats.setAttribute('aria-checked', String(p.publicStats !== false));
+        if (setChatEnterToSend) setChatEnterToSend.setAttribute('aria-checked', String(Boolean(p.chatEnterToSend)));
         setAuto.setAttribute('aria-checked', String(Boolean(p.autoplayNext)));
         setBannerInterval.value = String(p.bannerInterval ?? 8);
         setLyricsSource.value = p.lyricsSource || 'auto';
@@ -538,6 +554,13 @@
           }
         } catch (e) {}
         say(next ? 'Statistik publik diaktifkan · pengguna lain dapat melihat statistikmu.' : 'Statistik publik disembunyikan dari profilmu.');
+      });
+
+      setChatEnterToSend?.addEventListener('click', () => {
+        const next = !NM.getPrefs().chatEnterToSend;
+        NM.setPref('chatEnterToSend', next);
+        syncAll();
+        say(next ? 'Enter untuk kirim chat diaktifkan · gunakan Shift + Enter untuk baris baru.' : 'Enter kembali membuat baris baru · gunakan Ctrl + Enter untuk mengirim.');
       });
 
       setAuto.addEventListener('click', () => {

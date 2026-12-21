@@ -344,7 +344,8 @@
     audioFade: true,
     publicStats: true,
     autoHideRail: false,
-    miniPlayerPill: false
+    miniPlayerPill: false,
+    chatEnterToSend: false
   };
   try {
     Object.assign(P, JSON.parse(localStorage.getItem(PREF_KEY) || '{}'));

@@ -126,7 +126,11 @@
                   </div>
                 </a>
                 <div class="fr-convo-actions">
-                  <button type="button" class="btn btn-secondary btn-pill fr-listen-along-btn" id="frListenAlongBtn" hidden>
+                  <button type="button" class="btn btn-secondary fr-reply-act-head-btn" id="frReplyActivityBtn" hidden title="Balas lagu yang sedang diputar teman">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14"><polyline class="s" points="9 17 4 12 9 7"/><path class="s" d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>
+                    <span>Balas</span>
+                  </button>
+                  <button type="button" class="btn btn-secondary fr-listen-along-btn" id="frListenAlongBtn" hidden>
                     <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14"><path class="f" d="M8 5.5v13l11-6.5z"/></svg>
                     <span>Ikut Putar</span>
                   </button>
@@ -440,6 +444,7 @@
       const peerNameEl = document.getElementById('frPeerName');
       const peerStatusEl = document.getElementById('frPeerStatus');
       const listenAlongBtn = document.getElementById('frListenAlongBtn');
+      const replyActivityBtn = document.getElementById('frReplyActivityBtn');
       const messagesEl = document.getElementById('frMessages');
       const selectBarEl = document.getElementById('frSelectBar');
       const selCountEl = document.getElementById('frSelCount');
@@ -1391,10 +1396,16 @@
               ? `${NM.esc(track.t)}${track.a ? ` &bull; ${NM.esc(track.a)}` : ''}`
               : 'Belum memutar lagu';
             const playAction = track
-              ? `<button type="button" class="fr-act-track-link" data-play-act="${NM.esc(f.userKey)}" title="Putar ${NM.esc(track.t)}">
-                  <svg aria-hidden="true" viewBox="0 0 24 24" width="13" height="13"><path class="s" d="M9 18V5l12-2v13"/><circle class="s" cx="6" cy="18" r="3"/><circle class="s" cx="18" cy="16" r="3"/></svg>
-                  <span>${isLive ? 'Ikut putar sekarang' : 'Putar lagu ini'}</span>
-                </button>`
+              ? `<div class="fr-act-actions">
+                  <button type="button" class="fr-act-track-link" data-play-act="${NM.esc(f.userKey)}" title="Putar ${NM.esc(track.t)}">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" width="13" height="13"><path class="s" d="M9 18V5l12-2v13"/><circle class="s" cx="6" cy="18" r="3"/><circle class="s" cx="18" cy="16" r="3"/></svg>
+                    <span>${isLive ? 'Ikut putar sekarang' : 'Putar lagu ini'}</span>
+                  </button>
+                  <button type="button" class="fr-act-reply-btn" data-reply-act="${NM.esc(f.userKey)}" title="Balas aktivitas ${NM.esc(f.name)}">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" width="13" height="13"><polyline class="s" points="9 17 4 12 9 7"/><path class="s" d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>
+                    <span>Balas</span>
+                  </button>
+                </div>`
               : '';
             return `
               <div class="fr-act-row ${isLive ? 'is-live' : ''}">
@@ -1428,6 +1439,11 @@
             if (!f) return;
             const tr = (f.presence?.playing && f.presence?.track?.t) ? f.presence.track : f.lastActivity;
             if (tr?.t) NM.play([tr], 0, `Aktivitas ${f.name}`);
+          });
+        });
+        listEl.querySelectorAll('[data-reply-act]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            replyToFriendActivity(btn.dataset.replyAct);
           });
         });
         listEl.querySelectorAll('[data-follow]').forEach((btn) => {
@@ -1482,12 +1498,15 @@
         if (liveTrack) {
           peerStatusEl.textContent = `Sedang memutar: ${liveTrack.t}${liveTrack.a ? ` — ${liveTrack.a}` : ''}`;
           listenAlongBtn.hidden = false;
+          if (replyActivityBtn) replyActivityBtn.hidden = false;
         } else if (f.presence?.online) {
           peerStatusEl.textContent = 'Online';
           listenAlongBtn.hidden = true;
+          if (replyActivityBtn) replyActivityBtn.hidden = true;
         } else {
           peerStatusEl.textContent = f.presence?.lastSeen ? `Aktif ${fmtRelTime(f.presence.lastSeen)} lalu` : 'Offline';
           listenAlongBtn.hidden = true;
+          if (replyActivityBtn) replyActivityBtn.hidden = true;
         }
       }
 
@@ -1810,8 +1829,15 @@
                 : '';
             lastTs = m.createdAt;
 
+            const isActReply = String(m.replyTo?.id || '').startsWith('activity_');
+            const isNoteReply = String(m.replyTo?.id || '').startsWith('note_');
+            const replyLabel = isActReply
+              ? `Aktivitas · ${m.replyTo.fromName || 'Teman'}`
+              : isNoteReply
+              ? `Catatan · ${m.replyTo.fromName || 'Teman'}`
+              : (m.replyTo?.fromName || 'Balasan');
             const replyHtml = m.replyTo
-              ? `<div class="fr-bubble-reply"><span>${NM.esc(m.replyTo.fromName || 'Balasan')}</span><p>${NM.esc(m.replyTo.text || (m.replyTo.trackTitle ? `Lagu: ${m.replyTo.trackTitle}` : ''))}</p></div>`
+              ? `<div class="fr-bubble-reply${isActReply ? ' is-activity-reply' : ''}"><span>${NM.esc(replyLabel)}</span><p>${NM.esc(m.replyTo.text || (m.replyTo.trackTitle ? `Lagu: ${m.replyTo.trackTitle}` : ''))}</p></div>`
               : '';
 
             const trackHtml = m.track
@@ -1994,6 +2020,33 @@
           messagesEl.scrollTop = messagesEl.scrollHeight;
           if (scrollBottomBtn) scrollBottomBtn.hidden = true;
         }
+      }
+
+      async function replyToFriendActivity(friendKey) {
+        const f = state.friends.find((x) => x.userKey === friendKey);
+        if (!f) return;
+        const isLive = Boolean(f.presence?.playing && f.presence?.track?.t);
+        const tr = isLive ? f.presence.track : f.lastActivity;
+        if (!tr?.t) {
+          await openChat(friendKey);
+          return;
+        }
+        if (state.activeFriendKey !== friendKey || convoEl.hidden) {
+          await openChat(friendKey);
+        }
+        const label = isLive ? 'Sedang memutar' : 'Baru memutar';
+        const songText = `${label}: ${tr.t}${tr.a ? ` — ${tr.a}` : ''}`;
+        state.replyTo = {
+          id: `activity_${Date.now()}`,
+          fromKey: f.userKey,
+          fromName: f.name,
+          text: songText,
+          trackTitle: tr.t || ''
+        };
+        replyWho.textContent = `Membalas aktivitas ${f.name}`;
+        replyPreview.textContent = songText;
+        replyBar.hidden = false;
+        msgInput.focus();
       }
 
       async function openChat(friendKey) {
@@ -3035,9 +3088,27 @@
         }
       });
 
-      // Enter inserts a new line naturally in textarea; Ctrl+Enter / Cmd+Enter sends
+      replyActivityBtn?.addEventListener('click', () => {
+        if (state.activeFriendKey) replyToFriendActivity(state.activeFriendKey);
+      });
+
+      function syncComposerEnterHint() {
+        const enterToSend = Boolean(NM.getPrefs?.().chatEnterToSend);
+        msgInput.title = enterToSend
+          ? 'Enter untuk kirim · Shift + Enter untuk baris baru'
+          : 'Ctrl + Enter untuk kirim · Enter untuk baris baru';
+      }
+      syncComposerEnterHint();
+
       msgInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+        const enterToSend = Boolean(NM.getPrefs?.().chatEnterToSend);
+        if (enterToSend) {
+          if (!e.shiftKey && !e.altKey) {
+            e.preventDefault();
+            composerForm.requestSubmit();
+          }
+        } else if (e.ctrlKey || e.metaKey) {
           e.preventDefault();
           composerForm.requestSubmit();
         }

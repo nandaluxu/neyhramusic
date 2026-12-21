@@ -12550,6 +12550,59 @@ body[data-page="friends"] .fr-composer {
 .fr-act-track-link:hover span {
   text-decoration-color: var(--text);
 }
+.fr-act-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.7rem;
+  margin-top: 0.16rem;
+}
+.fr-act-actions .fr-act-track-link {
+  margin-top: 0;
+}
+.fr-act-reply-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.22rem 0.56rem;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 8px);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.fr-act-reply-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.fr-convo-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+.fr-reply-act-head-btn,
+.fr-listen-along-btn {
+  border-radius: var(--radius-sm, 8px) !important;
+}
+.fr-reply-act-head-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.34rem;
+  padding: 0.42rem 0.75rem !important;
+  min-height: 34px !important;
+  font-size: 0.78rem !important;
+}
+.fr-bubble-reply.is-activity-reply {
+  border-left-color: var(--lime);
+}
+.fr-bubble-reply.is-activity-reply span {
+  color: var(--lime);
+}
 
 /* Global Collapsible Mini-Pill Music Player (Desktop) */
 .player {
