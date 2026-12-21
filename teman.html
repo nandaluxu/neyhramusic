@@ -166,6 +166,39 @@
             </div>
           </form>
         </dialog>
+
+        <!-- FRIEND NOTE VIEWER (IG Desktop Modal / Mobile Bottom Sheet) -->
+        <div class="fr-nv-backdrop" id="frNoteViewBackdrop" hidden>
+          <div class="fr-nv-card" id="frNoteViewCard" role="dialog" aria-modal="true" aria-labelledby="frNvUser">
+            <div class="fr-nv-handle" aria-hidden="true"></div>
+            <div class="fr-nv-head-mobile">
+              <strong id="frNvUserMobile">Teman</strong>
+              <span id="frNvTimeMobile"></span>
+            </div>
+            <div class="fr-nv-stage">
+              <div class="fr-nv-avatar-wrap" id="frNvAvatarWrap"></div>
+              <div class="fr-nv-bubble" id="frNvBubble">
+                <div class="fr-nv-track" id="frNvTrack" hidden>
+                  <button type="button" class="fr-nv-play-btn" id="frNvPlayBtn" aria-label="Putar lagu">
+                    <svg viewBox="0 0 24 24"><path class="f" d="M8 5.5v13l11-6.5z"/></svg>
+                  </button>
+                  <div class="fr-nv-track-meta">
+                    <strong id="frNvTrackTitle"></strong>
+                    <span id="frNvTrackArtist"></span>
+                  </div>
+                </div>
+                <p class="fr-nv-text" id="frNvText" hidden></p>
+              </div>
+              <strong class="fr-nv-user-desktop" id="frNvUser">Teman</strong>
+            </div>
+            <form class="fr-nv-reply" id="frNvReplyForm">
+              <input type="text" class="fr-nv-input" id="frNvInput" placeholder="Kirim pesan..." maxlength="500" autocomplete="off">
+              <button type="submit" class="fr-nv-send" id="frNvSendBtn" aria-label="Kirim balasan">
+                <svg viewBox="0 0 24 24" width="17" height="17"><path class="s" d="M22 2L11 13"/><path class="s" d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+              </button>
+            </form>
+          </div>
+        </div>
       </main>
     </div>
   </div>
@@ -302,19 +335,147 @@
         return state.friends.find((f) => f.userKey === state.activeFriendKey) || null;
       }
 
-      /* ---------- Render Notes & Listening Activity Strip ---------- */
+      /* ---------- Render Notes & Listening Activity Strip + IG Note Viewer ---------- */
+      const nvBackdrop = document.getElementById('frNoteViewBackdrop');
+      const nvCard = document.getElementById('frNoteViewCard');
+      const nvUserDesktop = document.getElementById('frNvUser');
+      const nvUserMobile = document.getElementById('frNvUserMobile');
+      const nvTimeMobile = document.getElementById('frNvTimeMobile');
+      const nvAvatarWrap = document.getElementById('frNvAvatarWrap');
+      const nvTrack = document.getElementById('frNvTrack');
+      const nvPlayBtn = document.getElementById('frNvPlayBtn');
+      const nvTrackTitle = document.getElementById('frNvTrackTitle');
+      const nvTrackArtist = document.getElementById('frNvTrackArtist');
+      const nvText = document.getElementById('frNvText');
+      const nvReplyForm = document.getElementById('frNvReplyForm');
+      const nvInput = document.getElementById('frNvInput');
+      let activeNoteFriendKey = '';
+      let activeNoteTrack = null;
+      let activeNoteText = '';
+
+      function closeNoteViewer() {
+        if (!nvBackdrop) return;
+        nvBackdrop.hidden = true;
+        activeNoteFriendKey = '';
+        activeNoteTrack = null;
+        activeNoteText = '';
+      }
+
+      function openNoteViewer(friendKey) {
+        const f = state.friends.find((x) => x.userKey === friendKey);
+        if (!f || !nvBackdrop) return;
+        const liveTrack = f.presence?.playing && f.presence?.track?.t ? f.presence.track : null;
+        const track = liveTrack || f.note?.track || null;
+        const noteTxt = (f.note?.text || '').trim();
+        const ts = liveTrack ? 0 : Number(f.note?.updatedAt || 0);
+
+        activeNoteFriendKey = f.userKey;
+        activeNoteTrack = track;
+        activeNoteText = noteTxt;
+
+        const displayName = f.handle || f.name;
+        nvUserDesktop.textContent = displayName;
+        nvUserMobile.textContent = displayName;
+        nvTimeMobile.textContent = liveTrack ? '· Aktif' : ts ? `· ${fmtRelTime(ts)}` : '';
+        nvAvatarWrap.innerHTML = avatarHtml(f, 'fr-avatar--nv');
+
+        if (track && track.t) {
+          nvTrack.hidden = false;
+          nvTrackTitle.textContent = track.t;
+          nvTrackArtist.textContent = track.a || 'NeyhraMusic';
+        } else {
+          nvTrack.hidden = true;
+        }
+
+        if (noteTxt) {
+          nvText.hidden = false;
+          nvText.textContent = noteTxt;
+        } else {
+          nvText.hidden = true;
+        }
+
+        nvInput.value = '';
+        nvInput.placeholder = window.innerWidth <= 860 ? `Balas ke ${displayName}...` : 'Kirim pesan...';
+        nvBackdrop.hidden = false;
+      }
+
+      nvBackdrop?.addEventListener('click', (e) => {
+        if (e.target === nvBackdrop) closeNoteViewer();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && nvBackdrop && !nvBackdrop.hidden) closeNoteViewer();
+      });
+      nvPlayBtn?.addEventListener('click', () => {
+        const f = state.friends.find((x) => x.userKey === activeNoteFriendKey);
+        if (activeNoteTrack?.t) {
+          NM.play([activeNoteTrack], 0, `Catatan ${f?.name || 'Teman'}`);
+        }
+      });
+      nvAvatarWrap?.addEventListener('click', () => {
+        const fk = activeNoteFriendKey;
+        closeNoteViewer();
+        if (fk) openChat(fk);
+      });
+      nvReplyForm?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const text = nvInput.value.trim();
+        const fk = activeNoteFriendKey;
+        if (!text || !fk) return;
+        const f = state.friends.find((x) => x.userKey === fk);
+        const replyTo = {
+          id: `note_${Date.now()}`,
+          fromKey: fk,
+          fromName: f?.name || 'Teman',
+          text: activeNoteText || (activeNoteTrack?.t ? `Catatan: ${activeNoteTrack.t}` : 'Catatan'),
+          trackTitle: activeNoteTrack?.t || ''
+        };
+        nvInput.value = '';
+        closeNoteViewer();
+        try {
+          const res = await apiFetch(`/api/friends/messages/${encodeURIComponent(fk)}`, {
+            method: 'POST',
+            body: JSON.stringify({ text, replyTo })
+          });
+          if (res.message) appendIncomingMessage(res.message);
+          NM.toast?.(`Balasan terkirim ke ${f?.name || 'teman'}.`);
+        } catch (err) {
+          NM.toast?.(err.message || 'Gagal mengirim balasan');
+        }
+      });
+
       function renderNotesStrip() {
         if (!notesStrip || !state.me) return;
         const np = NM.getNowPlaying ? NM.getNowPlaying() : null;
-        const myBubbleText = state.myNote?.text || (np?.playing && np?.track?.t ? np.track.t : 'Catatan kamu...');
-        const myHasTrack = Boolean(state.myNote?.track?.t || (np?.playing && np?.track?.t));
+        const myTrack = state.myNote?.track?.t ? state.myNote.track : (np?.playing && np?.track?.t ? np.track : null);
+        const myNoteTxt = (state.myNote?.text || '').trim();
+        const myHasTrack = Boolean(myTrack);
+
+        const buildBubbleInner = (track, noteTxt, placeholder) => {
+          const parts = [];
+          if (track && track.t) {
+            parts.push(`
+              <div class="fr-note-track-row">
+                <span class="fr-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="fr-note-song">${NM.esc(track.t)}</span>
+              </div>
+            `);
+            if (track.a) {
+              parts.push(`<span class="fr-note-artist">${NM.esc(track.a)}</span>`);
+            }
+          }
+          if (noteTxt) {
+            parts.push(`<span class="fr-note-txt">${NM.esc(noteTxt)}</span>`);
+          } else if (!track && placeholder) {
+            parts.push(`<span class="fr-note-placeholder">${NM.esc(placeholder)}</span>`);
+          }
+          return parts.join('');
+        };
 
         const items = [];
         items.push(`
           <button type="button" class="fr-note-item fr-note-item--self" id="frMyNoteBtn">
-            <div class="fr-note-bubble ${myHasTrack ? 'has-track' : ''}">
-              ${myHasTrack ? '<span class="fr-eq" aria-hidden="true"><i></i><i></i><i></i></span>' : ''}
-              <span class="fr-note-txt">${NM.esc(myBubbleText)}</span>
+            <div class="fr-note-bubble ${myHasTrack || myNoteTxt ? 'has-track' : ''}">
+              ${buildBubbleInner(myTrack, myNoteTxt, 'Tulis catatan...')}
             </div>
             ${avatarHtml(state.me, 'fr-avatar--lg')}
             <span class="fr-note-name">Catatanmu</span>
@@ -326,21 +487,17 @@
         for (const f of activeFriends) {
           const liveTrack = f.presence?.playing && f.presence?.track?.t ? f.presence.track : null;
           const track = liveTrack || f.note?.track || null;
-          const noteTxt = f.note?.text || '';
-          const titleLine = track ? track.t : noteTxt;
-          const subLine = track ? (noteTxt || track.a) : '';
+          const noteTxt = (f.note?.text || '').trim();
           items.push(`
             <button type="button" class="fr-note-item" data-note-friend="${NM.esc(f.userKey)}">
-              <div class="fr-note-bubble ${track ? 'has-track' : ''}">
-                ${track ? '<span class="fr-eq" aria-hidden="true"><i></i><i></i><i></i></span>' : ''}
-                <span class="fr-note-txt">${NM.esc(titleLine)}</span>
-                ${subLine ? `<span class="fr-note-sub">${NM.esc(subLine)}</span>` : ''}
+              <div class="fr-note-bubble ${track || noteTxt ? 'has-track' : ''}">
+                ${buildBubbleInner(track, noteTxt, '')}
               </div>
               <div class="fr-avatar-wrap">
                 ${avatarHtml(f, 'fr-avatar--lg')}
                 ${f.presence?.online ? '<span class="fr-online-dot"></span>' : ''}
               </div>
-              <span class="fr-note-name">${NM.esc(f.name)}</span>
+              <span class="fr-note-name">${NM.esc(f.handle || f.name)}</span>
             </button>
           `);
         }
@@ -349,10 +506,7 @@
         notesStrip.querySelector('#frMyNoteBtn')?.addEventListener('click', openNoteDialog);
         notesStrip.querySelectorAll('[data-note-friend]').forEach((btn) => {
           btn.addEventListener('click', () => {
-            const fk = btn.dataset.noteFriend;
-            const f = state.friends.find((x) => x.userKey === fk);
-            if (!f) return;
-            openChat(fk);
+            openNoteViewer(btn.dataset.noteFriend);
           });
         });
       }
