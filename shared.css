@@ -18247,13 +18247,13 @@ html.nm-tab-hidden *::after {
   top: calc(100% + 10px);
 }
 
-body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .live-listeners-pill {
+body.nm-rail-autohide .rail:not(:hover) .live-listeners-pill {
   justify-content: center;
   padding-inline: 0;
   gap: 0;
 }
 
-body.nm-rail-autohide .rail:not(:hover):not(:focus-within) #nmLiveText {
+body.nm-rail-autohide .rail:not(:hover) #nmLiveText {
   display: none;
 }
 
@@ -18362,14 +18362,28 @@ body.nm-rail-autohide .rail:not(:hover):not(:focus-within) #nmLiveText {
   border-color: var(--border-control);
 }
 
-body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .rail-heading-row {
-  justify-content: center;
-  padding: 0 0 0.5rem;
-}
+@media (min-width: 841px) {
+  body.nm-rail-autohide .rail:not(:hover) .rail-heading-row {
+    justify-content: center;
+    padding: 0 0 0.5rem;
+    gap: 0;
+  }
 
-body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .rail-heading-row .rail-heading,
-body.nm-rail-autohide .rail:not(:hover):not(:focus-within) #nmSidebarImportBtn {
-  display: none;
+  body.nm-rail-autohide .rail:not(:hover) .rail-heading-row .rail-heading,
+  body.nm-rail-autohide .rail:not(:hover) #nmSidebarImportBtn {
+    display: none !important;
+  }
+
+  body.nm-rail-autohide .rail:not(:hover) .rail-heading-actions {
+    justify-content: center;
+    gap: 0;
+  }
+
+  body.nm-rail-autohide .rail:not(:hover) #nmCreatePlBtn {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+  }
 }
 
 /* 4. Balanced Topbar Search Bar Width */
