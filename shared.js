@@ -1248,28 +1248,28 @@
         <div class="nm-offline-pill" id="nmOfflineBadge" role="status" aria-live="polite" hidden>
           ${I.wifiOff}<span>Mode Offline</span>
         </div>
-        <div class="nm-party-wrap" id="nmPartyWrap">
-          <button type="button" class="icon-control nm-party-btn" id="nmPartyBtn" aria-label="Dengar Bareng" aria-expanded="false" aria-controls="nmPartyPop" title="Dengar Bareng · Teman & Komunitas">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path class="s" d="M3 18v-6a9 9 0 0 1 18 0v6"/><path class="s" d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
-            <span class="nm-party-badge" id="nmPartyBadge" hidden>0</span>
-          </button>
-          <div class="nm-party-pop" id="nmPartyPop" role="dialog" aria-label="Dengar Bareng" hidden>
-            <div class="nm-party-pop-head">
-              <div>
-                <strong>Dengar Bareng</strong>
-                <span id="nmPartyPopSub">Teman &amp; pendengar aktif</span>
-              </div>
-              <button type="button" class="nm-party-pop-close" id="nmPartyPopClose" aria-label="Tutup">&times;</button>
-            </div>
-            <div class="nm-party-pop-active" id="nmPartyPopActive" hidden></div>
-            <div class="nm-party-pop-list" id="nmPartyPopList"></div>
-            <div class="nm-party-pop-foot">
-              <a href="/teman" id="nmPartyOpenFriends">Buka halaman Teman →</a>
-            </div>
-          </div>
-        </div>
         <div class="topbar-actions" id="nmAuthArea">
           <button type="button" class="icon-control mobile-search-toggle" id="nmMobileSearch" aria-expanded="false" aria-controls="nmSearchForm" aria-label="Buka pencarian">${I.search}</button>
+          <div class="nm-party-wrap" id="nmPartyWrap">
+            <button type="button" class="icon-control nm-party-btn" id="nmPartyBtn" aria-label="Dengar Bareng" aria-expanded="false" aria-controls="nmPartyPop" title="Dengar Bareng · Teman & Komunitas">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path class="s" d="M3 18v-6a9 9 0 0 1 18 0v6"/><path class="s" d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+              <span class="nm-party-badge" id="nmPartyBadge" hidden>0</span>
+            </button>
+            <div class="nm-party-pop" id="nmPartyPop" role="dialog" aria-label="Dengar Bareng" hidden>
+              <div class="nm-party-pop-head">
+                <div>
+                  <strong>Dengar Bareng</strong>
+                  <span id="nmPartyPopSub">Teman &amp; pendengar aktif</span>
+                </div>
+                <button type="button" class="nm-party-pop-close" id="nmPartyPopClose" aria-label="Tutup">&times;</button>
+              </div>
+              <div class="nm-party-pop-active" id="nmPartyPopActive" hidden></div>
+              <div class="nm-party-pop-list" id="nmPartyPopList"></div>
+              <div class="nm-party-pop-foot">
+                <a href="/teman" id="nmPartyOpenFriends">Buka halaman Teman →</a>
+              </div>
+            </div>
+          </div>
           <button type="button" class="btn btn-ghost" data-auth-mode="login">Masuk</button>
           <button type="button" class="btn btn-primary" data-auth-mode="register">Daftar Gratis</button>
         </div>
@@ -2169,8 +2169,10 @@
     const area = $('#nmAuthArea');
     if (!area) return;
     const searchBtn = area.querySelector('#nmMobileSearch');
+    const partyWrap = area.querySelector('#nmPartyWrap');
     area.innerHTML = '';
     if (searchBtn) area.appendChild(searchBtn);
+    if (partyWrap) area.appendChild(partyWrap);
     if (S.user) {
       const prof = loadProfile();
       const displayName = prof.name || S.user;
@@ -10865,6 +10867,129 @@
       syncRailIndicator();
       if (ws && ws.readyState === WebSocket.OPEN) pushPresence();
     });
+
+    const friendMetaMap = Object.create(null);
+    let communityListeners = [];
+    let friendsOverviewLoadedAt = 0;
+
+    function hydrateFriendsOverviewOnce() {
+      if (friendsOverviewLoadedAt && Date.now() - friendsOverviewLoadedAt < 90000) return;
+      friendsOverviewLoadedAt = Date.now();
+      fetch('/api/friends/overview', { credentials: 'include' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((res) => {
+          if (!res || !Array.isArray(res.friends)) return;
+          const keys = [];
+          res.friends.forEach((f) => {
+            if (!f || !f.userKey) return;
+            friendMetaMap[f.userKey] = {
+              userKey: f.userKey,
+              name: f.name || f.handle || 'Teman',
+              handle: f.handle || '',
+              avatar: f.avatar || '',
+              isFriend: true
+            };
+            if (f.presence && f.presence.online && !presenceMap[f.userKey]) {
+              presenceMap[f.userKey] = f.presence;
+            }
+            keys.push(f.userKey);
+          });
+          if (keys.length) subscribe(keys);
+          document.dispatchEvent(new CustomEvent('nm:listeners-update', { detail: { listeners: getCombinedListeners() } }));
+        })
+        .catch(() => {});
+    }
+
+    function requestCommunityList() {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        send({ type: 'community:list' });
+      }
+      hydrateFriendsOverviewOnce();
+    }
+
+    function getCombinedListeners() {
+      const byKey = new Map();
+      (communityListeners || []).forEach((item) => {
+        if (!item || !item.userKey || !item.track?.t) return;
+        const fm = friendMetaMap[item.userKey];
+        const livePres = presenceMap[item.userKey];
+        const merged = {
+          userKey: item.userKey,
+          name: fm?.name || item.name || 'Pendengar Neyhra',
+          handle: fm?.handle || item.handle || '',
+          avatar: fm?.avatar || item.avatar || '',
+          isFriend: Boolean(item.isFriend || fm),
+          online: livePres ? Boolean(livePres.online) : Boolean(item.online),
+          playing: livePres ? Boolean(livePres.playing) : Boolean(item.playing),
+          track: livePres?.track?.t ? livePres.track : item.track,
+          pos: livePres ? Number(livePres.pos) || 0 : Number(item.pos) || 0,
+          playbackRate: livePres ? Number(livePres.playbackRate) || 1 : Number(item.playbackRate) || 1,
+          updatedAt: livePres ? Number(livePres.updatedAt) || Date.now() : Number(item.updatedAt) || Date.now()
+        };
+        if (merged.online && merged.track?.t) byKey.set(merged.userKey, merged);
+      });
+      Object.entries(presenceMap).forEach(([uk, pres]) => {
+        if (!pres || !pres.online || !pres.track?.t) return;
+        const fm = friendMetaMap[uk];
+        if (!fm && !byKey.has(uk)) return;
+        const prev = byKey.get(uk);
+        byKey.set(uk, {
+          userKey: uk,
+          name: fm?.name || prev?.name || 'Teman',
+          handle: fm?.handle || prev?.handle || '',
+          avatar: fm?.avatar || prev?.avatar || '',
+          isFriend: Boolean(fm || prev?.isFriend),
+          online: true,
+          playing: Boolean(pres.playing),
+          track: pres.track,
+          pos: Number(pres.pos) || 0,
+          playbackRate: Number(pres.playbackRate) || 1,
+          updatedAt: Number(pres.updatedAt) || Date.now()
+        });
+      });
+      const out = [...byKey.values()];
+      out.sort((a, b) => {
+        if (a.isFriend !== b.isFriend) return a.isFriend ? -1 : 1;
+        if (a.playing !== b.playing) return a.playing ? -1 : 1;
+        return (b.updatedAt || 0) - (a.updatedAt || 0);
+      });
+      return out.slice(0, 16);
+    }
+
+    msgListeners.add((msg) => {
+      if (msg.type === 'community:listeners' && Array.isArray(msg.listeners)) {
+        communityListeners = msg.listeners;
+        msg.listeners.forEach((l) => {
+          if (l?.userKey && l.track?.t) {
+            presenceMap[l.userKey] = {
+              online: Boolean(l.online),
+              lastSeen: l.updatedAt || Date.now(),
+              playing: Boolean(l.playing),
+              track: l.track,
+              pos: Number(l.pos) || 0,
+              playbackRate: Number(l.playbackRate) || 1,
+              updatedAt: Number(l.updatedAt) || Date.now()
+            };
+          }
+        });
+        document.dispatchEvent(new CustomEvent('nm:listeners-update', { detail: { listeners: getCombinedListeners() } }));
+      } else if (msg.type === 'presence:snapshot' || msg.type === 'presence:update') {
+        document.dispatchEvent(new CustomEvent('nm:listeners-update', { detail: { listeners: getCombinedListeners() } }));
+      }
+    });
+
+    statusListeners.add((st) => {
+      if (st === 'live') {
+        hydrateFriendsOverviewOnce();
+        setTimeout(requestCommunityList, 400);
+      }
+    });
+
+    setInterval(() => {
+      if (!document.hidden && ws && ws.readyState === WebSocket.OPEN) {
+        send({ type: 'community:list' });
+      }
+    }, 20000);
 
     const rtApi = {
       connect,

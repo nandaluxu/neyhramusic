@@ -18226,3 +18226,33 @@ html.nm-tab-hidden *::after {
     flex: 0 0 226px;
   }
 }
+
+/* =========================================================
+   Topbar Dengar Bareng Alignment & Collapsed Rail Polish (v7.43)
+   ========================================================= */
+.topbar-actions .nm-party-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+
+.topbar-actions .nm-party-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+}
+
+.topbar-actions .nm-party-pop {
+  right: 0;
+  left: auto;
+  top: calc(100% + 10px);
+}
+
+body.nm-rail-autohide .rail:not(:hover):not(:focus-within) .live-listeners-pill {
+  justify-content: center;
+  padding-inline: 0;
+  gap: 0;
+}
+
+body.nm-rail-autohide .rail:not(:hover):not(:focus-within) #nmLiveText {
+  display: none;
+}
