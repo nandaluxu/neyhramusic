@@ -40,411 +40,544 @@
 
     <div class="workspace" id="nmWorkspace">
       <main class="page-main" id="main-content">
-        <div class="settings-page">
-          <div class="settings-hero">
-            <h1>Pengaturan</h1>
-            <p>Atur tema warna, animasi, preferensi pemutaran, dan penyimpanan lokal NeyhraMusic.</p>
+        <div class="ig-settings-shell" id="igSettingsShell">
+          <!-- Left Settings Sub-Sidebar (Desktop Split / Mobile Root Menu) -->
+          <aside class="ig-settings-nav" id="settingsCatTabs" role="tablist" aria-label="Kategori Pengaturan">
+            <div class="ig-settings-nav-title">Pengaturan</div>
+
+            <div class="ig-nav-group">
+              <div class="ig-nav-group-label">Tampilan &amp; Gaya</div>
+              <div class="ig-nav-list">
+                <button type="button" class="ig-nav-item" role="tab" data-cat="tema" data-label="Tema Warna" aria-selected="true">
+                  <span class="ig-nav-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="6.5" cy="12.5" r="1"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+                  </span>
+                  <span class="ig-nav-label">Tema Warna</span>
+                  <span class="ig-nav-chev" aria-hidden="true">›</span>
+                </button>
+                <button type="button" class="ig-nav-item" role="tab" data-cat="tampilan" data-label="Tampilan &amp; Antarmuka" aria-selected="false">
+                  <span class="ig-nav-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>
+                  </span>
+                  <span class="ig-nav-label">Tampilan &amp; Antarmuka</span>
+                  <span class="ig-nav-chev" aria-hidden="true">›</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="ig-nav-group">
+              <div class="ig-nav-group-label">Pemutaran &amp; Audio</div>
+              <div class="ig-nav-list">
+                <button type="button" class="ig-nav-item" role="tab" data-cat="pemutaran" data-label="Pemutaran &amp; Antrean" aria-selected="false">
+                  <span class="ig-nav-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polygon points="10 8.5 16 12 10 15.5 10 8.5" fill="currentColor" stroke="none"/></svg>
+                  </span>
+                  <span class="ig-nav-label">Pemutaran &amp; Antrean</span>
+                  <span class="ig-nav-chev" aria-hidden="true">›</span>
+                </button>
+                <button type="button" class="ig-nav-item" role="tab" data-cat="audio" data-label="Audio &amp; Equalizer" aria-selected="false">
+                  <span class="ig-nav-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+                  </span>
+                  <span class="ig-nav-label">Audio &amp; Equalizer</span>
+                  <span class="ig-nav-chev" aria-hidden="true">›</span>
+                </button>
+                <button type="button" class="ig-nav-item" role="tab" data-cat="lirik" data-label="Lirik &amp; Chord" aria-selected="false">
+                  <span class="ig-nav-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                  </span>
+                  <span class="ig-nav-label">Lirik &amp; Chord</span>
+                  <span class="ig-nav-chev" aria-hidden="true">›</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="ig-nav-group">
+              <div class="ig-nav-group-label">Sosial &amp; Privasi</div>
+              <div class="ig-nav-list">
+                <button type="button" class="ig-nav-item" role="tab" data-cat="sosial" data-label="Privasi &amp; Chat" aria-selected="false">
+                  <span class="ig-nav-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+                  </span>
+                  <span class="ig-nav-label">Privasi &amp; Chat</span>
+                  <span class="ig-nav-chev" aria-hidden="true">›</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="ig-nav-group">
+              <div class="ig-nav-group-label">Sistem &amp; Data</div>
+              <div class="ig-nav-list">
+                <button type="button" class="ig-nav-item" role="tab" data-cat="penyimpanan" data-label="Penyimpanan &amp; Offline" aria-selected="false">
+                  <span class="ig-nav-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                  </span>
+                  <span class="ig-nav-label">Penyimpanan &amp; Offline</span>
+                  <span class="ig-nav-chev" aria-hidden="true">›</span>
+                </button>
+                <button type="button" class="ig-nav-item" role="tab" data-cat="pintasan" data-label="Pintasan Keyboard" aria-selected="false">
+                  <span class="ig-nav-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M8 13h.01M12 13h.01M16 13h.01M7 16h10"/></svg>
+                  </span>
+                  <span class="ig-nav-label">Pintasan Keyboard</span>
+                  <span class="ig-nav-chev" aria-hidden="true">›</span>
+                </button>
+              </div>
+            </div>
+          </aside>
+
+          <!-- Right Content Pane -->
+          <div class="ig-settings-content">
+            <div class="ig-mobile-bar">
+              <button type="button" class="ig-mobile-back" id="igMobileBackBtn" aria-label="Kembali ke daftar pengaturan">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+                <span>Pengaturan</span>
+              </button>
+              <span class="ig-mobile-title" id="igMobileTitle">Tema Warna</span>
+            </div>
+
+            <div class="ig-settings-inner">
+              <!-- 1. TEMA WARNA -->
+              <section class="settings-group" data-settings-cat="tema" aria-labelledby="sg-theme">
+                <div class="ig-panel-head">
+                  <h1 id="sg-theme">Tema Warna</h1>
+                  <p>Pilih nuansa warna latar dan aksen antarmuka NeyhraMusic sesuai seleramu.</p>
+                </div>
+                <div class="theme-active-banner" id="themeActiveBanner"></div>
+                <div class="theme-grid" id="themeGrid"></div>
+              </section>
+
+              <!-- 2. TAMPILAN & ANTARMUKA -->
+              <section class="settings-group" data-settings-cat="tampilan" aria-labelledby="sg-display" hidden>
+                <div class="ig-panel-head">
+                  <h1 id="sg-display">Tampilan &amp; Antarmuka</h1>
+                  <p>Atur efek visual, tata letak sidebar desktop, mini player, dan rotasi banner beranda.</p>
+                </div>
+                <div class="settings-list">
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <span class="setting-name" id="lblAnim">Animasi &amp; Transisi</span>
+                      <span class="setting-desc">Gerakan halus pada kartu, dialog, equalizer, dan guliran lirik</span>
+                    </div>
+                    <button type="button" class="switch-btn" role="switch" id="setAnim" aria-labelledby="lblAnim" aria-checked="true"></button>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <span class="setting-name" id="lblTilt">Efek 3D Tilt Cover</span>
+                      <span class="setting-desc">Kemiringan 3D dan pantulan cahaya kursor pada cover layar penuh</span>
+                    </div>
+                    <button type="button" class="switch-btn" role="switch" id="setTilt" aria-labelledby="lblTilt" aria-checked="true"></button>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <span class="setting-name" id="lblAutoHideRail">Auto-Hide Sidebar Kiri (Desktop)</span>
+                      <span class="setting-desc">Kecilkan panel kiri jadi ikon saja dan otomatis melebar saat kursor diarahkan (ala Instagram)</span>
+                    </div>
+                    <button type="button" class="switch-btn" role="switch" id="setAutoHideRail" aria-labelledby="lblAutoHideRail" aria-checked="false"></button>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <span class="setting-name" id="lblMiniPill">Mini Player Mode Pill Mengambang (Desktop)</span>
+                      <span class="setting-desc">Tampilkan mini player sebagai pill yang bisa digeser; jika mati, di halaman Teman player menempel rapi di bawah daftar teman</span>
+                    </div>
+                    <button type="button" class="switch-btn" role="switch" id="setMiniPill" aria-labelledby="lblMiniPill" aria-checked="false"></button>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <label class="setting-name" for="setBannerInterval">Rotasi Banner Beranda</label>
+                      <span class="setting-desc">Ganti gambar banner Beranda secara otomatis setiap beberapa detik</span>
+                    </div>
+                    <select class="setting-select" id="setBannerInterval">
+                      <option value="0">Mati (Tetap)</option>
+                      <option value="4">Setiap 4 detik</option>
+                      <option value="8">Setiap 8 detik (Bawaan)</option>
+                      <option value="12">Setiap 12 detik</option>
+                      <option value="20">Setiap 20 detik</option>
+                      <option value="30">Setiap 30 detik</option>
+                    </select>
+                  </div>
+                </div>
+              </section>
+
+              <!-- 3. PEMUTARAN & ANTREAN -->
+              <section class="settings-group" data-settings-cat="pemutaran" aria-labelledby="sg-playback" hidden>
+                <div class="ig-panel-head">
+                  <h1 id="sg-playback">Pemutaran &amp; Antrean</h1>
+                  <p>Kontrol alur putar lagu, kecepatan tempo, timer tidur, dan volume bawaan.</p>
+                </div>
+                <div class="settings-list">
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <span class="setting-name" id="lblAuto">Putar Otomatis Lagu Berikutnya</span>
+                      <span class="setting-desc">Otomatis lanjut ke lagu selanjutnya di antrean saat lagu selesai</span>
+                    </div>
+                    <button type="button" class="switch-btn" role="switch" id="setAuto" aria-labelledby="lblAuto" aria-checked="true"></button>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <label class="setting-name" for="setPlaybackRate">Kecepatan Putar</label>
+                      <span class="setting-desc">Atur tempo audio (pitch tetap terjaga alami)</span>
+                    </div>
+                    <select class="setting-select" id="setPlaybackRate">
+                      <option value="0.75">0.75x (Santai)</option>
+                      <option value="0.85">0.85x</option>
+                      <option value="1">1x (Normal)</option>
+                      <option value="1.15">1.15x</option>
+                      <option value="1.25">1.25x (Cepat)</option>
+                      <option value="1.5">1.5x</option>
+                    </select>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <label class="setting-name" for="setSleepTimer">Timer Tidur</label>
+                      <span class="setting-desc" id="sleepTimerStat">Mati · jeda otomatis setelah waktu tertentu</span>
+                    </div>
+                    <select class="setting-select" id="setSleepTimer">
+                      <option value="off">Mati</option>
+                      <option value="15">15 menit</option>
+                      <option value="30">30 menit</option>
+                      <option value="45">45 menit</option>
+                      <option value="60">60 menit</option>
+                      <option value="end-of-track">Akhir lagu ini</option>
+                    </select>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <label class="setting-name" for="setVol">Volume Bawaan</label>
+                      <span class="setting-desc" id="setVolVal">75%</span>
+                    </div>
+                    <input type="range" class="range-slider" id="setVol" min="0" max="100" value="75" style="max-width:180px">
+                  </div>
+                </div>
+              </section>
+
+              <!-- 4. AUDIO & EQUALIZER -->
+              <section class="settings-group" data-settings-cat="audio" aria-labelledby="sg-audio" hidden>
+                <div class="ig-panel-head">
+                  <h1 id="sg-audio">Audio &amp; Equalizer</h1>
+                  <p>Atur transisi crossfade, karakter suara 5-band, dan efek Studio FX langsung di browser.</p>
+                </div>
+                <div class="settings-list">
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <span class="setting-name" id="lblAudioFade">Fade-In Audio Halus</span>
+                      <span class="setting-desc">Naikkan volume secara lembut (240ms) saat mulai atau melanjutkan lagu agar tidak mengejutkan telinga</span>
+                    </div>
+                    <button type="button" class="switch-btn" role="switch" id="setAudioFade" aria-labelledby="lblAudioFade" aria-checked="true"></button>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <label class="setting-name" for="setCrossfadeSec">Crossfade Antar Lagu</label>
+                      <span class="setting-desc">Transisi volume halus saat lagu hampir habis menuju lagu berikutnya di antrean</span>
+                    </div>
+                    <select class="setting-select" id="setCrossfadeSec">
+                      <option value="0">Mati (0 detik)</option>
+                      <option value="smart">Otomatis (Smart Crossfade)</option>
+                      <option value="2">2 detik</option>
+                      <option value="3">3 detik</option>
+                      <option value="5">5 detik</option>
+                    </select>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <span class="setting-name" id="lblEqEnabled">Equalizer Audio (5-Band)</span>
+                      <span class="setting-desc">Atur karakter suara langsung di browser (Web Audio API) tanpa beban server</span>
+                    </div>
+                    <button type="button" class="switch-btn" role="switch" id="setEqEnabled" aria-labelledby="lblEqEnabled" aria-checked="false"></button>
+                  </div>
+                  <div class="setting-row" id="rowEqPreset">
+                    <div class="setting-copy">
+                      <label class="setting-name" for="setEqPreset">Preset Equalizer</label>
+                      <span class="setting-desc">Pilih profil suara cepat atau atur detail 5-band lewat panel EQ di pemutar</span>
+                    </div>
+                    <div class="setting-eq-inline">
+                      <select class="setting-select" id="setEqPreset">
+                        <option value="flat">Flat (Normal)</option>
+                        <option value="bass">Bass Boost</option>
+                        <option value="vocal">Vocal</option>
+                        <option value="lofi">Lo-Fi</option>
+                        <option value="night">Late Night</option>
+                        <option value="hall">Concert Hall (Lanjutan)</option>
+                        <option value="club">Club Bass (Lanjutan)</option>
+                        <option value="studio">Studio Warm (Lanjutan)</option>
+                        <option value="custom">Kustom</option>
+                      </select>
+                      <button type="button" class="setting-mini-btn" id="openEqPanelBtn">Atur Panel EQ</button>
+                    </div>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <span class="setting-name" id="lblEqAdvanced">Mode Equalizer Lanjutan (Studio FX)</span>
+                      <span class="setting-desc">Buka efek Reverb Ruang, Sub-Bass Punch, 3D Stereo Spatial, Kompresor Loudness, dan preset studio di panel Equalizer</span>
+                    </div>
+                    <button type="button" class="switch-btn" role="switch" id="setEqAdvanced" aria-labelledby="lblEqAdvanced" aria-checked="false"></button>
+                  </div>
+                </div>
+              </section>
+
+              <!-- 5. LIRIK & CHORD -->
+              <section class="settings-group" data-settings-cat="lirik" aria-labelledby="sg-lyrics" hidden>
+                <div class="ig-panel-head">
+                  <h1 id="sg-lyrics">Lirik &amp; Chord</h1>
+                  <p>Sesuaikan sumber lirik, animasi, romanisasi, sinkronisasi waktu, dan tampilan kunci gitar.</p>
+                </div>
+                <div class="settings-list">
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <label class="setting-name" for="setLyricsSource">Sumber Lirik</label>
+                      <span class="setting-desc">Pilih penyedia lirik (mendukung lirik per kata ala Apple Music, duet, &amp; romanisasi)</span>
+                    </div>
+                    <select class="setting-select" id="setLyricsSource">
+                      <option value="auto">Otomatis (Apple Music + LRCLIB)</option>
+                      <option value="apple">Apple Music / LyricsPlus (Word-Sync)</option>
+                      <option value="unison">Unison (Komunitas TTML/LRC)</option>
+                      <option value="lrclib">LRCLIB (Tersinkron Baris)</option>
+                      <option value="ytmusic">YouTube Music</option>
+                    </select>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <label class="setting-name" for="setLyricAnim">Gaya Animasi Lirik</label>
+                      <span class="setting-desc">Pilih efek perpindahan lirik per kata &amp; per baris sesuai selera</span>
+                    </div>
+                    <select class="setting-select" id="setLyricAnim">
+                      <option value="wipe">Sapuan Halus (Apple Music Wipe)</option>
+                      <option value="fade">Pudar Halus (Soft Fade)</option>
+                      <option value="slide">Geser &amp; Naik (Swipe / Float)</option>
+                      <option value="classic">Klasik (Minimalis)</option>
+                    </select>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <span class="setting-name" id="lblLyricBlur">Efek Blur Kedalaman Lirik</span>
+                      <span class="setting-desc">Buramkan baris lirik non-aktif di layar penuh ala Apple Music (otomatis jelas saat scroll)</span>
+                    </div>
+                    <button type="button" class="switch-btn" role="switch" id="setLyricBlur" aria-labelledby="lblLyricBlur" aria-checked="true"></button>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <span class="setting-name" id="lblLyricRoman">Tampilkan Romanisasi Lirik</span>
+                      <span class="setting-desc">Tampilkan bacaan alfabet latin untuk lirik Jepang, Korea, atau Mandarin jika tersedia</span>
+                    </div>
+                    <button type="button" class="switch-btn" role="switch" id="setLyricRoman" aria-labelledby="lblLyricRoman" aria-checked="true"></button>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <label class="setting-name" for="setLyricOffset">Offset Sinkronisasi Lirik</label>
+                      <span class="setting-desc" id="setLyricOffsetVal">0 ms (Normal)</span>
+                    </div>
+                    <div class="setting-range-wrap">
+                      <input type="range" class="range-slider" id="setLyricOffset" min="-2000" max="2000" step="100" value="0" style="max-width:150px">
+                      <button type="button" class="setting-mini-btn" id="resetLyricOffsetBtn">0ms</button>
+                    </div>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <label class="setting-name" for="setLang">Bahasa Terjemahan Lirik</label>
+                      <span class="setting-desc">Bahasa bawaan saat mengaktifkan ikon terjemahan di layar penuh</span>
+                    </div>
+                    <select class="setting-select" id="setLang">
+                      <option value="id">Indonesia (ID)</option>
+                      <option value="en">English (EN)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <h2 class="ig-subhead">Chord Lagu</h2>
+                <div class="settings-list">
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <span class="setting-name" id="lblChords">Fitur Chord Lagu (Opsional)</span>
+                      <span class="setting-desc">Tampilkan tombol Chord di panel lirik untuk melihat kunci gitar, transpose, dan diagram SVG</span>
+                    </div>
+                    <button type="button" class="switch-btn" role="switch" id="setChordsEnabled" aria-labelledby="lblChords" aria-checked="false"></button>
+                  </div>
+                  <div class="setting-row" id="rowChordInstrument">
+                    <div class="setting-copy">
+                      <label class="setting-name" for="setChordInstrument">Instrumen Diagram Chord</label>
+                      <span class="setting-desc">Instrumen bawaan saat menekan chord untuk melihat posisi jari</span>
+                    </div>
+                    <select class="setting-select" id="setChordInstrument">
+                      <option value="guitar">Gitar (6 Senar)</option>
+                      <option value="ukulele">Ukulele (4 Senar)</option>
+                      <option value="piano">Piano (Tuts)</option>
+                    </select>
+                  </div>
+                  <div class="setting-row" id="rowChordTranspose">
+                    <div class="setting-copy">
+                      <label class="setting-name" for="setChordTranspose">Transpose Chord Bawaan</label>
+                      <span class="setting-desc">Geser nada dasar chord secara otomatis saat chord ditampilkan di atas lirik</span>
+                    </div>
+                    <select class="setting-select" id="setChordTranspose">
+                      <option value="-6">-6 (Turun 6 semitone)</option>
+                      <option value="-5">-5</option>
+                      <option value="-4">-4</option>
+                      <option value="-3">-3</option>
+                      <option value="-2">-2</option>
+                      <option value="-1">-1</option>
+                      <option value="0">0 (Nada Asli)</option>
+                      <option value="1">+1</option>
+                      <option value="2">+2</option>
+                      <option value="3">+3</option>
+                      <option value="4">+4</option>
+                      <option value="5">+5</option>
+                      <option value="6">+6 (Naik 6 semitone)</option>
+                    </select>
+                  </div>
+                </div>
+              </section>
+
+              <!-- 6. PRIVASI & CHAT -->
+              <section class="settings-group" data-settings-cat="sosial" aria-labelledby="sg-social" hidden>
+                <div class="ig-panel-head">
+                  <h1 id="sg-social">Privasi &amp; Chat</h1>
+                  <p>Atur visibilitas statistik profil publik dan cara mengirim pesan di halaman Teman.</p>
+                </div>
+                <div class="settings-list">
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <span class="setting-name" id="lblPublicStats">Tampilkan Statistik di Profil Publik</span>
+                      <span class="setting-desc">Izinkan pengguna lain melihat waktu dengar, streak, artis teratas, dan lagu teratas di halaman profilmu</span>
+                    </div>
+                    <button type="button" class="switch-btn" role="switch" id="setPublicStats" aria-labelledby="lblPublicStats" aria-checked="true"></button>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <span class="setting-name" id="lblChatEnterToSend">Kirim Pesan dengan Enter</span>
+                      <span class="setting-desc">Tekan Enter untuk langsung mengirim chat dan Shift + Enter untuk baris baru (jika mati, gunakan Ctrl + Enter untuk mengirim)</span>
+                    </div>
+                    <button type="button" class="switch-btn" role="switch" id="setChatEnterToSend" aria-labelledby="lblChatEnterToSend" aria-checked="false"></button>
+                  </div>
+                </div>
+              </section>
+
+              <!-- 7. PENYIMPANAN & OFFLINE -->
+              <section class="settings-group" id="offline" data-settings-cat="penyimpanan" aria-labelledby="sg-offline" hidden>
+                <div class="ig-panel-head">
+                  <h1 id="sg-offline">Penyimpanan &amp; Offline</h1>
+                  <p>Kelola lagu offline, cache browser, impor playlist eksternal, dan data sesi lokal.</p>
+                </div>
+
+                <details class="nm-folder" id="folderOfflineTracks">
+                  <summary class="nm-folder-summary">
+                    <div class="nm-folder-left">
+                      <span class="nm-folder-ico" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path class="s" d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                      </span>
+                      <div class="nm-folder-copy">
+                        <strong class="nm-folder-title">Folder Lagu Offline</strong>
+                        <span class="nm-folder-sub" id="folderOfflineSub">0 lagu tersimpan · 0 MB</span>
+                      </div>
+                    </div>
+                    <span class="nm-folder-chev" aria-hidden="true">▾</span>
+                  </summary>
+                  <div class="nm-folder-body">
+                    <div class="nm-off-folders-list" id="offTracksManagerList"></div>
+                  </div>
+                </details>
+
+                <details class="nm-folder" id="folderCacheDetails">
+                  <summary class="nm-folder-summary">
+                    <div class="nm-folder-left">
+                      <span class="nm-folder-ico" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><rect class="s" x="3" y="4" width="18" height="6" rx="1.5"/><rect class="s" x="3" y="14" width="18" height="6" rx="1.5"/><circle class="f" cx="7" cy="7" r="1"/><circle class="f" cx="7" cy="17" r="1"/></svg>
+                      </span>
+                      <div class="nm-folder-copy">
+                        <strong class="nm-folder-title">Rincian Cache &amp; Kuota Browser</strong>
+                        <span class="nm-folder-sub" id="folderCacheSub">Klik untuk lihat rincian audio sementara, lirik, &amp; opsi bersihkan</span>
+                      </div>
+                    </div>
+                    <span class="nm-folder-chev" aria-hidden="true">▾</span>
+                  </summary>
+                  <div class="nm-folder-body">
+                    <div class="nm-off-stats-grid">
+                      <div class="nm-off-stat-card">
+                        <span class="nm-off-stat-lbl">Lagu Offline</span>
+                        <strong class="nm-off-stat-val" id="offStatPinned">0 lagu</strong>
+                        <span class="nm-off-stat-sub" id="offStatPinnedSize">0 MB</span>
+                      </div>
+                      <div class="nm-off-stat-card">
+                        <span class="nm-off-stat-lbl">Cache Audio Sementara</span>
+                        <strong class="nm-off-stat-val" id="offStatTemp">0 lagu</strong>
+                        <span class="nm-off-stat-sub" id="offStatTempSize">0 MB</span>
+                      </div>
+                      <div class="nm-off-stat-card">
+                        <span class="nm-off-stat-lbl">Cache Lirik Lokal</span>
+                        <strong class="nm-off-stat-val" id="offStatLyrics">0 lagu</strong>
+                        <span class="nm-off-stat-sub" id="offStatLyricsSize">0 KB</span>
+                      </div>
+                    </div>
+                    <div class="nm-off-quota-bar" id="offQuotaRow" hidden>
+                      <div class="nm-off-quota-head">
+                        <span>Pemakaian Penyimpanan Browser</span>
+                        <span id="offQuotaText">0 MB / 0 MB</span>
+                      </div>
+                      <div class="nm-off-quota-track"><div class="nm-off-quota-fill" id="offQuotaFill" style="width:0%"></div></div>
+                    </div>
+                    <div class="nm-off-actions-row">
+                      <button type="button" class="btn btn-secondary" id="clearTempCacheBtn">Bersihkan Cache Sementara</button>
+                      <button type="button" class="btn btn-secondary" id="clearAllOfflineBtn">Hapus Semua Lagu Offline</button>
+                    </div>
+                  </div>
+                </details>
+
+                <h2 class="ig-subhead" id="sg-storage">Impor &amp; Data Lokal</h2>
+                <div class="settings-list">
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <span class="setting-name">Import Playlist Eksternal</span>
+                      <span class="setting-desc">Impor playlist publik dari Spotify, YouTube Music, atau daftar lagu teks</span>
+                    </div>
+                    <button type="button" class="btn btn-primary" id="openImportBtn">Import Playlist</button>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <span class="setting-name">Gambar Custom Playlist</span>
+                      <span class="setting-desc" id="customMediaStat">0 playlist menggunakan gambar custom</span>
+                    </div>
+                    <button type="button" class="btn btn-secondary" id="clearMediaBtn">Hapus Gambar Custom</button>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <span class="setting-name">Tutorial Panduan Awal</span>
+                      <span class="setting-desc">Tampilkan kembali panduan tombol dan fitur NeyhraMusic</span>
+                    </div>
+                    <button type="button" class="btn btn-secondary" id="replayTourBtn">Putar Tutorial</button>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <span class="setting-name">Data Sesi Pemutaran</span>
+                      <span class="setting-desc" id="sessionStat">Antrean dan lagu disukai pada sesi saat ini</span>
+                    </div>
+                    <button type="button" class="btn btn-secondary" id="resetSessionBtn">Reset Sesi</button>
+                  </div>
+                </div>
+              </section>
+
+              <!-- 8. PINTASAN KEYBOARD -->
+              <section class="settings-group" data-settings-cat="pintasan" aria-labelledby="sg-keys" hidden>
+                <div class="ig-panel-head">
+                  <h1 id="sg-keys">Pintasan Keyboard</h1>
+                  <p>Kontrol pemutaran, panel lirik, antrean, dan chat lebih cepat tanpa menyentuh mouse.</p>
+                </div>
+                <div class="kbd-grid">
+                  <div class="kbd-item"><span>Putar / Jeda</span><kbd class="kbd-key">Space</kbd></div>
+                  <div class="kbd-item"><span>Fokus Pencarian</span><kbd class="kbd-key">/</kbd></div>
+                  <div class="kbd-item"><span>Panel Lirik Kanan</span><kbd class="kbd-key">L</kbd></div>
+                  <div class="kbd-item"><span>Panel Antrean</span><kbd class="kbd-key">Q</kbd></div>
+                  <div class="kbd-item"><span>Pemutar Layar Penuh</span><kbd class="kbd-key">F</kbd></div>
+                  <div class="kbd-item"><span>Bisukan Suara</span><kbd class="kbd-key">M</kbd></div>
+                  <div class="kbd-item"><span>Mundur / Maju 5 Detik</span><kbd class="kbd-key">← / →</kbd></div>
+                  <div class="kbd-item"><span>Lagu Berikutnya / Sebelumnya</span><kbd class="kbd-key">Shift + N / P</kbd></div>
+                  <div class="kbd-item"><span>Toggle Chord (Jika Aktif)</span><kbd class="kbd-key">C</kbd></div>
+                  <div class="kbd-item"><span>Tutup Panel / Dialog</span><kbd class="kbd-key">Esc</kbd></div>
+                  <div class="kbd-item"><span>Kirim Pesan Chat</span><kbd class="kbd-key">Enter / Ctrl + Enter</kbd></div>
+                </div>
+              </section>
+
+              <p class="settings-feedback" id="settingsFeedback" role="status" aria-live="polite"></p>
+            </div>
           </div>
-
-          <nav class="settings-cat-tabs" id="settingsCatTabs" role="tablist" aria-label="Kategori Pengaturan">
-            <button type="button" class="settings-cat-tab" role="tab" data-cat="tampilan" aria-selected="true">Tampilan</button>
-            <button type="button" class="settings-cat-tab" role="tab" data-cat="pemutaran" aria-selected="false">Pemutaran &amp; Lirik</button>
-            <button type="button" class="settings-cat-tab" role="tab" data-cat="penyimpanan" aria-selected="false">Penyimpanan &amp; Offline</button>
-            <button type="button" class="settings-cat-tab" role="tab" data-cat="pintasan" aria-selected="false">Pintasan</button>
-          </nav>
-
-          <section class="settings-group" data-settings-cat="tampilan" aria-labelledby="sg-theme">
-            <h2 class="settings-group-title" id="sg-theme">Tema Warna</h2>
-            <div class="theme-grid" id="themeGrid"></div>
-          </section>
-
-          <section class="settings-group" data-settings-cat="tampilan" aria-labelledby="sg-display">
-            <h2 class="settings-group-title" id="sg-display">Tampilan &amp; Animasi</h2>
-            <div class="settings-list">
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <span class="setting-name" id="lblAnim">Animasi &amp; Transisi</span>
-                  <span class="setting-desc">Gerakan halus pada kartu, dialog, equalizer, dan guliran lirik</span>
-                </div>
-                <button type="button" class="switch-btn" role="switch" id="setAnim" aria-labelledby="lblAnim" aria-checked="true"></button>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <span class="setting-name" id="lblTilt">Efek 3D Tilt Cover</span>
-                  <span class="setting-desc">Kemiringan 3D dan pantulan cahaya kursor pada cover layar penuh</span>
-                </div>
-                <button type="button" class="switch-btn" role="switch" id="setTilt" aria-labelledby="lblTilt" aria-checked="true"></button>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <span class="setting-name" id="lblAutoHideRail">Auto-Hide Sidebar Kiri (Desktop)</span>
-                  <span class="setting-desc">Kecilkan panel kiri jadi ikon saja dan otomatis melebar saat kursor diarahkan (ala Instagram)</span>
-                </div>
-                <button type="button" class="switch-btn" role="switch" id="setAutoHideRail" aria-labelledby="lblAutoHideRail" aria-checked="false"></button>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <span class="setting-name" id="lblMiniPill">Mini Player Mode Pill Mengambang (Desktop)</span>
-                  <span class="setting-desc">Tampilkan mini player sebagai pill yang bisa digeser; jika mati, di halaman Teman player menempel rapi di bawah daftar teman</span>
-                </div>
-                <button type="button" class="switch-btn" role="switch" id="setMiniPill" aria-labelledby="lblMiniPill" aria-checked="false"></button>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <span class="setting-name" id="lblPublicStats">Tampilkan Statistik di Profil Publik</span>
-                  <span class="setting-desc">Izinkan pengguna lain melihat waktu dengar, streak, artis teratas, dan lagu teratas di halaman profilmu</span>
-                </div>
-                <button type="button" class="switch-btn" role="switch" id="setPublicStats" aria-labelledby="lblPublicStats" aria-checked="true"></button>
-              </div>
-            </div>
-          </section>
-
-          <section class="settings-group" data-settings-cat="tampilan" aria-labelledby="sg-chat">
-            <h2 class="settings-group-title" id="sg-chat">Chat &amp; Teman</h2>
-            <div class="settings-list">
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <span class="setting-name" id="lblChatEnterToSend">Kirim Pesan dengan Enter</span>
-                  <span class="setting-desc">Tekan Enter untuk langsung mengirim chat dan Shift + Enter untuk baris baru (jika mati, gunakan Ctrl + Enter untuk mengirim)</span>
-                </div>
-                <button type="button" class="switch-btn" role="switch" id="setChatEnterToSend" aria-labelledby="lblChatEnterToSend" aria-checked="false"></button>
-              </div>
-            </div>
-          </section>
-
-          <section class="settings-group" data-settings-cat="pemutaran" aria-labelledby="sg-playback">
-            <h2 class="settings-group-title" id="sg-playback">Pemutaran &amp; Lirik</h2>
-            <div class="settings-list">
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <span class="setting-name" id="lblAuto">Putar Otomatis Lagu Berikutnya</span>
-                  <span class="setting-desc">Otomatis lanjut ke lagu selanjutnya di antrean saat lagu selesai</span>
-                </div>
-                <button type="button" class="switch-btn" role="switch" id="setAuto" aria-labelledby="lblAuto" aria-checked="true"></button>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <label class="setting-name" for="setBannerInterval">Rotasi Banner Beranda</label>
-                  <span class="setting-desc">Ganti gambar banner Beranda secara otomatis setiap beberapa detik</span>
-                </div>
-                <select class="setting-select" id="setBannerInterval">
-                  <option value="0">Mati (Tetap)</option>
-                  <option value="4">Setiap 4 detik</option>
-                  <option value="8">Setiap 8 detik (Bawaan)</option>
-                  <option value="12">Setiap 12 detik</option>
-                  <option value="20">Setiap 20 detik</option>
-                  <option value="30">Setiap 30 detik</option>
-                </select>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <label class="setting-name" for="setLyricsSource">Sumber Lirik</label>
-                  <span class="setting-desc">Pilih penyedia lirik (mendukung lirik per kata ala Apple Music, duet, &amp; romanisasi)</span>
-                </div>
-                <select class="setting-select" id="setLyricsSource">
-                  <option value="auto">Otomatis (Apple Music + LRCLIB)</option>
-                  <option value="apple">Apple Music / LyricsPlus (Word-Sync)</option>
-                  <option value="unison">Unison (Komunitas TTML/LRC)</option>
-                  <option value="lrclib">LRCLIB (Tersinkron Baris)</option>
-                  <option value="ytmusic">YouTube Music</option>
-                </select>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <label class="setting-name" for="setLyricAnim">Gaya Animasi Lirik</label>
-                  <span class="setting-desc">Pilih efek perpindahan lirik per kata &amp; per baris sesuai selera</span>
-                </div>
-                <select class="setting-select" id="setLyricAnim">
-                  <option value="wipe">Sapuan Halus (Apple Music Wipe)</option>
-                  <option value="fade">Pudar Halus (Soft Fade)</option>
-                  <option value="slide">Geser &amp; Naik (Swipe / Float)</option>
-                  <option value="classic">Klasik (Minimalis)</option>
-                </select>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <span class="setting-name" id="lblLyricBlur">Efek Blur Kedalaman Lirik</span>
-                  <span class="setting-desc">Buramkan baris lirik non-aktif di layar penuh ala Apple Music (otomatis jelas saat scroll)</span>
-                </div>
-                <button type="button" class="switch-btn" role="switch" id="setLyricBlur" aria-labelledby="lblLyricBlur" aria-checked="true"></button>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <span class="setting-name" id="lblLyricRoman">Tampilkan Romanisasi Lirik</span>
-                  <span class="setting-desc">Tampilkan bacaan alfabet latin untuk lirik Jepang, Korea, atau Mandarin jika tersedia</span>
-                </div>
-                <button type="button" class="switch-btn" role="switch" id="setLyricRoman" aria-labelledby="lblLyricRoman" aria-checked="true"></button>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <label class="setting-name" for="setLyricOffset">Offset Sinkronisasi Lirik</label>
-                  <span class="setting-desc" id="setLyricOffsetVal">0 ms (Normal)</span>
-                </div>
-                <div class="setting-range-wrap">
-                  <input type="range" class="range-slider" id="setLyricOffset" min="-2000" max="2000" step="100" value="0" style="max-width:150px">
-                  <button type="button" class="setting-mini-btn" id="resetLyricOffsetBtn">0ms</button>
-                </div>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <label class="setting-name" for="setLang">Bahasa Terjemahan Lirik</label>
-                  <span class="setting-desc">Bahasa bawaan saat mengaktifkan ikon terjemahan di layar penuh</span>
-                </div>
-                <select class="setting-select" id="setLang">
-                  <option value="id">Indonesia (ID)</option>
-                  <option value="en">English (EN)</option>
-                </select>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <span class="setting-name" id="lblAudioFade">Fade-In Audio Halus</span>
-                  <span class="setting-desc">Naikkan volume secara lembut (240ms) saat mulai atau melanjutkan lagu agar tidak mengejutkan telinga</span>
-                </div>
-                <button type="button" class="switch-btn" role="switch" id="setAudioFade" aria-labelledby="lblAudioFade" aria-checked="true"></button>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <label class="setting-name" for="setCrossfadeSec">Crossfade Antar Lagu</label>
-                  <span class="setting-desc">Transisi volume halus saat lagu hampir habis menuju lagu berikutnya di antrean</span>
-                </div>
-                <select class="setting-select" id="setCrossfadeSec">
-                  <option value="0">Mati (0 detik)</option>
-                  <option value="smart">Otomatis (Smart Crossfade)</option>
-                  <option value="2">2 detik</option>
-                  <option value="3">3 detik</option>
-                  <option value="5">5 detik</option>
-                </select>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <span class="setting-name" id="lblEqEnabled">Equalizer Audio (5-Band)</span>
-                  <span class="setting-desc">Atur karakter suara langsung di browser (Web Audio API) tanpa beban server</span>
-                </div>
-                <button type="button" class="switch-btn" role="switch" id="setEqEnabled" aria-labelledby="lblEqEnabled" aria-checked="false"></button>
-              </div>
-              <div class="setting-row" id="rowEqPreset">
-                <div class="setting-copy">
-                  <label class="setting-name" for="setEqPreset">Preset Equalizer</label>
-                  <span class="setting-desc">Pilih profil suara cepat atau atur detail 5-band lewat panel EQ di pemutar</span>
-                </div>
-                <div class="setting-eq-inline">
-                  <select class="setting-select" id="setEqPreset">
-                    <option value="flat">Flat (Normal)</option>
-                    <option value="bass">Bass Boost</option>
-                    <option value="vocal">Vocal</option>
-                    <option value="lofi">Lo-Fi</option>
-                    <option value="night">Late Night</option>
-                    <option value="hall">Concert Hall (Lanjutan)</option>
-                    <option value="club">Club Bass (Lanjutan)</option>
-                    <option value="studio">Studio Warm (Lanjutan)</option>
-                    <option value="custom">Kustom</option>
-                  </select>
-                  <button type="button" class="setting-mini-btn" id="openEqPanelBtn">Atur Panel EQ</button>
-                </div>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <span class="setting-name" id="lblEqAdvanced">Mode Equalizer Lanjutan (Studio FX)</span>
-                  <span class="setting-desc">Buka efek Reverb Ruang, Sub-Bass Punch, 3D Stereo Spatial, Kompresor Loudness, dan preset studio di panel Equalizer</span>
-                </div>
-                <button type="button" class="switch-btn" role="switch" id="setEqAdvanced" aria-labelledby="lblEqAdvanced" aria-checked="false"></button>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <span class="setting-name" id="lblChords">Fitur Chord Lagu (Opsional)</span>
-                  <span class="setting-desc">Tampilkan tombol Chord di panel lirik untuk melihat kunci gitar, transpose, dan diagram SVG</span>
-                </div>
-                <button type="button" class="switch-btn" role="switch" id="setChordsEnabled" aria-labelledby="lblChords" aria-checked="false"></button>
-              </div>
-              <div class="setting-row" id="rowChordInstrument">
-                <div class="setting-copy">
-                  <label class="setting-name" for="setChordInstrument">Instrumen Diagram Chord</label>
-                  <span class="setting-desc">Instrumen bawaan saat menekan chord untuk melihat posisi jari</span>
-                </div>
-                <select class="setting-select" id="setChordInstrument">
-                  <option value="guitar">Gitar (6 Senar)</option>
-                  <option value="ukulele">Ukulele (4 Senar)</option>
-                  <option value="piano">Piano (Tuts)</option>
-                </select>
-              </div>
-              <div class="setting-row" id="rowChordTranspose">
-                <div class="setting-copy">
-                  <label class="setting-name" for="setChordTranspose">Transpose Chord Bawaan</label>
-                  <span class="setting-desc">Geser nada dasar chord secara otomatis saat chord ditampilkan di atas lirik</span>
-                </div>
-                <select class="setting-select" id="setChordTranspose">
-                  <option value="-6">-6 (Turun 6 semitone)</option>
-                  <option value="-5">-5</option>
-                  <option value="-4">-4</option>
-                  <option value="-3">-3</option>
-                  <option value="-2">-2</option>
-                  <option value="-1">-1</option>
-                  <option value="0">0 (Nada Asli)</option>
-                  <option value="1">+1</option>
-                  <option value="2">+2</option>
-                  <option value="3">+3</option>
-                  <option value="4">+4</option>
-                  <option value="5">+5</option>
-                  <option value="6">+6 (Naik 6 semitone)</option>
-                </select>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <label class="setting-name" for="setPlaybackRate">Kecepatan Putar</label>
-                  <span class="setting-desc">Atur tempo audio (pitch tetap terjaga alami)</span>
-                </div>
-                <select class="setting-select" id="setPlaybackRate">
-                  <option value="0.75">0.75x (Santai)</option>
-                  <option value="0.85">0.85x</option>
-                  <option value="1">1x (Normal)</option>
-                  <option value="1.15">1.15x</option>
-                  <option value="1.25">1.25x (Cepat)</option>
-                  <option value="1.5">1.5x</option>
-                </select>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <label class="setting-name" for="setSleepTimer">Timer Tidur</label>
-                  <span class="setting-desc" id="sleepTimerStat">Mati · jeda otomatis setelah waktu tertentu</span>
-                </div>
-                <select class="setting-select" id="setSleepTimer">
-                  <option value="off">Mati</option>
-                  <option value="15">15 menit</option>
-                  <option value="30">30 menit</option>
-                  <option value="45">45 menit</option>
-                  <option value="60">60 menit</option>
-                  <option value="end-of-track">Akhir lagu ini</option>
-                </select>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <label class="setting-name" for="setVol">Volume Bawaan</label>
-                  <span class="setting-desc" id="setVolVal">75%</span>
-                </div>
-                <input type="range" class="range-slider" id="setVol" min="0" max="100" value="75" style="max-width:180px">
-              </div>
-            </div>
-          </section>
-
-          <section class="settings-group" id="offline" data-settings-cat="penyimpanan" aria-labelledby="sg-offline">
-            <h2 class="settings-group-title" id="sg-offline">Penyimpanan Offline &amp; Cache</h2>
-            <p class="setting-desc" style="margin:-6px 0 14px">Klik folder di bawah untuk melihat lagu offline per playlist atau rincian cache browser.</p>
-
-            <details class="nm-folder" id="folderOfflineTracks">
-              <summary class="nm-folder-summary">
-                <div class="nm-folder-left">
-                  <span class="nm-folder-ico" aria-hidden="true">
-                    <svg viewBox="0 0 24 24"><path class="s" d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-                  </span>
-                  <div class="nm-folder-copy">
-                    <strong class="nm-folder-title">Folder Lagu Offline</strong>
-                    <span class="nm-folder-sub" id="folderOfflineSub">0 lagu tersimpan · 0 MB</span>
-                  </div>
-                </div>
-                <span class="nm-folder-chev" aria-hidden="true">▾</span>
-              </summary>
-              <div class="nm-folder-body">
-                <div class="nm-off-folders-list" id="offTracksManagerList"></div>
-              </div>
-            </details>
-
-            <details class="nm-folder" id="folderCacheDetails">
-              <summary class="nm-folder-summary">
-                <div class="nm-folder-left">
-                  <span class="nm-folder-ico" aria-hidden="true">
-                    <svg viewBox="0 0 24 24"><rect class="s" x="3" y="4" width="18" height="6" rx="1.5"/><rect class="s" x="3" y="14" width="18" height="6" rx="1.5"/><circle class="f" cx="7" cy="7" r="1"/><circle class="f" cx="7" cy="17" r="1"/></svg>
-                  </span>
-                  <div class="nm-folder-copy">
-                    <strong class="nm-folder-title">Rincian Cache &amp; Kuota Browser</strong>
-                    <span class="nm-folder-sub" id="folderCacheSub">Klik untuk lihat rincian audio sementara, lirik, &amp; opsi bersihkan</span>
-                  </div>
-                </div>
-                <span class="nm-folder-chev" aria-hidden="true">▾</span>
-              </summary>
-              <div class="nm-folder-body">
-                <div class="nm-off-stats-grid">
-                  <div class="nm-off-stat-card">
-                    <span class="nm-off-stat-lbl">Lagu Offline</span>
-                    <strong class="nm-off-stat-val" id="offStatPinned">0 lagu</strong>
-                    <span class="nm-off-stat-sub" id="offStatPinnedSize">0 MB</span>
-                  </div>
-                  <div class="nm-off-stat-card">
-                    <span class="nm-off-stat-lbl">Cache Audio Sementara</span>
-                    <strong class="nm-off-stat-val" id="offStatTemp">0 lagu</strong>
-                    <span class="nm-off-stat-sub" id="offStatTempSize">0 MB</span>
-                  </div>
-                  <div class="nm-off-stat-card">
-                    <span class="nm-off-stat-lbl">Cache Lirik Lokal</span>
-                    <strong class="nm-off-stat-val" id="offStatLyrics">0 lagu</strong>
-                    <span class="nm-off-stat-sub" id="offStatLyricsSize">0 KB</span>
-                  </div>
-                </div>
-                <div class="nm-off-quota-bar" id="offQuotaRow" hidden>
-                  <div class="nm-off-quota-head">
-                    <span>Pemakaian Penyimpanan Browser</span>
-                    <span id="offQuotaText">0 MB / 0 MB</span>
-                  </div>
-                  <div class="nm-off-quota-track"><div class="nm-off-quota-fill" id="offQuotaFill" style="width:0%"></div></div>
-                </div>
-                <div class="nm-off-actions-row">
-                  <button type="button" class="btn btn-secondary" id="clearTempCacheBtn">Bersihkan Cache Sementara</button>
-                  <button type="button" class="btn btn-secondary" id="clearAllOfflineBtn">Hapus Semua Lagu Offline</button>
-                </div>
-              </div>
-            </details>
-          </section>
-
-          <section class="settings-group" data-settings-cat="penyimpanan" aria-labelledby="sg-storage">
-            <h2 class="settings-group-title" id="sg-storage">Impor &amp; Penyimpanan Lokal</h2>
-            <div class="settings-list">
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <span class="setting-name">Import Playlist Eksternal</span>
-                  <span class="setting-desc">Impor playlist publik dari Spotify, YouTube Music, atau daftar lagu teks</span>
-                </div>
-                <button type="button" class="btn btn-primary" id="openImportBtn">Import Playlist</button>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <span class="setting-name">Gambar Custom Playlist</span>
-                  <span class="setting-desc" id="customMediaStat">0 playlist menggunakan gambar custom</span>
-                </div>
-                <button type="button" class="btn btn-secondary" id="clearMediaBtn">Hapus Gambar Custom</button>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <span class="setting-name">Tutorial Panduan Awal</span>
-                  <span class="setting-desc">Tampilkan kembali panduan tombol dan fitur NeyhraMusic</span>
-                </div>
-                <button type="button" class="btn btn-secondary" id="replayTourBtn">Putar Tutorial</button>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <span class="setting-name">Data Sesi Pemutaran</span>
-                  <span class="setting-desc" id="sessionStat">Antrean dan lagu disukai pada sesi saat ini</span>
-                </div>
-                <button type="button" class="btn btn-secondary" id="resetSessionBtn">Reset Sesi</button>
-              </div>
-            </div>
-            <p class="settings-feedback" id="settingsFeedback" role="status" aria-live="polite"></p>
-          </section>
-
-          <section class="settings-group" data-settings-cat="pintasan" aria-labelledby="sg-keys">
-            <h2 class="settings-group-title" id="sg-keys">Pintasan Keyboard</h2>
-            <div class="kbd-grid">
-              <div class="kbd-item"><span>Putar / Jeda</span><kbd class="kbd-key">Space</kbd></div>
-              <div class="kbd-item"><span>Fokus Pencarian</span><kbd class="kbd-key">/</kbd></div>
-              <div class="kbd-item"><span>Panel Lirik Kanan</span><kbd class="kbd-key">L</kbd></div>
-              <div class="kbd-item"><span>Panel Antrean</span><kbd class="kbd-key">Q</kbd></div>
-              <div class="kbd-item"><span>Pemutar Layar Penuh</span><kbd class="kbd-key">F</kbd></div>
-              <div class="kbd-item"><span>Bisukan Suara</span><kbd class="kbd-key">M</kbd></div>
-              <div class="kbd-item"><span>Mundur / Maju 5 Detik</span><kbd class="kbd-key">← / →</kbd></div>
-              <div class="kbd-item"><span>Lagu Berikutnya / Sebelumnya</span><kbd class="kbd-key">Shift + N / P</kbd></div>
-              <div class="kbd-item"><span>Toggle Chord (Jika Aktif)</span><kbd class="kbd-key">C</kbd></div>
-              <div class="kbd-item"><span>Tutup Panel / Dialog</span><kbd class="kbd-key">Esc</kbd></div>
-              <div class="kbd-item"><span>Kirim Pesan Chat</span><kbd class="kbd-key">Enter / Ctrl + Enter</kbd></div>
-            </div>
-          </section>
         </div>
       </main>
     </div>
@@ -488,6 +621,7 @@
       const setVol = document.getElementById('setVol');
       const setVolVal = document.getElementById('setVolVal');
       const themeGrid = document.getElementById('themeGrid');
+      const themeActiveBanner = document.getElementById('themeActiveBanner');
       const feedback = document.getElementById('settingsFeedback');
 
       function say(msg) {
@@ -497,14 +631,53 @@
 
       function renderThemes() {
         const activeTheme = NM.getPrefs().theme || 'monochrome';
-        themeGrid.innerHTML = NM.THEMES.map((t) => `
-          <button type="button" class="theme-card" data-theme-id="${NM.esc(t.id)}" aria-pressed="${t.id === activeTheme}">
-            <span class="theme-preview" style="background:${t.grad}" aria-hidden="true">
-              <span class="theme-dot" style="background:${t.accent}"></span>
-            </span>
-            <span class="theme-name">${NM.esc(t.name)}</span>
-            <span class="theme-tag">${NM.esc(t.desc)}</span>
-          </button>`).join('');
+        const curInfo = NM.THEMES.find((x) => x.id === activeTheme) || NM.THEMES[0];
+
+        if (themeActiveBanner && curInfo) {
+          themeActiveBanner.innerHTML = `
+            <div class="theme-active-left">
+              <span class="theme-active-swatch" style="background:${curInfo.grad}" aria-hidden="true">
+                <span class="theme-active-swatch-dot" style="background:${curInfo.accent}"></span>
+              </span>
+              <div class="theme-active-copy">
+                <strong class="theme-active-title">${NM.esc(curInfo.name)}</strong>
+                <span class="theme-active-desc">${NM.esc(curInfo.desc)}</span>
+              </div>
+            </div>
+            <span class="theme-active-badge">Aktif</span>`;
+        }
+
+        themeGrid.innerHTML = NM.THEMES.map((t) => {
+          const isCur = t.id === activeTheme;
+          const bg = t.bg || '#101010';
+          const surf = t.surface || '#212121';
+          return `
+            <button type="button" class="theme-card" data-theme-id="${NM.esc(t.id)}" aria-pressed="${isCur}">
+              <span class="theme-mini-ui" style="background:${bg}" aria-hidden="true">
+                <span class="theme-mini-rail" style="background:${surf}">
+                  <span style="background:${t.accent}"></span>
+                  <span></span>
+                  <span></span>
+                </span>
+                <span class="theme-mini-main">
+                  <span class="theme-mini-hero" style="background:${t.grad}">
+                    <span class="theme-mini-lines"><span></span><span></span></span>
+                    <span class="theme-mini-btn" style="background:${t.accent}"></span>
+                  </span>
+                  <span class="theme-mini-bar">
+                    <span class="theme-mini-bar-fill" style="background:${t.accent}"></span>
+                  </span>
+                </span>
+              </span>
+              <span class="theme-card-foot">
+                <span class="theme-card-meta">
+                  <span class="theme-name">${NM.esc(t.name)}</span>
+                  <span class="theme-tag">${NM.esc(t.desc)}</span>
+                </span>
+                <span class="theme-card-indicator" aria-hidden="true">${isCur ? '✓' : ''}</span>
+              </span>
+            </button>`;
+        }).join('');
 
         themeGrid.querySelectorAll('[data-theme-id]').forEach((btn) => {
           btn.addEventListener('click', () => {
@@ -806,28 +979,64 @@
         say('Data sesi pemutaran berhasil direset.');
       });
 
-      /* ---------- Kategori Tab Pengaturan ---------- */
+      /* ---------- Navigasi Kategori Ala Instagram Desktop + Drilldown Mobile ---------- */
+      const shell = document.getElementById('igSettingsShell');
       const catTabsWrap = document.getElementById('settingsCatTabs');
       const catSections = Array.from(document.querySelectorAll('.settings-group[data-settings-cat]'));
+      const igMobileBackBtn = document.getElementById('igMobileBackBtn');
+      const igMobileTitle = document.getElementById('igMobileTitle');
+      const VALID_CATS = new Set(['tema', 'tampilan', 'pemutaran', 'audio', 'lirik', 'sosial', 'penyimpanan', 'pintasan']);
 
-      function setSettingsCategory(cat) {
-        const target = cat || 'tampilan';
-        catTabsWrap?.querySelectorAll('.settings-cat-tab').forEach((btn) => {
+      function resolveHashCat(rawHash) {
+        const h = String(rawHash || '').replace(/^#/, '').toLowerCase();
+        if (h === 'offline') return 'penyimpanan';
+        if (h === 'eq' || h === 'equalizer' || h === 'crossfade') return 'audio';
+        if (h === 'chat' || h === 'privasi') return 'sosial';
+        return VALID_CATS.has(h) ? h : '';
+      }
+
+      function setSettingsCategory(cat, opts = {}) {
+        const target = VALID_CATS.has(cat) ? cat : 'tema';
+        let activeLabel = 'Pengaturan';
+        catTabsWrap?.querySelectorAll('.ig-nav-item').forEach((btn) => {
           const active = btn.dataset.cat === target;
           btn.setAttribute('aria-selected', String(active));
           btn.classList.toggle('is-active', active);
+          if (active) activeLabel = btn.dataset.label || btn.textContent.trim();
         });
         catSections.forEach((sec) => {
           sec.hidden = sec.dataset.settingsCat !== target;
         });
+        if (igMobileTitle) igMobileTitle.textContent = activeLabel;
+        if (opts.openDetail) {
+          shell?.classList.add('is-mobile-detail');
+          window.scrollTo({ top: 0, behavior: 'auto' });
+        }
+        if (opts.updateHash) {
+          try {
+            history.replaceState(null, '', `#${target}`);
+          } catch (e) {}
+        }
       }
 
-      catTabsWrap?.querySelectorAll('.settings-cat-tab').forEach((btn) => {
-        btn.addEventListener('click', () => setSettingsCategory(btn.dataset.cat));
+      catTabsWrap?.querySelectorAll('.ig-nav-item').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          setSettingsCategory(btn.dataset.cat, { openDetail: true, updateHash: true });
+        });
       });
 
-      const initialCat = window.location.hash === '#offline' ? 'penyimpanan' : 'tampilan';
-      setSettingsCategory(initialCat);
+      igMobileBackBtn?.addEventListener('click', () => {
+        shell?.classList.remove('is-mobile-detail');
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      });
+
+      window.addEventListener('hashchange', () => {
+        const hc = resolveHashCat(window.location.hash);
+        if (hc) setSettingsCategory(hc, { openDetail: true });
+      });
+
+      const hashCat = resolveHashCat(window.location.hash);
+      setSettingsCategory(hashCat || 'tema', { openDetail: Boolean(hashCat) });
 
       /* ---------- Pengelola Cache Offline (Per Folder) ---------- */
       const folderOfflineSub = document.getElementById('folderOfflineSub');

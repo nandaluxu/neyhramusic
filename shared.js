@@ -313,14 +313,18 @@
 
   /* Theme catalog (Default: Monochrome) */
   const THEMES = [
-    { id: 'monochrome', name: 'Monochrome', desc: 'Hitam putih bersih (Default)', grad: 'linear-gradient(135deg, #2a2a2a 0%, #171717 58%, #0e0e0e 100%)', accent: '#f4f4f4' },
-    { id: 'graphite-lime', name: 'Graphite & Lime', desc: 'Abu graphite dan aksen lime', grad: 'linear-gradient(135deg, #273322 0%, #181c18 58%, #111312 100%)', accent: '#c4f235' },
-    { id: 'slate-coral', name: 'Slate & Coral', desc: 'Slate sejuk dengan aksen coral', grad: 'linear-gradient(135deg, #35252b 0%, #1c242e 58%, #111418 100%)', accent: '#ff7a6b' },
-    { id: 'tokyo-midnight', name: 'Tokyo Midnight', desc: 'Biru malam dan biru langit', grad: 'linear-gradient(135deg, #1b2f52 0%, #191d38 58%, #0e111a 100%)', accent: '#56c8ff' },
-    { id: 'kurogane-indigo', name: 'Kurogane Indigo', desc: 'Besi gelap dengan indigo halus', grad: 'linear-gradient(135deg, #292e4f 0%, #1a1d2d 58%, #111218 100%)', accent: '#8f9bff' },
-    { id: 'obsidian-pitch', name: 'Obsidian Pitch', desc: 'Hitam pekat OLED dengan aksen putih bersih', grad: 'linear-gradient(135deg, #0c0c0c 0%, #040404 58%, #000000 100%)', accent: '#ffffff' },
-    { id: 'nordic-amber', name: 'Nordic Amber', desc: 'Kayu gelap dan kuning amber', grad: 'linear-gradient(135deg, #3e2f1d 0%, #221c16 58%, #141210 100%)', accent: '#f5b841' },
-    { id: 'rosewood-dusk', name: 'Rosewood Dusk', desc: 'Plum gelap dan dusty rose', grad: 'linear-gradient(135deg, #3c2435 0%, #221920 58%, #151114 100%)', accent: '#f28fb1' }
+    { id: 'monochrome', name: 'Monochrome', desc: 'Hitam putih bersih (Default)', bg: '#101010', surface: '#212121', grad: 'linear-gradient(135deg, #2a2a2a 0%, #171717 58%, #0e0e0e 100%)', accent: '#f4f4f4' },
+    { id: 'obsidian-pitch', name: 'Obsidian Pitch', desc: 'Hitam pekat OLED kontras tinggi', bg: '#000000', surface: '#121212', grad: 'linear-gradient(135deg, #0c0c0c 0%, #040404 58%, #000000 100%)', accent: '#ffffff' },
+    { id: 'graphite-lime', name: 'Graphite & Lime', desc: 'Abu graphite dengan aksen lime', bg: '#111312', surface: '#202422', grad: 'linear-gradient(135deg, #273322 0%, #181c18 58%, #111312 100%)', accent: '#c4f235' },
+    { id: 'emerald-velvet', name: 'Emerald Velvet', desc: 'Hijau zamrud gelap & mint segar', bg: '#0e1512', surface: '#192621', grad: 'linear-gradient(135deg, #16382b 0%, #12221c 58%, #0c1310 100%)', accent: '#34d399' },
+    { id: 'arctic-teal', name: 'Arctic Teal', desc: 'Biru laut dalam & cyan teal', bg: '#0c1416', surface: '#162428', grad: 'linear-gradient(135deg, #14363c 0%, #112126 58%, #0b1214 100%)', accent: '#2dd4bf' },
+    { id: 'tokyo-midnight', name: 'Tokyo Midnight', desc: 'Biru malam dan biru langit', bg: '#0e111a', surface: '#1c2336', grad: 'linear-gradient(135deg, #1b2f52 0%, #191d38 58%, #0e111a 100%)', accent: '#56c8ff' },
+    { id: 'kurogane-indigo', name: 'Kurogane Indigo', desc: 'Besi gelap dengan indigo halus', bg: '#111218', surface: '#202332', grad: 'linear-gradient(135deg, #292e4f 0%, #1a1d2d 58%, #111218 100%)', accent: '#8f9bff' },
+    { id: 'amethyst-haze', name: 'Amethyst Haze', desc: 'Ungu malam & violet lembut', bg: '#131018', surface: '#231d2e', grad: 'linear-gradient(135deg, #35234d 0%, #1e1729 58%, #110e16 100%)', accent: '#c084fc' },
+    { id: 'rosewood-dusk', name: 'Rosewood Dusk', desc: 'Plum gelap dan dusty rose', bg: '#151114', surface: '#282026', grad: 'linear-gradient(135deg, #3c2435 0%, #221920 58%, #151114 100%)', accent: '#f28fb1' },
+    { id: 'crimson-noir', name: 'Crimson Noir', desc: 'Arang gelap & merah ruby tajam', bg: '#161012', surface: '#291c20', grad: 'linear-gradient(135deg, #421a24 0%, #241418 58%, #140e10 100%)', accent: '#f43f5e' },
+    { id: 'slate-coral', name: 'Slate & Coral', desc: 'Slate sejuk dengan aksen coral', bg: '#111418', surface: '#202730', grad: 'linear-gradient(135deg, #35252b 0%, #1c242e 58%, #111418 100%)', accent: '#ff7a6b' },
+    { id: 'nordic-amber', name: 'Nordic Amber', desc: 'Kayu gelap dan kuning amber', bg: '#141210', surface: '#26221e', grad: 'linear-gradient(135deg, #3e2f1d 0%, #221c16 58%, #141210 100%)', accent: '#f5b841' }
   ];
 
   /* User preferences persisted in localStorage */
@@ -8879,7 +8883,7 @@
           <button type="button" class="switch-btn nm-eq-switch" role="switch" id="nmEqCompSwitch" aria-label="Kompresor Loudness" aria-checked="false"></button>
         </div>
       </div>
-      <a class="nm-eq-adv-hint" id="nmEqAdvHint" href="/pengaturan">Aktifkan Mode Lanjutan (Reverb, 3D Spatial, Sub-Bass) di Pengaturan →</a>
+      <a class="nm-eq-adv-hint" id="nmEqAdvHint" href="/pengaturan#audio">Aktifkan Mode Lanjutan (Reverb, 3D Spatial, Sub-Bass) di Pengaturan →</a>
     `;
     document.body.appendChild(eqPop);
 
