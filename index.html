@@ -305,7 +305,7 @@
 
       function getHomeStorageKey() {
         const acct = NM.getAccountCacheKey ? NM.getAccountCacheKey() : 'guest';
-        return `nm-home-cache-v2:${acct}`;
+        return `nm-home-cache-v3:${acct}`;
       }
 
       function readPersistedFeed(feed) {
@@ -431,7 +431,7 @@
 
       function renderExtraShelves(shelves = []) {
         if (!extraShelvesEl) return;
-        const valid = shelves.filter((sh) => sh && ((sh.type === 'moods' && sh.moods?.length) || (sh.cards && sh.cards.length >= 1))).slice(0, 8);
+        const valid = shelves.filter((sh) => sh && ((sh.type === 'moods' && sh.moods?.length) || (sh.cards && sh.cards.length >= 1))).slice(0, 16);
         if (!valid.length) {
           extraShelvesEl.innerHTML = '';
           return;
@@ -776,15 +776,57 @@
               recommendations = fallbackRecs;
             }
 
-            const extraShelves = [];
-            if (publicPlCards.length) {
-              extraShelves.push({
-                title: 'Playlist Publik Pengguna',
-                sub: `${publicPlCards.length} playlist dibagikan oleh pengguna NeyhraMusic`,
-                cards: publicPlCards,
-                variant: { carousel: true, frameless: false }
-              });
+            // Helper: kumpulkan artis favorit user dari followed, taste profile, & lagu disukai
+            const followedList = NM.getFollowedArtists ? NM.getFollowedArtists() : [];
+            const historyList = NM.getHistory ? NM.getHistory() : [];
+            const likedMap = (NM.get && NM.get().liked) || {};
+
+            const allLocalPool = [];
+            const seenPoolId = new Set();
+            const pushPool = (tr) => {
+              if (!tr || !tr.t) return;
+              const k = tr.id || `${tr.t}::${tr.a || ''}`;
+              if (seenPoolId.has(k)) return;
+              seenPoolId.add(k);
+              allLocalPool.push(tr);
+            };
+            historyList.forEach(pushPool);
+            (taste.recent || []).forEach(pushPool);
+            (NM.getPlaylists ? NM.getPlaylists() : []).forEach((pl) => (pl.tracks || []).forEach(pushPool));
+            songs.forEach(pushPool);
+
+            const likedTracks = allLocalPool.filter((tr) => tr && tr.t && likedMap[tr.t]);
+
+            // Kumpulkan kandidat artis favorit untuk rak "Lainnya dari {Artis}" (hingga 4 artis)
+            const favArtists = [];
+            const seenArtistNorm = new Set();
+            const addFavArtist = (name, id = '') => {
+              const clean = String(name || '').split(/[,&•\/]|feat\.|ft\./i)[0].trim();
+              if (!clean || clean.toLowerCase() === 'neyhramusic') return;
+              const norm = clean.toLowerCase();
+              if (seenArtistNorm.has(norm)) {
+                if (id) {
+                  const ex = favArtists.find((x) => x.norm === norm);
+                  if (ex && !ex.id) ex.id = id;
+                }
+                return;
+              }
+              seenArtistNorm.add(norm);
+              favArtists.push({ name: clean, id: id || artistIdMap[clean] || '', norm });
+            };
+
+            if (fy?.artistShowcase?.name) {
+              addFavArtist(fy.artistShowcase.name, fy.artistShowcase.id || '');
             }
+            followedList.forEach((fa) => addFavArtist(fa.name, fa.id || ''));
+            (taste.topArtists || []).forEach((ta) => addFavArtist(ta.name, ta.id || ''));
+            likedTracks.forEach((tr) => addFavArtist(tr.a, tr.artistId || ''));
+            (taste.recent || []).forEach((tr) => addFavArtist(tr.a, tr.artistId || ''));
+
+            // Bangun rak "Lainnya dari {Artis}" (maks 4 rak: 1 dari fy.artistShowcase + hingga 3 fetch tambahan)
+            const artistShowcaseShelves = [];
+            const showcaseHandled = new Set();
+
             if (fy?.artistShowcase?.tracks?.length >= 2) {
               const sc = fy.artistShowcase;
               const scCards = sc.tracks
@@ -801,46 +843,164 @@
                   slotLabel: sc.name
                 }));
               if (scCards.length >= 2) {
-                extraShelves.push({
+                showcaseHandled.add(String(sc.name || '').trim().toLowerCase());
+                artistShowcaseShelves.push({
                   title: `Lainnya dari ${sc.name}`,
-                  sub: `${scCards.length} lagu populer · cache aktif`,
+                  sub: `${scCards.length} lagu populer dari artis yang sering kamu putar`,
                   cards: scCards,
-                  moreHref: NM.artistHref(sc.id),
+                  moreHref: sc.id ? NM.artistHref(sc.id) : `/cari?q=${encodeURIComponent(sc.name)}`,
                   moreLabel: 'Lihat selengkapnya',
                   variant: { carousel: true, frameless: true }
                 });
               }
             }
-            if (moodsRes.status === 'fulfilled') {
-              const mList = (moodsRes.value?.moods || []).filter((m) => m.browseId && m.params).slice(0, 14);
-              if (mList.length) {
-                moodsCache = mList;
-                feedCache.__moodsList = moodsCache;
-                extraShelves.unshift({
-                  type: 'moods',
-                  title: 'Jelajahi Mood & Genre',
-                  sub: 'Pilih suasana untuk langsung memuat playlist yang pas',
-                  moods: moodsCache.slice(0, 12)
+
+            const extraArtistTargets = favArtists
+              .filter((a) => !showcaseHandled.has(a.norm))
+              .slice(0, Math.max(0, 4 - artistShowcaseShelves.length));
+
+            if (extraArtistTargets.length) {
+              const fetchedArtistResults = await Promise.allSettled(
+                extraArtistTargets.map(async (art) => {
+                  let tracks = [];
+                  if (art.id && typeof NM_API.artist === 'function') {
+                    try {
+                      const prof = await NM_API.artist(art.id);
+                      for (const sec of prof?.artist?.sections || prof?.sections || []) {
+                        for (const it of sec.items || []) {
+                          if (it && (it.type === 'song' || it.type === 'video')) {
+                            const m = NM_API.mapTrack(it);
+                            if (m && m.id) tracks.push(m);
+                          }
+                        }
+                      }
+                    } catch {}
+                  }
+                  if (tracks.length < 3 && typeof NM_API.search === 'function') {
+                    try {
+                      const sr = await NM_API.search(art.name, 'songs');
+                      const mapped = (sr?.results || []).map(NM_API.mapTrack).filter((m) => m && m.id);
+                      const matchedByName = mapped.filter((m) => String(m.a || '').toLowerCase().includes(art.norm));
+                      tracks = (matchedByName.length >= 3 ? matchedByName : mapped).slice(0, 12);
+                    } catch {}
+                  }
+                  const uniq = [];
+                  const seenT = new Set();
+                  for (const tr of tracks) {
+                    if (!tr.id || seenT.has(tr.id)) continue;
+                    seenT.add(tr.id);
+                    uniq.push(tr);
+                    if (uniq.length >= 12) break;
+                  }
+                  return { art, tracks: uniq };
+                })
+              );
+
+              fetchedArtistResults.forEach((res, idx) => {
+                if (res.status !== 'fulfilled' || !res.value || res.value.tracks.length < 2) return;
+                const { art, tracks } = res.value;
+                const cards = tracks.map((tr) => ({
+                  id: tr.id,
+                  kind: 'track',
+                  track: tr,
+                  t: tr.t,
+                  d: tr.a || art.name,
+                  img: tr.img,
+                  slotLabel: art.name
+                }));
+                artistShowcaseShelves.push({
+                  title: `Lainnya dari ${art.name}`,
+                  sub: `${cards.length} lagu pilihan dari artis favoritmu`,
+                  cards,
+                  moreHref: art.id ? NM.artistHref(art.id) : `/cari?q=${encodeURIComponent(art.name)}`,
+                  moreLabel: 'Lihat selengkapnya',
+                  variant: { carousel: true, frameless: idx % 2 === 0 }
                 });
-              }
-            }
-            if (taste.recent.length >= 2) {
-              const recentCards = taste.recent.slice(0, 10).map((r) => ({
-                id: r.id,
-                kind: 'track',
-                track: r,
-                t: r.t,
-                d: r.a,
-                img: r.img,
-                slotLabel: 'Baru diputar'
-              }));
-              extraShelves.push({
-                title: 'Baru Saja Diputar',
-                sub: `${recentCards.length} lagu terakhir yang kamu dengarkan`,
-                cards: recentCards,
-                variant: { carousel: true, frameless: false }
               });
             }
+
+            // Siapkan rak personal lokal (tanpa beban server tambahan)
+            const likedShelf = likedTracks.length >= 2
+              ? {
+                  title: 'Lagu yang Kamu Sukai',
+                  sub: `${Math.min(12, likedTracks.length)} lagu favorit yang kamu tandai suka`,
+                  cards: likedTracks.slice(0, 12).map((tr) => ({
+                    id: tr.id,
+                    kind: 'track',
+                    track: tr,
+                    t: tr.t,
+                    d: tr.a,
+                    img: tr.img,
+                    slotLabel: 'Disukai'
+                  })),
+                  variant: { carousel: true, frameless: false }
+                }
+              : null;
+
+            const followedShelf = followedList.length >= 2
+              ? {
+                  title: 'Artis yang Kamu Ikuti',
+                  sub: `${Math.min(12, followedList.length)} artis favorit di daftar ikutanmu`,
+                  cards: followedList.slice(0, 12).map((fa) => ({
+                    id: fa.id || '',
+                    kind: 'artist',
+                    t: fa.name,
+                    d: 'Artis diikuti',
+                    img: fa.img ? (fa.img.startsWith('data:') ? fa.img : NM_API.hdThumb(fa.img, 544)) : '',
+                    slotLabel: 'Artis'
+                  })),
+                  moreHref: '/artis',
+                  moreLabel: 'Lihat semua',
+                  variant: { carousel: true, frameless: true }
+                }
+              : null;
+
+            // Sering Kamu Putar (dari riwayat putar)
+            const freqMap = new Map();
+            historyList.forEach((tr) => {
+              if (!tr || !tr.id) return;
+              const prev = freqMap.get(tr.id);
+              if (prev) prev.count += 1;
+              else freqMap.set(tr.id, { tr, count: 1 });
+            });
+            const frequentTracks = [...freqMap.values()]
+              .sort((a, b) => b.count - a.count)
+              .slice(0, 12)
+              .map((x) => x.tr);
+            const frequentShelf = frequentTracks.length >= 3
+              ? {
+                  title: 'Putar Ulang & Favoritmu',
+                  sub: 'Lagu-lagu yang paling sering kembali kamu dengarkan',
+                  cards: frequentTracks.map((tr) => ({
+                    id: tr.id,
+                    kind: 'track',
+                    track: tr,
+                    t: tr.t,
+                    d: tr.a,
+                    img: tr.img,
+                    slotLabel: 'Favorit'
+                  })),
+                  variant: { carousel: true, frameless: true }
+                }
+              : null;
+
+            const recentShelf = taste.recent.length >= 2
+              ? {
+                  title: 'Baru Saja Diputar',
+                  sub: `${Math.min(10, taste.recent.length)} lagu terakhir yang kamu dengarkan`,
+                  cards: taste.recent.slice(0, 10).map((r) => ({
+                    id: r.id,
+                    kind: 'track',
+                    track: r,
+                    t: r.t,
+                    d: r.a,
+                    img: r.img,
+                    slotLabel: 'Baru diputar'
+                  })),
+                  variant: { carousel: true, frameless: false }
+                }
+              : null;
+
             const exData = exploreRes.status === 'fulfilled' ? extractFromSections(exploreRes.value.sections) : { foundTracks: [], foundCards: [] };
             const chData = chartsRes.status === 'fulfilled' ? extractFromSections(chartsRes.value.sections) : { foundTracks: [], foundCards: [] };
 
@@ -857,54 +1017,96 @@
                 img: tr.img,
                 slotLabel: 'Trending'
               }));
-            if (trendingTracks.length >= 3) {
-              extraShelves.push({
-                title: 'Sedang Ramai di Tangga Lagu',
-                sub: `${trendingTracks.length} lagu populer yang sedang naik daun`,
-                cards: trendingTracks,
-                variant: { carousel: true, frameless: false }
-              });
-            }
+            const trendingShelf = trendingTracks.length >= 3
+              ? {
+                  title: 'Sedang Ramai di Tangga Lagu',
+                  sub: `${trendingTracks.length} lagu populer yang sedang naik daun`,
+                  cards: trendingTracks,
+                  variant: { carousel: true, frameless: false }
+                }
+              : null;
 
             const albums = [...exData.foundCards, ...homeData.foundCards]
               .filter((c) => c && c.id && ['album', 'ep', 'single'].includes(c.kind))
               .filter((c, i, arr) => arr.findIndex((x) => x.id === c.id) === i)
               .slice(0, 12);
-            if (albums.length) {
-              extraShelves.push({
-                title: 'Album, EP & Single Baru',
-                sub: `${albums.length} rilisan terbaru — klik kartu untuk buka daftar lagu`,
-                cards: albums,
-                variant: { carousel: true, frameless: false }
-              });
-            }
+            const albumsShelf = albums.length
+              ? {
+                  title: 'Album, EP & Single Baru',
+                  sub: `${albums.length} rilisan terbaru — klik kartu untuk buka daftar lagu`,
+                  cards: albums,
+                  variant: { carousel: true, frameless: false }
+                }
+              : null;
 
             const recIds = new Set(recommendations.map((r) => r.id).filter(Boolean));
             const extraPlaylists = [...homeData.foundCards, ...exData.foundCards, ...chData.foundCards]
               .filter((c) => c && c.id && c.kind === 'playlist' && !recIds.has(c.id))
               .filter((c, i, arr) => arr.findIndex((x) => x.id === c.id) === i)
               .slice(0, 12);
-            if (extraPlaylists.length) {
-              extraShelves.push({
-                title: 'Playlist Pilihan & Eksplorasi',
-                sub: `${extraPlaylists.length} koleksi playlist pilihan hari ini`,
-                cards: extraPlaylists,
-                variant: { carousel: true, frameless: false }
-              });
-            }
+            const extraPlaylistsShelf = extraPlaylists.length
+              ? {
+                  title: 'Playlist Pilihan & Eksplorasi',
+                  sub: `${extraPlaylists.length} koleksi playlist pilihan hari ini`,
+                  cards: extraPlaylists,
+                  variant: { carousel: true, frameless: false }
+                }
+              : null;
 
             const artists = [...chData.foundCards, ...homeData.foundCards]
               .filter((c) => c && c.id && c.kind === 'artist')
               .filter((c, i, arr) => arr.findIndex((x) => x.id === c.id) === i)
               .slice(0, 12);
-            if (artists.length) {
-              extraShelves.push({
-                title: 'Artis Teratas',
-                sub: `${artists.length} artis paling banyak didengar`,
-                cards: artists,
-                variant: { carousel: true, frameless: false }
-              });
+            const topArtistsShelf = artists.length
+              ? {
+                  title: 'Artis Teratas',
+                  sub: `${artists.length} artis paling banyak didengar`,
+                  cards: artists,
+                  variant: { carousel: true, frameless: false }
+                }
+              : null;
+
+            const publicPlShelf = publicPlCards.length
+              ? {
+                  title: 'Playlist Publik Pengguna',
+                  sub: `${publicPlCards.length} playlist dibagikan oleh pengguna NeyhraMusic`,
+                  cards: publicPlCards,
+                  variant: { carousel: true, frameless: false }
+                }
+              : null;
+
+            let moodsShelf = null;
+            if (moodsRes.status === 'fulfilled') {
+              const mList = (moodsRes.value?.moods || []).filter((m) => m.browseId && m.params).slice(0, 14);
+              if (mList.length) {
+                moodsCache = mList;
+                feedCache.__moodsList = moodsCache;
+                moodsShelf = {
+                  type: 'moods',
+                  title: 'Jelajahi Mood & Genre',
+                  sub: 'Pilih suasana untuk langsung memuat playlist yang pas',
+                  moods: moodsCache.slice(0, 12)
+                };
+              }
             }
+
+            // Susun urutan rak Beranda secara seimbang (personal + eksplorasi berselang-seling)
+            const extraShelves = [
+              moodsShelf,
+              artistShowcaseShelves[0],
+              recentShelf,
+              likedShelf,
+              artistShowcaseShelves[1],
+              trendingShelf,
+              followedShelf,
+              artistShowcaseShelves[2],
+              albumsShelf,
+              frequentShelf,
+              artistShowcaseShelves[3],
+              publicPlShelf,
+              extraPlaylistsShelf,
+              topArtistsShelf
+            ].filter(Boolean);
 
             NM.registerCatalog(songs);
             updateSpotlightFromData(songs, recommendations);

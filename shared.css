@@ -17576,3 +17576,41 @@ body[data-page="settings"] .page-main {
     grid-template-columns: 1fr;
   }
 }
+
+/* =========================================================
+   Settings No-Footer & Global Smooth Scroll (v7.40)
+   ========================================================= */
+body[data-page="settings"] .site-footer {
+  display: none !important;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body.reduced-fx,
+html:has(body.reduced-fx) {
+  scroll-behavior: auto;
+}
+
+.shelf-carousel,
+.card-shelf,
+.mood-chips,
+.home-mood-strip,
+.ig-settings-nav,
+.rail-playlists {
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html,
+  .shelf-carousel,
+  .card-shelf,
+  .mood-chips,
+  .home-mood-strip,
+  .ig-settings-nav,
+  .rail-playlists {
+    scroll-behavior: auto !important;
+  }
+}

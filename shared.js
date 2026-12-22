@@ -10579,4 +10579,109 @@
 
   paint();
   hydrateRestoredTrack();
+
+  /* ---------- Global Smooth Wheel Scroll (Desktop Mouse Momentum) ---------- */
+  (function initSmoothScroll() {
+    if (window.__nmSmoothScrollBound) return;
+    window.__nmSmoothScrollBound = true;
+    const prefersReduced = () =>
+      document.body.classList.contains('reduced-fx') ||
+      (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+    let targetY = window.scrollY;
+    let currentY = window.scrollY;
+    let rafId = 0;
+
+    function maxScrollY() {
+      return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    }
+
+    function hasInnerScroll(el, deltaY) {
+      let node = el;
+      while (node && node !== document.body && node !== document.documentElement) {
+        if (node.tagName === 'DIALOG') return true;
+        const style = window.getComputedStyle(node);
+        const oy = style.overflowY;
+        if ((oy === 'auto' || oy === 'scroll' || oy === 'overlay') && node.scrollHeight > node.clientHeight + 2) {
+          const atTop = node.scrollTop <= 0;
+          const atBottom = node.scrollTop + node.clientHeight >= node.scrollHeight - 1;
+          if ((deltaY < 0 && !atTop) || (deltaY > 0 && !atBottom)) return true;
+        }
+        node = node.parentElement;
+      }
+      return false;
+    }
+
+    function stopAnim() {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      currentY = window.scrollY;
+      targetY = window.scrollY;
+    }
+
+    function tick() {
+      const diff = targetY - currentY;
+      if (Math.abs(diff) < 0.6) {
+        window.scrollTo(0, Math.round(targetY));
+        currentY = targetY;
+        rafId = 0;
+        return;
+      }
+      currentY += diff * 0.14;
+      window.scrollTo(0, currentY);
+      rafId = requestAnimationFrame(tick);
+    }
+
+    window.addEventListener(
+      'wheel',
+      (e) => {
+        if (e.defaultPrevented || e.ctrlKey || e.metaKey || prefersReduced()) return;
+
+        // Shift + Wheel over horizontal carousel => smooth horizontal glide
+        if (e.shiftKey && Math.abs(e.deltaY) > 0) {
+          const carousel = e.target && e.target.closest ? e.target.closest('.shelf-carousel') : null;
+          if (carousel && carousel.scrollWidth > carousel.clientWidth + 4) {
+            e.preventDefault();
+            carousel.scrollBy({ left: e.deltaY * 1.35, behavior: 'smooth' });
+            return;
+          }
+        }
+
+        if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+        // Only smooth discrete desktop mouse-wheel ticks; preserve native trackpad inertia
+        const isMouseWheel =
+          e.deltaMode !== 0 ||
+          (Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 48);
+        if (!isMouseWheel) return;
+
+        let dy = e.deltaY;
+        if (e.deltaMode === 1) dy *= 32;
+        else if (e.deltaMode === 2) dy *= window.innerHeight * 0.85;
+
+        if (hasInnerScroll(e.target, dy)) return;
+        const maxY = maxScrollY();
+        if (maxY <= 2) return;
+
+        e.preventDefault();
+        if (!rafId) {
+          currentY = window.scrollY;
+          targetY = currentY;
+        }
+        targetY = Math.max(0, Math.min(maxY, targetY + dy * 1.05));
+        if (!rafId) rafId = requestAnimationFrame(tick);
+      },
+      { passive: false }
+    );
+
+    window.addEventListener('pointerdown', stopAnim, { passive: true });
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key)) {
+        stopAnim();
+      }
+    }, { passive: true });
+    document.addEventListener('nm:route', stopAnim);
+  })();
+
 })();
