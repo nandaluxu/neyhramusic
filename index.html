@@ -159,13 +159,16 @@
               <h2 class="section-title" id="songsHeading">Lagu Baru Terbaik</h2>
               <p class="section-sub" id="songsMeta"></p>
             </div>
-            <div class="grid-cols-toggle" role="group" aria-label="Tampilan jumlah kolom lagu">
+            <div class="section-tools">
+              <button type="button" class="btn btn-secondary" id="toggleSongsBtn" aria-expanded="false" hidden>Lihat Semua</button>
+              <div class="grid-cols-toggle" role="group" aria-label="Tampilan jumlah kolom lagu">
               <button type="button" class="grid-col-btn" data-cols="2" aria-pressed="true" aria-label="Tampilan 2 kolom" title="2 kolom">
                 <svg aria-hidden="true" viewBox="0 0 24 24"><rect class="s" x="3" y="4" width="8" height="7" rx="1.5"/><rect class="s" x="13" y="4" width="8" height="7" rx="1.5"/><rect class="s" x="3" y="13" width="8" height="7" rx="1.5"/><rect class="s" x="13" y="13" width="8" height="7" rx="1.5"/></svg>
               </button>
               <button type="button" class="grid-col-btn" data-cols="4" aria-pressed="false" aria-label="Tampilan 4 kolom" title="4 kolom">
                 <svg aria-hidden="true" viewBox="0 0 24 24"><rect class="s" x="2.5" y="4.5" width="3.5" height="6" rx="1"/><rect class="s" x="7.8" y="4.5" width="3.5" height="6" rx="1"/><rect class="s" x="13.1" y="4.5" width="3.5" height="6" rx="1"/><rect class="s" x="18.4" y="4.5" width="3.5" height="6" rx="1"/><rect class="s" x="2.5" y="13.5" width="3.5" height="6" rx="1"/><rect class="s" x="7.8" y="13.5" width="3.5" height="6" rx="1"/><rect class="s" x="13.1" y="13.5" width="3.5" height="6" rx="1"/><rect class="s" x="18.4" y="13.5" width="3.5" height="6" rx="1"/></svg>
               </button>
+              </div>
             </div>
           </div>
           <div class="track-grid" id="songList">
@@ -175,6 +178,20 @@
             <div class="skeleton-row" aria-hidden="true"><div class="skeleton-box sk-thumb"></div><div class="sk-lines"><div class="skeleton-box sk-title"></div><div class="skeleton-box sk-sub"></div></div></div>
             <div class="skeleton-row" aria-hidden="true"><div class="skeleton-box sk-thumb"></div><div class="sk-lines"><div class="skeleton-box sk-title"></div><div class="skeleton-box sk-sub"></div></div></div>
             <div class="skeleton-row" aria-hidden="true"><div class="skeleton-box sk-thumb"></div><div class="sk-lines"><div class="skeleton-box sk-title"></div><div class="skeleton-box sk-sub"></div></div></div>
+          </div>
+        </section>
+
+        <!-- LIVE LISTENERS SHELF (TEMAN & KOMUNITAS) -->
+        <section class="content-section nm-live-shelf" id="nmHomeLiveSection" aria-labelledby="nmHomeLiveHeading" hidden>
+          <div class="section-header">
+            <div>
+              <h2 class="section-title" id="nmHomeLiveHeading">Sedang Didengarkan</h2>
+              <p class="section-sub" id="nmHomeLiveSub">Teman &amp; pendengar lain di NeyhraMusic — klik Ikut Putar untuk sinkron langsung</p>
+            </div>
+            <a class="shelf-more-link" href="/teman">Buka Teman</a>
+          </div>
+          <div class="shelf-carousel-wrap" id="nmHomeLiveWrap" data-carousel-wrap>
+            <div class="shelf-carousel nm-live-carousel" id="nmHomeLiveList" data-carousel-track></div>
           </div>
         </section>
 
@@ -194,20 +211,6 @@
             <div class="skeleton-card" aria-hidden="true"><div class="skeleton-box sk-art"></div><div class="skeleton-box sk-title"></div><div class="skeleton-box sk-sub"></div></div>
             <div class="skeleton-card" aria-hidden="true"><div class="skeleton-box sk-art"></div><div class="skeleton-box sk-title"></div><div class="skeleton-box sk-sub"></div></div>
             <div class="skeleton-card" aria-hidden="true"><div class="skeleton-box sk-art"></div><div class="skeleton-box sk-title"></div><div class="skeleton-box sk-sub"></div></div>
-          </div>
-        </section>
-
-        <!-- LIVE LISTENERS SHELF (TEMAN & KOMUNITAS) -->
-        <section class="content-section nm-live-shelf" id="nmHomeLiveSection" aria-labelledby="nmHomeLiveHeading" hidden>
-          <div class="section-header">
-            <div>
-              <h2 class="section-title" id="nmHomeLiveHeading">Sedang Didengarkan</h2>
-              <p class="section-sub" id="nmHomeLiveSub">Teman &amp; pendengar lain di NeyhraMusic — klik Ikut Putar untuk sinkron langsung</p>
-            </div>
-            <a class="shelf-more-link" href="/teman">Buka Teman</a>
-          </div>
-          <div class="shelf-carousel-wrap" id="nmHomeLiveWrap" data-carousel-wrap>
-            <div class="shelf-carousel nm-live-carousel" id="nmHomeLiveList" data-carousel-track></div>
           </div>
         </section>
 
@@ -295,6 +298,8 @@
       const recMetaEl = document.getElementById('recMeta');
       const extraShelvesEl = document.getElementById('extraShelves');
       const toggleRecBtn = document.getElementById('toggleRecBtn');
+      const toggleSongsBtn = document.getElementById('toggleSongsBtn');
+      let showAllSongs = false;
       const loadingEl = document.getElementById('homeLoading');
       const loadingTextEl = document.getElementById('homeLoadingText');
       const apiBannerEl = document.getElementById('apiBanner');
@@ -687,8 +692,17 @@
           return;
         }
 
-        songsMetaEl.textContent = `${visibleSongs.length} lagu tersedia`;
-        songListEl.innerHTML = visibleSongs.map((s, i) => NM.trackRow(s, i)).join('');
+        const compactLimit = 8;
+        const shownSongs = showAllSongs || q ? visibleSongs : visibleSongs.slice(0, compactLimit);
+        if (toggleSongsBtn) {
+          toggleSongsBtn.hidden = visibleSongs.length <= compactLimit || Boolean(q);
+          toggleSongsBtn.textContent = showAllSongs ? 'Tampilkan Ringkas' : `Lihat Semua (${visibleSongs.length})`;
+          toggleSongsBtn.setAttribute('aria-expanded', String(showAllSongs));
+        }
+        songsMetaEl.textContent = showAllSongs || visibleSongs.length <= compactLimit
+          ? `${visibleSongs.length} lagu tersedia`
+          : `Menampilkan ${shownSongs.length} dari ${visibleSongs.length} lagu`;
+        songListEl.innerHTML = shownSongs.map((s, i) => NM.trackRow(s, i)).join('');
         NM.hydrateMediaSlots(songListEl);
       }
 
@@ -1381,6 +1395,11 @@
             loadFeed(prev.dataset.feed);
           }
         });
+      });
+
+      toggleSongsBtn?.addEventListener('click', () => {
+        showAllSongs = !showAllSongs;
+        renderSongs();
       });
 
       toggleRecBtn.addEventListener('click', () => {

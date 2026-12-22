@@ -1200,13 +1200,13 @@
       </nav>
 
       <div class="rail-group">
-        <div class="rail-heading">Playlist</div>
-        <button type="button" class="btn-new-playlist" id="nmCreatePlBtn">
-          ${I.plus}<span class="nav-label">Buat playlist</span>
-        </button>
-        <button type="button" class="btn-new-playlist btn-import-playlist" id="nmSidebarImportBtn" title="Impor link Spotify, YouTube Music, atau Kolaborasi">
-          ${I.import}<span class="nav-label">Import playlist</span>
-        </button>
+        <div class="rail-heading-row">
+          <div class="rail-heading">Playlist</div>
+          <div class="rail-heading-actions">
+            <button type="button" class="rail-mini-act" id="nmCreatePlBtn" aria-label="Buat playlist baru" title="Buat playlist baru">${I.plus}</button>
+            <button type="button" class="rail-mini-act" id="nmSidebarImportBtn" aria-label="Import playlist" title="Impor link Spotify, YouTube Music, atau Kolaborasi">${I.import}</button>
+          </div>
+        </div>
         <ul class="playlist-list" id="nmPlaylistList"></ul>
       </div>
 
@@ -1278,16 +1278,11 @@
 
     workspace.insertAdjacentHTML(
       'beforeend',
-      `<footer class="site-footer">
-        <div>NeyhraMusic · Ruang dengar pribadi</div>
+      `<footer class="site-footer site-footer--minimal">
+        <span>NeyhraMusic · Ruang dengar pribadi</span>
         <nav class="footer-links" aria-label="Tautan bawah">
-          <a href="/">Beranda</a>
-          <a href="/artis">Artis</a>
-          <a href="/statistik">Statistik</a>
-          <a href="/teman">Teman</a>
           <a href="/changelog">Changelog</a>
-          <a href="/pengaturan">Pengaturan</a>
-          <a href="#main-content">Ke atas</a>
+          <a href="#main-content">Ke atas ↑</a>
         </nav>
       </footer>`
     );
@@ -1342,8 +1337,8 @@
       </div>
 
       <div class="player-right">
-        <button type="button" class="p-btn" id="nmEqBtn" aria-pressed="false" aria-expanded="false" aria-controls="nmEqPop" aria-label="Equalizer Audio" title="Equalizer Audio (5-Band)">${I.eq}</button>
-        <button type="button" class="p-btn" id="nmAmbienceBtn" aria-pressed="false" aria-expanded="false" aria-controls="nmAmbiencePop" aria-label="Suara latar fokus (Ambience)" title="Suara Latar Fokus">${I.ambience}</button>
+        <button type="button" class="p-btn" id="nmEqBtn" aria-pressed="false" aria-expanded="false" aria-controls="nmEqPop" aria-label="Efek Audio (Equalizer & Suara Latar)" title="Efek Audio · Equalizer & Suara Latar">${I.eq}</button>
+        <button type="button" class="p-btn" id="nmAmbienceBtn" aria-pressed="false" aria-expanded="false" aria-controls="nmAmbiencePop" aria-label="Suara latar fokus (Ambience)" title="Suara Latar Fokus" hidden>${I.ambience}</button>
         <button type="button" class="p-btn" id="nmMicBtn" aria-pressed="false" aria-expanded="false" aria-controls="nmLyricsDrawer" aria-label="Buka panel lirik kanan">${I.mic}</button>
         <button type="button" class="p-btn" id="nmQueueBtn" aria-pressed="false" aria-expanded="false" aria-controls="nmQueueDrawer" aria-label="Buka panel antrean">${I.queue}</button>
         <button type="button" class="p-btn" id="nmMute" aria-pressed="false" aria-label="Bisukan suara">${I.vol}</button>
@@ -8851,6 +8846,10 @@
     eqPop.setAttribute('aria-label', 'Equalizer Audio 5-Band');
     eqPop.hidden = true;
     eqPop.innerHTML = `
+      <div class="nm-afx-tabs" role="tablist" aria-label="Mode Efek Audio">
+        <button type="button" class="nm-afx-tab is-active" role="tab" aria-selected="true" data-afx-tab="eq">Equalizer</button>
+        <button type="button" class="nm-afx-tab" role="tab" aria-selected="false" data-afx-tab="amb">Suara Latar</button>
+      </div>
       <div class="nm-eq-head">
         <div class="nm-eq-title-wrap">
           <span class="nm-eq-title">Equalizer</span>
@@ -8918,6 +8917,11 @@
       <a class="nm-eq-adv-hint" id="nmEqAdvHint" href="/pengaturan#audio">Aktifkan Mode Lanjutan (Reverb, 3D Spatial, Sub-Bass) di Pengaturan →</a>
     `;
     document.body.appendChild(eqPop);
+    eqPop.querySelector('[data-afx-tab="amb"]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleEqPopover(false);
+      toggleAmbiencePop(true);
+    });
 
     eqPop.querySelector('#nmEqSwitch')?.addEventListener('click', () => {
       NM.setEqEnabled(!P.eqEnabled);
@@ -8985,6 +8989,10 @@
     ambPop.setAttribute('aria-label', 'Suara Latar Fokus');
     ambPop.hidden = true;
     ambPop.innerHTML = `
+      <div class="nm-afx-tabs" role="tablist" aria-label="Mode Efek Audio">
+        <button type="button" class="nm-afx-tab" role="tab" aria-selected="false" data-afx-tab="eq">Equalizer</button>
+        <button type="button" class="nm-afx-tab is-active" role="tab" aria-selected="true" data-afx-tab="amb">Suara Latar</button>
+      </div>
       <div class="nm-amb-head">
         <div>
           <strong class="nm-amb-title">Suara Latar Fokus</strong>
@@ -8999,6 +9007,11 @@
         <span class="nm-amb-vol-val" id="nmAmbVolVal">35%</span>
       </div>`;
     document.body.appendChild(ambPop);
+    ambPop.querySelector('[data-afx-tab="eq"]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleAmbiencePop(false);
+      toggleEqPopover(true);
+    });
 
     const grid = $('#nmAmbGrid');
     const volSlider = $('#nmAmbVol');
@@ -9011,6 +9024,9 @@
       if (ambBtn) {
         ambBtn.classList.toggle('is-amb-active', isOn);
         ambBtn.setAttribute('aria-pressed', String(isOn));
+      }
+      if (eqBtn) {
+        eqBtn.classList.toggle('is-eq-active', Boolean(P.eqEnabled || isOn));
       }
       if (offBtn) offBtn.hidden = !isOn;
       const pct = Math.round((st.volume || 0.35) * 100);
