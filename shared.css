@@ -17646,3 +17646,583 @@ html.is-offline .live-dot {
   background: #6b7280;
   box-shadow: none;
 }
+
+/* =========================================================
+   Topbar Dengar Bareng Popover, Global Party Strip,
+   Beranda Live Listeners Cards & Unread Badge (v7.42)
+   ========================================================= */
+.nm-party-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.nm-party-btn {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+}
+
+.nm-party-btn.is-party-joined {
+  border-color: rgba(34, 197, 94, 0.5);
+  background: rgba(34, 197, 94, 0.12);
+  color: #4ade80;
+}
+
+.nm-party-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: #22c55e;
+  color: #052e16;
+  font-size: 0.66rem;
+  font-weight: 800;
+  line-height: 17px;
+  text-align: center;
+  border: 1.5px solid var(--bg);
+}
+
+.nm-party-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(350px, calc(100vw - 24px));
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-control);
+  border-radius: 10px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+  z-index: 220;
+  overflow: hidden;
+}
+
+.nm-party-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.nm-party-pop-head strong {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.nm-party-pop-head span {
+  display: block;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.nm-party-pop-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 1.05rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.nm-party-pop-close:hover {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.nm-party-pop-active {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  background: rgba(34, 197, 94, 0.1);
+  border-bottom: 1px solid rgba(34, 197, 94, 0.24);
+}
+
+.nm-ppa-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.nm-ppa-copy {
+  min-width: 0;
+}
+
+.nm-ppa-copy strong {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nm-ppa-copy span {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nm-ppa-btns {
+  display: flex;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.nm-party-pop-list {
+  max-height: 310px;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.nm-party-sec-lbl {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 6px 6px 4px;
+}
+
+.nm-party-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.nm-party-row:hover {
+  background: var(--surface);
+}
+
+.nm-party-row.is-joined {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.nm-party-av {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--surface-hover);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text);
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+.nm-party-av img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+.nm-party-av .fr-online-dot {
+  right: -2px;
+  bottom: -2px;
+  width: 10px;
+  height: 10px;
+}
+
+.nm-party-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.nm-party-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nm-party-name {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nm-party-tag {
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--surface-hover);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.nm-party-tag.is-friend {
+  background: var(--accent-soft);
+  color: var(--lime);
+}
+
+.nm-party-track {
+  display: block;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+}
+
+.nm-party-join-btn {
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-control);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.nm-party-join-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--lime);
+}
+
+.nm-party-join-btn.is-active {
+  background: var(--lime);
+  border-color: var(--lime);
+  color: var(--lime-ink);
+}
+
+.nm-party-empty {
+  padding: 20px 14px;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.nm-party-pop-foot {
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+  text-align: right;
+}
+
+.nm-party-pop-foot a {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--lime);
+}
+
+.nm-party-pop-foot a:hover {
+  text-decoration: underline;
+}
+
+/* Global Listening Party Strip (docked slimly above bottom player only when active) */
+.nm-global-party-bar {
+  position: fixed;
+  left: var(--rail-w, 248px);
+  right: 0;
+  bottom: var(--player-h, 86px);
+  z-index: 95;
+  height: 36px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--bg-elevated);
+  border-top: 1px solid rgba(34, 197, 94, 0.35);
+  border-bottom: 1px solid var(--border);
+}
+
+.nm-global-party-bar[hidden] {
+  display: none !important;
+}
+
+body.nm-rail-autohide .nm-global-party-bar {
+  left: 72px;
+}
+
+.nm-gpb-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.nm-gpb-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.22);
+  flex-shrink: 0;
+}
+
+.nm-global-party-bar.is-paused .nm-gpb-dot {
+  background: #f59e0b;
+  box-shadow: none;
+}
+
+.nm-gpb-text {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nm-gpb-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.nm-gpb-btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nm-gpb-btn:hover {
+  background: var(--surface-hover);
+}
+
+.nm-gpb-btn--leave {
+  border-color: rgba(244, 63, 94, 0.35);
+  color: #fda4af;
+}
+
+/* Beranda "{Teman} juga mendengarkan" Live Cards */
+.nm-live-carousel {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+
+.nm-live-card {
+  flex: 0 0 246px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  transition: border-color 150ms ease, background 150ms ease, transform 150ms ease;
+}
+
+.nm-live-card:hover {
+  border-color: var(--border-control);
+  background: var(--surface);
+  transform: translateY(-1px);
+}
+
+.nm-live-card.is-joined {
+  border-color: rgba(34, 197, 94, 0.55);
+  background: rgba(34, 197, 94, 0.08);
+}
+
+.nm-live-card-user {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.nm-live-av {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--surface-hover);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text);
+  flex-shrink: 0;
+}
+
+.nm-live-av img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+.nm-live-av .fr-online-dot {
+  right: -2px;
+  bottom: -2px;
+  width: 9px;
+  height: 9px;
+}
+
+.nm-live-uinfo {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+}
+
+.nm-live-uname {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nm-live-utag {
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--surface-hover);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.nm-live-utag.is-friend {
+  background: var(--accent-soft);
+  color: var(--lime);
+}
+
+.nm-live-card-track {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.nm-live-cover {
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.nm-live-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.nm-live-tmeta {
+  min-width: 0;
+  flex: 1;
+}
+
+.nm-live-ttitle {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nm-live-tartist {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nm-live-join-btn {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-control);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.nm-live-join-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--lime);
+}
+
+.nm-live-join-btn.is-active {
+  background: var(--lime);
+  border-color: var(--lime);
+  color: var(--lime-ink);
+}
+
+/* Sidebar Unread Chat Badge */
+.nm-nav-unread {
+  margin-left: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: #ef4444;
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* Background Tab Battery Optimization */
+html.nm-tab-hidden *,
+html.nm-tab-hidden *::before,
+html.nm-tab-hidden *::after {
+  animation-play-state: paused !important;
+}
+
+@media (max-width: 860px) {
+  .nm-global-party-bar {
+    left: 0;
+    bottom: calc(var(--player-h, 76px) + 56px);
+  }
+  .nm-live-card {
+    flex: 0 0 226px;
+  }
+}

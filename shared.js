@@ -1248,6 +1248,26 @@
         <div class="nm-offline-pill" id="nmOfflineBadge" role="status" aria-live="polite" hidden>
           ${I.wifiOff}<span>Mode Offline</span>
         </div>
+        <div class="nm-party-wrap" id="nmPartyWrap">
+          <button type="button" class="icon-control nm-party-btn" id="nmPartyBtn" aria-label="Dengar Bareng" aria-expanded="false" aria-controls="nmPartyPop" title="Dengar Bareng · Teman & Komunitas">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path class="s" d="M3 18v-6a9 9 0 0 1 18 0v6"/><path class="s" d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+            <span class="nm-party-badge" id="nmPartyBadge" hidden>0</span>
+          </button>
+          <div class="nm-party-pop" id="nmPartyPop" role="dialog" aria-label="Dengar Bareng" hidden>
+            <div class="nm-party-pop-head">
+              <div>
+                <strong>Dengar Bareng</strong>
+                <span id="nmPartyPopSub">Teman &amp; pendengar aktif</span>
+              </div>
+              <button type="button" class="nm-party-pop-close" id="nmPartyPopClose" aria-label="Tutup">&times;</button>
+            </div>
+            <div class="nm-party-pop-active" id="nmPartyPopActive" hidden></div>
+            <div class="nm-party-pop-list" id="nmPartyPopList"></div>
+            <div class="nm-party-pop-foot">
+              <a href="/teman" id="nmPartyOpenFriends">Buka halaman Teman →</a>
+            </div>
+          </div>
+        </div>
         <div class="topbar-actions" id="nmAuthArea">
           <button type="button" class="icon-control mobile-search-toggle" id="nmMobileSearch" aria-expanded="false" aria-controls="nmSearchForm" aria-label="Buka pencarian">${I.search}</button>
           <button type="button" class="btn btn-ghost" data-auth-mode="login">Masuk</button>
@@ -1277,6 +1297,16 @@
   document.body.insertAdjacentHTML(
     'beforeend',
     `<div class="nm-route-bar" id="nmRouteBar" aria-hidden="true"></div>
+    <div class="nm-global-party-bar" id="nmGlobalPartyBar" hidden>
+      <div class="nm-gpb-left">
+        <span class="nm-gpb-dot" aria-hidden="true"></span>
+        <span class="nm-gpb-text" id="nmGlobalPartyText">Dengar Bareng</span>
+      </div>
+      <div class="nm-gpb-actions">
+        <button type="button" class="nm-gpb-btn" id="nmGlobalPartyResync">Resync</button>
+        <button type="button" class="nm-gpb-btn nm-gpb-btn--leave" id="nmGlobalPartyLeave">Keluar</button>
+      </div>
+    </div>
     <section class="player" id="nmPlayer" aria-label="Pemutar musik">
       <div class="player-edge-progress" aria-hidden="true"><div class="player-edge-progress-fill" id="nmEdgeProg"></div></div>
       <div class="player-now">
@@ -10683,12 +10713,16 @@
       if (Date.now() < partySyncLockUntil) return;
       if (!ws || ws.readyState !== WebSocket.OPEN) return;
       const np = NM.getNowPlaying ? NM.getNowPlaying() : null;
+      const prof = loadProfile ? loadProfile() : {};
       send({
         type: 'presence',
         playing: Boolean(np?.playing && np?.track?.t),
         track: np?.track?.t ? np.track : null,
         pos: Number(np?.pos) || 0,
-        playbackRate: Number(np?.playbackRate) || 1
+        playbackRate: Number(np?.playbackRate) || 1,
+        name: prof.name || S.user || '',
+        handle: prof.handle || '',
+        avatar: prof.avatar || ''
       });
     }
 
@@ -10844,13 +10878,21 @@
       setPartyHost: (key, name = '') => {
         partyHostKey = String(key || '');
         partyHostName = String(name || '');
-        if (partyHostKey) subscribe([partyHostKey]);
+        if (partyHostKey) {
+          subscribe([partyHostKey]);
+          send({ type: 'party:watch', hostKey: partyHostKey });
+        }
+        document.dispatchEvent(new CustomEvent('nm:party-change', { detail: { key: partyHostKey, name: partyHostName } }));
       },
       getPartyHost: () => ({ key: partyHostKey, name: partyHostName }),
       clearPartyHost: () => {
         partyHostKey = '';
         partyHostName = '';
+        send({ type: 'party:watch', hostKey: '' });
+        document.dispatchEvent(new CustomEvent('nm:party-change', { detail: { key: '', name: '' } }));
       },
+      getListeners: () => getCombinedListeners(),
+      refreshListeners: () => requestCommunityList(),
       syncPartyHost,
       onMessage: (fn) => {
         if (typeof fn === 'function') msgListeners.add(fn);
@@ -10973,6 +11015,328 @@
       }
     }, { passive: true });
     document.addEventListener('nm:route', stopAnim);
+  })();
+
+
+  /* ---------- Topbar Dengar Bareng Popover, Global Party Strip, Unread Chat, Auto-Resume, Mobile Swipe & Battery Opt (v7.42) ---------- */
+  (function initGlobalPartyAndComfort() {
+    if (window.__nmGlobalPartyUiBound) return;
+    window.__nmGlobalPartyUiBound = true;
+
+    const partyBtn = document.getElementById('nmPartyBtn');
+    const partyBadge = document.getElementById('nmPartyBadge');
+    const partyPop = document.getElementById('nmPartyPop');
+    const partyPopClose = document.getElementById('nmPartyPopClose');
+    const partyPopActive = document.getElementById('nmPartyPopActive');
+    const partyPopList = document.getElementById('nmPartyPopList');
+    const partyPopSub = document.getElementById('nmPartyPopSub');
+    const gPartyBar = document.getElementById('nmGlobalPartyBar');
+    const gPartyText = document.getElementById('nmGlobalPartyText');
+    const gPartyResync = document.getElementById('nmGlobalPartyResync');
+    const gPartyLeave = document.getElementById('nmGlobalPartyLeave');
+
+    function joinListenerParty(item) {
+      if (!item || !item.userKey || !item.track?.t) return;
+      NM.rt?.setPartyHost?.(item.userKey, item.name || 'Teman');
+      const pres = NM.rt?.getPresence?.(item.userKey);
+      if (pres && pres.track?.t) {
+        NM.rt?.syncPartyHost?.(true);
+      } else {
+        const expectedPos = Number(item.pos) || 0;
+        if (typeof NM.playAt === 'function') {
+          NM.playAt([item.track], 0, `Listening Party · ${item.name}`, expectedPos, Boolean(item.playing));
+        } else {
+          NM.play([item.track], 0, `Listening Party · ${item.name}`);
+        }
+      }
+      toast(`Bergabung ke Dengar Bareng ${item.name}.`);
+      renderPartyUi();
+    }
+
+    function renderGlobalPartyBar() {
+      if (!gPartyBar) return;
+      const host = NM.rt?.getPartyHost?.() || { key: '', name: '' };
+      if (!host.key) {
+        gPartyBar.hidden = true;
+        document.body.classList.remove('has-global-party');
+        return;
+      }
+      const pres = NM.rt?.getPresence?.(host.key);
+      const tr = pres?.track;
+      const isPlaying = Boolean(pres?.playing && tr?.t);
+      gPartyBar.hidden = false;
+      document.body.classList.add('has-global-party');
+      gPartyBar.classList.toggle('is-paused', !isPlaying);
+      if (gPartyText) {
+        gPartyText.textContent = tr?.t
+          ? `Dengar Bareng ${host.name || 'Teman'} · ${isPlaying ? 'Tersinkron' : 'Dijeda'} · ${tr.t}`
+          : `Dengar Bareng ${host.name || 'Teman'} · Menunggu lagu...`;
+      }
+    }
+
+    function renderPartyUi() {
+      const listeners = NM.rt?.getListeners?.() || [];
+      const host = NM.rt?.getPartyHost?.() || { key: '', name: '' };
+      const count = listeners.length;
+
+      if (partyBadge) {
+        partyBadge.textContent = count > 9 ? '9+' : String(count);
+        partyBadge.hidden = count === 0;
+      }
+      partyBtn?.classList.toggle('is-party-joined', Boolean(host.key));
+      renderGlobalPartyBar();
+
+      if (!partyPop || partyPop.hidden) return;
+
+      if (partyPopSub) {
+        const fCount = listeners.filter((x) => x.isFriend).length;
+        partyPopSub.textContent = count
+          ? `${fCount ? `${fCount} teman · ` : ''}${count} sedang mendengarkan`
+          : 'Belum ada yang memutar lagu sekarang';
+      }
+
+      if (partyPopActive) {
+        if (host.key) {
+          partyPopActive.hidden = false;
+          const pres = NM.rt?.getPresence?.(host.key);
+          const tr = pres?.track;
+          partyPopActive.innerHTML = `
+            <div class="nm-ppa-info">
+              <span class="nm-gpb-dot" aria-hidden="true"></span>
+              <div class="nm-ppa-copy">
+                <strong>Dengar Bareng ${esc(host.name || 'Teman')}</strong>
+                <span>${tr?.t ? esc(`${tr.t}${tr.a ? ' — ' + tr.a : ''}`) : 'Menunggu lagu...'}</span>
+              </div>
+            </div>
+            <div class="nm-ppa-btns">
+              <button type="button" class="nm-gpb-btn" data-ppa="resync">Resync</button>
+              <button type="button" class="nm-gpb-btn nm-gpb-btn--leave" data-ppa="leave">Keluar</button>
+            </div>`;
+          partyPopActive.querySelector('[data-ppa="resync"]')?.addEventListener('click', () => {
+            NM.rt?.syncPartyHost?.(true);
+            toast('Posisi lagu disinkronkan ulang.');
+          });
+          partyPopActive.querySelector('[data-ppa="leave"]')?.addEventListener('click', () => {
+            NM.rt?.clearPartyHost?.();
+            toast('Keluar dari Dengar Bareng.');
+            renderPartyUi();
+          });
+        } else {
+          partyPopActive.hidden = true;
+          partyPopActive.innerHTML = '';
+        }
+      }
+
+      if (!partyPopList) return;
+      if (!listeners.length) {
+        partyPopList.innerHTML = `
+          <div class="nm-party-empty">
+            Belum ada teman atau pengguna lain yang sedang memutar lagu saat ini.
+          </div>`;
+        return;
+      }
+
+      const friendsGroup = listeners.filter((x) => x.isFriend);
+      const commGroup = listeners.filter((x) => !x.isFriend);
+
+      const renderRow = (item) => {
+        const active = host.key === item.userKey;
+        const init = (item.name || 'U')[0].toUpperCase();
+        const av = item.avatar
+          ? `<img src="${esc(item.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+          : `<span>${esc(init)}</span>`;
+        return `
+          <div class="nm-party-row${active ? ' is-joined' : ''}">
+            <div class="nm-party-av">
+              ${av}
+              <span class="fr-online-dot" aria-hidden="true"></span>
+            </div>
+            <div class="nm-party-meta">
+              <div class="nm-party-name-row">
+                <strong class="nm-party-name">${esc(item.name)}</strong>
+                <span class="nm-party-tag${item.isFriend ? ' is-friend' : ''}">${item.isFriend ? 'Teman' : 'Komunitas'}</span>
+              </div>
+              <span class="nm-party-track">${esc(item.track.t)}${item.track.a ? ` · ${esc(item.track.a)}` : ''}</span>
+            </div>
+            <button type="button" class="nm-party-join-btn${active ? ' is-active' : ''}" data-join-uk="${esc(item.userKey)}">
+              ${active ? 'Tersinkron' : 'Ikut Putar'}
+            </button>
+          </div>`;
+      };
+
+      let html = '';
+      if (friendsGroup.length) {
+        html += `<div class="nm-party-sec-lbl">Teman Kamu</div>` + friendsGroup.map(renderRow).join('');
+      }
+      if (commGroup.length) {
+        html += `<div class="nm-party-sec-lbl">Pendengar Lainnya</div>` + commGroup.map(renderRow).join('');
+      }
+      partyPopList.innerHTML = html;
+
+      partyPopList.querySelectorAll('[data-join-uk]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const uk = btn.dataset.joinUk;
+          if (host.key === uk) {
+            NM.rt?.clearPartyHost?.();
+            toast('Keluar dari Dengar Bareng.');
+            renderPartyUi();
+          } else {
+            const target = listeners.find((x) => x.userKey === uk);
+            if (target) joinListenerParty(target);
+          }
+        });
+      });
+    }
+
+    function togglePartyPop(force) {
+      if (!partyPop || !partyBtn) return;
+      const open = typeof force === 'boolean' ? force : partyPop.hidden;
+      partyPop.hidden = !open;
+      partyBtn.setAttribute('aria-expanded', String(open));
+      if (open) {
+        NM.rt?.refreshListeners?.();
+        renderPartyUi();
+      }
+    }
+
+    partyBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      togglePartyPop();
+    });
+    partyPopClose?.addEventListener('click', () => togglePartyPop(false));
+    document.addEventListener('click', (e) => {
+      if (partyPop && !partyPop.hidden && !partyPop.contains(e.target) && !partyBtn?.contains(e.target)) {
+        togglePartyPop(false);
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && partyPop && !partyPop.hidden) togglePartyPop(false);
+    });
+
+    gPartyResync?.addEventListener('click', () => {
+      NM.rt?.syncPartyHost?.(true);
+      toast('Posisi lagu disinkronkan ulang.');
+    });
+    gPartyLeave?.addEventListener('click', () => {
+      NM.rt?.clearPartyHost?.();
+      toast('Keluar dari Dengar Bareng.');
+      renderPartyUi();
+    });
+
+    document.addEventListener('nm:listeners-update', renderPartyUi);
+    document.addEventListener('nm:party-change', renderPartyUi);
+    NM.joinListenerParty = joinListenerParty;
+
+    // --- Global Unread Chat Badge + Toast when NOT on /teman ---
+    let unreadChatCount = 0;
+    function updateFriendsUnreadBadge() {
+      const link = document.querySelector('#nmRail a[href="/teman"], .mobile-nav a[href="/teman"]');
+      if (!link) return;
+      let badge = link.querySelector('.nm-nav-unread');
+      if (unreadChatCount > 0) {
+        if (!badge) {
+          badge = document.createElement('span');
+          badge.className = 'nm-nav-unread';
+          link.appendChild(badge);
+        }
+        badge.textContent = unreadChatCount > 9 ? '9+' : String(unreadChatCount);
+      } else if (badge) {
+        badge.remove();
+      }
+    }
+
+    NM.rt?.onMessage?.((msg) => {
+      if (msg?.type === 'chat:message' && msg.message) {
+        const onFriends = document.body.dataset.page === 'friends';
+        if (!onFriends) {
+          unreadChatCount += 1;
+          updateFriendsUnreadBadge();
+          const sender = msg.message.fromName || msg.message.senderName || 'Teman';
+          const txt = String(msg.message.text || (msg.message.track ? `Berbagi lagu: ${msg.message.track.t}` : 'Pesan baru')).slice(0, 60);
+          toast(`${sender}: ${txt}`);
+        }
+      }
+    });
+
+    document.addEventListener('nm:route', () => {
+      if (document.body.dataset.page === 'friends') {
+        unreadChatCount = 0;
+        updateFriendsUnreadBadge();
+      }
+      renderGlobalPartyBar();
+    });
+
+    // --- Auto-Resume Last Playback Position ---
+    const RESUME_KEY = 'nm-resume-pos-v1';
+    let lastSavedPos = 0;
+    let resumeApplied = false;
+
+    function persistResumePos() {
+      try {
+        const np = NM.getNowPlaying ? NM.getNowPlaying() : null;
+        if (!np?.track?.id && !np?.track?.t) return;
+        const pos = Number(np.pos) || 0;
+        if (pos < 3) return;
+        if (Math.abs(pos - lastSavedPos) < 2) return;
+        lastSavedPos = pos;
+        localStorage.setItem(RESUME_KEY, JSON.stringify({
+          id: np.track.id || '',
+          t: np.track.t || '',
+          pos: Math.floor(pos),
+          ts: Date.now()
+        }));
+      } catch {}
+    }
+
+    setInterval(() => {
+      const np = NM.getNowPlaying ? NM.getNowPlaying() : null;
+      if (np?.playing) persistResumePos();
+    }, 4000);
+    window.addEventListener('pagehide', persistResumePos);
+    document.addEventListener('nm:player-state', (e) => {
+      if (e.detail?.reason === 'pause') persistResumePos();
+      if (!resumeApplied && e.detail?.reason === 'playing') {
+        resumeApplied = true;
+        try {
+          const saved = JSON.parse(localStorage.getItem(RESUME_KEY) || 'null');
+          const np = NM.getNowPlaying ? NM.getNowPlaying() : null;
+          if (saved && np?.track && saved.pos > 4 && (np.pos || 0) < 2 && Date.now() - (saved.ts || 0) < 7 * 86400000) {
+            const same = (saved.id && np.track.id && saved.id === np.track.id) || (!saved.id && saved.t === np.track.t);
+            if (same) NM.seekTo?.(saved.pos);
+          }
+        } catch {}
+      }
+    });
+
+    // --- Mobile Mini Player Swipe Left/Right to Skip Track ---
+    const playerEl = document.getElementById('nmPlayer');
+    if (playerEl) {
+      let sx = 0, sy = 0, tracking = false;
+      playerEl.addEventListener('touchstart', (e) => {
+        if (window.innerWidth > 860 || e.touches.length !== 1) return;
+        if (e.target.closest('input, button, a, .seek-wrap')) return;
+        sx = e.touches[0].clientX;
+        sy = e.touches[0].clientY;
+        tracking = true;
+      }, { passive: true });
+      playerEl.addEventListener('touchend', (e) => {
+        if (!tracking || !e.changedTouches.length) return;
+        tracking = false;
+        const dx = e.changedTouches[0].clientX - sx;
+        const dy = e.changedTouches[0].clientY - sy;
+        if (Math.abs(dx) >= 56 && Math.abs(dy) < 36) {
+          if (dx < 0) NM.next?.();
+          else NM.prev?.();
+        }
+      }, { passive: true });
+    }
+
+    // --- Background Tab Battery & CPU Optimization ---
+    const syncTabHidden = () => {
+      document.documentElement.classList.toggle('nm-tab-hidden', Boolean(document.hidden));
+    };
+    document.addEventListener('visibilitychange', syncTabHidden);
+    syncTabHidden();
   })();
 
 })();

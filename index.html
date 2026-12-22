@@ -197,6 +197,20 @@
           </div>
         </section>
 
+        <!-- LIVE LISTENERS SHELF (TEMAN & KOMUNITAS) -->
+        <section class="content-section nm-live-shelf" id="nmHomeLiveSection" aria-labelledby="nmHomeLiveHeading" hidden>
+          <div class="section-header">
+            <div>
+              <h2 class="section-title" id="nmHomeLiveHeading">Sedang Didengarkan</h2>
+              <p class="section-sub" id="nmHomeLiveSub">Teman &amp; pendengar lain di NeyhraMusic — klik Ikut Putar untuk sinkron langsung</p>
+            </div>
+            <a class="shelf-more-link" href="/teman">Buka Teman</a>
+          </div>
+          <div class="shelf-carousel-wrap" id="nmHomeLiveWrap" data-carousel-wrap>
+            <div class="shelf-carousel nm-live-carousel" id="nmHomeLiveList" data-carousel-track></div>
+          </div>
+        </section>
+
         <!-- ADDITIONAL LIVE SHELVES FROM YOUTUBE MUSIC -->
         <div id="extraShelves"></div>
 
@@ -428,6 +442,93 @@
         }
         return { foundTracks, foundCards };
       }
+
+      /* ---------- Rak "{Teman} juga mendengarkan" (Prioritas Teman + Komunitas) ---------- */
+      const liveSectionEl = document.getElementById('nmHomeLiveSection');
+      const liveHeadingEl = document.getElementById('nmHomeLiveHeading');
+      const liveSubEl = document.getElementById('nmHomeLiveSub');
+      const liveListEl = document.getElementById('nmHomeLiveList');
+
+      function renderHomeLiveListeners() {
+        if (!liveSectionEl || !liveListEl) return;
+        const listeners = (NM.rt?.getListeners?.() || []).slice(0, 12);
+        if (!listeners.length || activeFeed !== 'home' || searchQuery) {
+          liveSectionEl.hidden = true;
+          return;
+        }
+        const host = NM.rt?.getPartyHost?.() || { key: '' };
+        const friends = listeners.filter((x) => x.isFriend);
+        if (friends.length >= 1) {
+          const first = friends[0].name;
+          liveHeadingEl.textContent = listeners.length > 1
+            ? `${first} & ${listeners.length - 1} lainnya juga mendengarkan`
+            : `${first} juga mendengarkan`;
+          liveSubEl.textContent = friends.length < listeners.length
+            ? `${friends.length} teman dan ${listeners.length - friends.length} pendengar komunitas sedang aktif`
+            : `${friends.length} temanmu sedang memutar lagu sekarang`;
+        } else {
+          liveHeadingEl.textContent = 'Sedang Didengarkan di NeyhraMusic';
+          liveSubEl.textContent = `${listeners.length} pengguna lain sedang memutar lagu — klik Ikut Putar untuk gabung`;
+        }
+
+        liveListEl.innerHTML = listeners.map((item) => {
+          const active = host.key === item.userKey;
+          const init = (item.name || 'U')[0].toUpperCase();
+          const avHtml = item.avatar
+            ? `<img src="${NM.esc(item.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+            : `<span>${NM.esc(init)}</span>`;
+          const cover = item.track?.img
+            ? `<img src="${NM.esc(item.track.img)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+            : `<span class="nm-live-cover-ph">♪</span>`;
+          return `
+            <article class="nm-live-card${active ? ' is-joined' : ''}">
+              <div class="nm-live-card-user">
+                <div class="nm-live-av">
+                  ${avHtml}
+                  <span class="fr-online-dot" aria-hidden="true"></span>
+                </div>
+                <div class="nm-live-uinfo">
+                  <strong class="nm-live-uname">${NM.esc(item.name)}</strong>
+                  <span class="nm-live-utag${item.isFriend ? ' is-friend' : ''}">${item.isFriend ? 'Teman' : 'Komunitas'}</span>
+                </div>
+              </div>
+              <div class="nm-live-card-track">
+                <div class="nm-live-cover">${cover}</div>
+                <div class="nm-live-tmeta">
+                  <div class="nm-live-ttitle">${NM.esc(item.track.t)}</div>
+                  <div class="nm-live-tartist">${NM.esc(item.track.a || 'Artis')}</div>
+                </div>
+              </div>
+              <button type="button" class="nm-live-join-btn${active ? ' is-active' : ''}" data-live-join="${NM.esc(item.userKey)}">
+                ${active ? 'Tersinkron' : 'Ikut Putar'}
+              </button>
+            </article>`;
+        }).join('');
+
+        liveListEl.querySelectorAll('[data-live-join]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const uk = btn.dataset.liveJoin;
+            const curHost = NM.rt?.getPartyHost?.() || { key: '' };
+            if (curHost.key === uk) {
+              NM.rt?.clearPartyHost?.();
+              NM.toast?.('Keluar dari Dengar Bareng.');
+              renderHomeLiveListeners();
+            } else {
+              const target = listeners.find((x) => x.userKey === uk);
+              if (target) NM.joinListenerParty?.(target);
+            }
+          });
+        });
+
+        liveSectionEl.hidden = false;
+      }
+
+      document.addEventListener('nm:listeners-update', renderHomeLiveListeners);
+      document.addEventListener('nm:party-change', renderHomeLiveListeners);
+      setTimeout(() => {
+        NM.rt?.refreshListeners?.();
+        renderHomeLiveListeners();
+      }, 600);
 
       function renderExtraShelves(shelves = []) {
         if (!extraShelvesEl) return;
