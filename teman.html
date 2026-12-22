@@ -2854,28 +2854,15 @@
         } catch {}
       });
 
-      /* ---------- Real-Time WebSocket Client (Pterodactyl Hub) ---------- */
+      /* ---------- Real-Time WebSocket Client (Synced via Global NM.rt) ---------- */
       function sendWs(obj) {
-        if (ws && ws.readyState === WebSocket.OPEN) {
-          try { ws.send(JSON.stringify(obj)); } catch {}
-        }
-      }
-
-      let partySyncLockUntil = 0;
-
-      function calcHostExpectedPos(pres) {
-        if (!pres) return 0;
-        const base = Number(pres.pos) || 0;
-        if (!pres.playing) return Math.max(0, base);
-        const rate = Number(pres.playbackRate) || 1;
-        const elapsed = Math.max(0, (Date.now() - (Number(pres.updatedAt) || Date.now())) / 1000);
-        const raw = base + Math.min(elapsed, 180) * rate;
-        const maxDur = Number(pres.track?.d) || 0;
-        return maxDur > 2 ? Math.min(raw, maxDur - 1) : Math.max(0, raw);
+        if (NM.rt) return NM.rt.send(obj);
       }
 
       function renderPartyBar() {
         if (!partyBar) return;
+        const activeHost = NM.rt?.getPartyHost?.() || { key: state.partyHostKey, name: '' };
+        if (activeHost.key && !state.partyHostKey) state.partyHostKey = activeHost.key;
         const host = state.partyHostKey ? state.friends.find((x) => x.userKey === state.partyHostKey) : null;
         if (!host) {
           partyBar.hidden = true;
@@ -2905,36 +2892,8 @@
 
       function syncToPartyHost(host, forceSeek = false) {
         if (!host || !host.presence) return;
-        const pres = host.presence;
-        const hostTrack = pres.track;
-        if (!hostTrack?.t) {
-          renderPartyBar();
-          return;
-        }
-        const expectedPos = calcHostExpectedPos(pres);
-        const np = NM.getNowPlaying ? NM.getNowPlaying() : null;
-        const sameTrack = Boolean(
-          np?.track &&
-          ((hostTrack.id && np.track.id && hostTrack.id === np.track.id) ||
-            (!hostTrack.id && np.track.t === hostTrack.t))
-        );
-        partySyncLockUntil = Date.now() + 450;
-        if (!sameTrack) {
-          if (typeof NM.playAt === 'function') {
-            NM.playAt([hostTrack], 0, `Listening Party · ${host.name}`, expectedPos, Boolean(pres.playing));
-          } else {
-            NM.play([hostTrack], 0, `Listening Party · ${host.name}`);
-            if (expectedPos > 0.5) NM.seekTo?.(expectedPos);
-          }
-        } else {
-          const drift = Math.abs((np?.pos || 0) - expectedPos);
-          if (forceSeek || drift > 1.0) {
-            NM.seekTo?.(expectedPos);
-          }
-          if (typeof NM.setPlaying === 'function') {
-            NM.setPlaying(Boolean(pres.playing));
-          }
-        }
+        NM.rt?.setPartyHost?.(host.userKey, host.name);
+        NM.rt?.syncPartyHost?.(forceSeek);
         renderPartyBar();
       }
 
@@ -2945,6 +2904,7 @@
           return;
         }
         state.partyHostKey = f.userKey;
+        NM.rt?.setPartyHost?.(f.userKey, f.name);
         syncToPartyHost(f, true);
         NM.toast?.(`Bergabung ke Listening Party bareng ${f.name}.`);
       }
@@ -2953,27 +2913,14 @@
         if (!state.partyHostKey) return;
         const host = state.friends.find((x) => x.userKey === state.partyHostKey);
         state.partyHostKey = '';
+        NM.rt?.clearPartyHost?.();
         renderPartyBar();
         if (!silent) NM.toast?.(`Keluar dari Listening Party${host ? ` ${host.name}` : ''}.`);
       }
 
       function pushMyPresence() {
-        if (Date.now() < partySyncLockUntil) return;
-        const np = NM.getNowPlaying ? NM.getNowPlaying() : null;
-        sendWs({
-          type: 'presence',
-          playing: Boolean(np?.playing && np?.track?.t),
-          track: np?.track?.t ? np.track : null,
-          pos: Number(np?.pos) || 0,
-          playbackRate: Number(np?.playbackRate) || 1
-        });
+        NM.rt?.pushPresence?.();
       }
-
-      setInterval(() => {
-        if (!wsConnected || document.hidden || !document.body.contains(shellEl)) return;
-        const np = NM.getNowPlaying ? NM.getNowPlaying() : null;
-        if (np?.playing && np?.track?.t) pushMyPresence();
-      }, 12000);
 
       function sendTyping(on) {
         if (!state.activeFriendKey) return;
@@ -3004,126 +2951,110 @@
         }, 4000);
       }
 
-      async function connectRealtime() {
-        clearTimeout(wsRetryTimer);
+      function applyRtStatus(st) {
         if (!document.body.contains(shellEl)) return;
-        setWsBadge('connecting', 'Menghubungkan');
-        try {
-          const tok = await apiFetch('/api/friends/ws-token');
-          if (!tok.wsUrl || !tok.token) {
-            setWsBadge('polling', 'Mode Standar');
-            startFallbackPolling();
-            return;
-          }
-          const url = `${tok.wsUrl}?token=${encodeURIComponent(tok.token)}`;
-          ws = new WebSocket(url);
-
-          ws.addEventListener('open', () => {
-            wsConnected = true;
-            stopFallbackPolling();
-            setWsBadge('live', 'Real-Time');
-            sendWs({ type: 'subscribe', friends: state.friends.map((f) => f.userKey) });
-            pushMyPresence();
-          });
-
-          ws.addEventListener('message', (ev) => {
-            let msg;
-            try { msg = JSON.parse(ev.data); } catch { return; }
-            if (!msg || !msg.type) return;
-
-            if (msg.type === 'presence:snapshot' && msg.presence) {
-              state.friends.forEach((f) => {
-                if (msg.presence[f.userKey]) f.presence = msg.presence[f.userKey];
-              });
-              renderNotesStrip();
-              renderList();
-              renderPeerHeader();
-              if (state.partyHostKey) {
-                const h = state.friends.find((x) => x.userKey === state.partyHostKey);
-                if (h) syncToPartyHost(h, true);
-              }
-            } else if (msg.type === 'presence:update') {
-              const f = state.friends.find((x) => x.userKey === msg.userKey);
-              if (f) {
-                f.presence = {
-                  online: Boolean(msg.online),
-                  lastSeen: msg.lastSeen || Date.now(),
-                  playing: Boolean(msg.playing),
-                  track: msg.track || null,
-                  pos: Number(msg.pos) || 0,
-                  playbackRate: Number(msg.playbackRate) || 1,
-                  updatedAt: Number(msg.updatedAt) || Date.now()
-                };
-                if (state.partyHostKey && f.userKey === state.partyHostKey) {
-                  if (!f.presence.online) {
-                    renderPartyBar();
-                  } else {
-                    syncToPartyHost(f, false);
-                  }
-                }
-                if (msg.playing && msg.track?.t) {
-                  f.lastActivity = {
-                    id: msg.track.id || '',
-                    t: msg.track.t,
-                    a: msg.track.a || '',
-                    img: msg.track.img || '',
-                    d: msg.track.d || 0,
-                    playedAt: Date.now()
-                  };
-                }
-                renderNotesStrip();
-                renderList();
-                if (state.activeFriendKey === f.userKey) renderPeerHeader();
-              }
-            } else if (msg.type === 'chat:message' && msg.message) {
-              appendIncomingMessage(msg.message);
-            } else if (msg.type === 'chat:delete' && Array.isArray(msg.messageIds)) {
-              applyDeletedMessages(msg.messageIds);
-            } else if (msg.type === 'chat:react' && msg.messageId) {
-              const targetMsg = state.messages.find((x) => x.id === msg.messageId);
-              if (targetMsg) {
-                targetMsg.reactions = msg.reactions || {};
-                renderMessages(false);
-              }
-            } else if (msg.type === 'chat:seen') {
-              if (state.activeFriendKey === msg.byKey) {
-                state.messages.forEach((m) => {
-                  if (m.fromKey === state.me?.userKey && !m.seenAt) m.seenAt = msg.seenAt || Date.now();
-                });
-                renderMessages(false);
-              }
-            } else if (msg.type === 'chat:typing') {
-              if (msg.fromKey === state.activeFriendKey) {
-                const f = getActiveFriend();
-                typingText.textContent = `${f?.name || 'Teman'} sedang mengetik...`;
-                typingRow.hidden = !msg.typing;
-              }
-            } else if (msg.type === 'social:follow' || msg.type === 'social:unfollow') {
-              loadOverview();
-            } else if (msg.type === 'social:note') {
-              const f = state.friends.find((x) => x.userKey === msg.userKey);
-              if (f) {
-                f.note = msg.note || null;
-                renderNotesStrip();
-              }
-            }
-          });
-
-          ws.addEventListener('close', () => {
-            wsConnected = false;
-            setWsBadge('polling', 'Menghubungkan ulang');
-            startFallbackPolling();
-            if (document.body.contains(shellEl)) {
-              wsRetryTimer = setTimeout(connectRealtime, 4000);
-            }
-          });
-
-          ws.addEventListener('error', () => {
-            try { ws.close(); } catch {}
-          });
-        } catch {
-          setWsBadge('polling', 'Mode Standar');
+        wsConnected = st === 'live';
+        if (st === 'live') {
+          stopFallbackPolling();
+          setWsBadge('live', 'Real-Time');
+          NM.rt?.subscribe?.(state.friends.map((f) => f.userKey));
+          pushMyPresence();
+        } else if (st === 'connecting') {
+          setWsBadge('connecting', 'Menghubungkan');
+        } else {
+          setWsBadge('polling', 'Menghubungkan ulang');
           startFallbackPolling();
+        }
+      }
+
+      function handleRtMessage(msg) {
+        if (!document.body.contains(shellEl)) return;
+        if (!msg || !msg.type) return;
+
+        if (msg.type === 'presence:snapshot' && msg.presence) {
+          state.friends.forEach((f) => {
+            if (msg.presence[f.userKey]) f.presence = msg.presence[f.userKey];
+          });
+          renderNotesStrip();
+          renderList();
+          renderPeerHeader();
+          renderPartyBar();
+        } else if (msg.type === 'presence:update') {
+          const f = state.friends.find((x) => x.userKey === msg.userKey);
+          if (f) {
+            f.presence = {
+              online: Boolean(msg.online),
+              lastSeen: msg.lastSeen || Date.now(),
+              playing: Boolean(msg.playing),
+              track: msg.track || null,
+              pos: Number(msg.pos) || 0,
+              playbackRate: Number(msg.playbackRate) || 1,
+              updatedAt: Number(msg.updatedAt) || Date.now()
+            };
+            if (state.partyHostKey && f.userKey === state.partyHostKey) {
+              renderPartyBar();
+            }
+            if (msg.playing && msg.track?.t) {
+              f.lastActivity = {
+                id: msg.track.id || '',
+                t: msg.track.t,
+                a: msg.track.a || '',
+                img: msg.track.img || '',
+                d: msg.track.d || 0,
+                playedAt: Date.now()
+              };
+            }
+            renderNotesStrip();
+            renderList();
+            if (state.activeFriendKey === f.userKey) renderPeerHeader();
+          }
+        } else if (msg.type === 'chat:message' && msg.message) {
+          appendIncomingMessage(msg.message);
+        } else if (msg.type === 'chat:delete' && Array.isArray(msg.messageIds)) {
+          applyDeletedMessages(msg.messageIds);
+        } else if (msg.type === 'chat:react' && msg.messageId) {
+          const targetMsg = state.messages.find((x) => x.id === msg.messageId);
+          if (targetMsg) {
+            targetMsg.reactions = msg.reactions || {};
+            renderMessages(false);
+          }
+        } else if (msg.type === 'chat:seen') {
+          if (state.activeFriendKey === msg.byKey) {
+            state.messages.forEach((m) => {
+              if (m.fromKey === state.me?.userKey && !m.seenAt) m.seenAt = msg.seenAt || Date.now();
+            });
+            renderMessages(false);
+          }
+        } else if (msg.type === 'chat:typing') {
+          if (msg.fromKey === state.activeFriendKey) {
+            const f = getActiveFriend();
+            typingText.textContent = `${f?.name || 'Teman'} sedang mengetik...`;
+            typingRow.hidden = !msg.typing;
+          }
+        } else if (msg.type === 'social:follow' || msg.type === 'social:unfollow') {
+          loadOverview();
+        } else if (msg.type === 'social:note') {
+          const f = state.friends.find((x) => x.userKey === msg.userKey);
+          if (f) {
+            f.note = msg.note || null;
+            renderNotesStrip();
+          }
+        }
+      }
+
+      let unsubRtMsg = null;
+      let unsubRtStatus = null;
+
+      function connectRealtime() {
+        if (!NM.rt) return;
+        unsubRtMsg?.();
+        unsubRtStatus?.();
+        unsubRtMsg = NM.rt.onMessage(handleRtMessage);
+        unsubRtStatus = NM.rt.onStatus(applyRtStatus);
+        NM.rt.subscribe(state.friends.map((f) => f.userKey));
+        applyRtStatus(NM.rt.getState());
+        if (!NM.rt.isConnected()) {
+          NM.rt.connect(true);
         }
       }
 
@@ -3135,13 +3066,20 @@
         state.followers = res.followers || [];
         state.myNote = res.myNote || null;
 
+        if (NM.rt?.getPresence) {
+          state.friends.forEach((f) => {
+            const cachedPres = NM.rt.getPresence(f.userKey);
+            if (cachedPres) f.presence = cachedPres;
+          });
+        }
+        const savedHost = NM.rt?.getPartyHost?.();
+        if (savedHost?.key) state.partyHostKey = savedHost.key;
         myHandleEl.textContent = state.me.handle ? `@${state.me.handle}` : state.me.name;
         renderNotesStrip();
         renderList();
+        renderPartyBar();
         if (state.activeFriendKey) renderPeerHeader();
-        if (wsConnected) {
-          sendWs({ type: 'subscribe', friends: state.friends.map((f) => f.userKey) });
-        }
+        NM.rt?.subscribe?.(state.friends.map((f) => f.userKey));
       }
 
       async function runUserSearch(q) {

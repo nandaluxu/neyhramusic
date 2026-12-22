@@ -305,7 +305,7 @@
 
       function getHomeStorageKey() {
         const acct = NM.getAccountCacheKey ? NM.getAccountCacheKey() : 'guest';
-        return `nm-home-cache-v3:${acct}`;
+        return `nm-home-cache-v4:${acct}`;
       }
 
       function readPersistedFeed(feed) {
@@ -1092,6 +1092,7 @@
 
             // Susun urutan rak Beranda secara seimbang (personal + eksplorasi berselang-seling)
             const extraShelves = [
+              publicPlShelf,
               moodsShelf,
               artistShowcaseShelves[0],
               recentShelf,
@@ -1103,7 +1104,6 @@
               albumsShelf,
               frequentShelf,
               artistShowcaseShelves[3],
-              publicPlShelf,
               extraPlaylistsShelf,
               topArtistsShelf
             ].filter(Boolean);

@@ -10580,6 +10580,297 @@
   paint();
   hydrateRestoredTrack();
 
+
+  /* ---------- Global Persistent Real-Time WebSocket & Presence Hub (NM.rt) ---------- */
+  (function initGlobalRealtime() {
+    if (window.__nmRtInstance) {
+      NM.rt = window.__nmRtInstance;
+      return;
+    }
+
+    let ws = null;
+    let status = 'idle'; // idle | connecting | live | polling
+    let retryTimer = null;
+    let pingTimer = null;
+    let presenceKeepaliveTimer = null;
+    let connectInFlight = false;
+    let lastAuthFailedAt = 0;
+
+    const subscribedFriends = new Set();
+    const presenceMap = Object.create(null);
+    const msgListeners = new Set();
+    const statusListeners = new Set();
+
+    let partyHostKey = '';
+    let partyHostName = '';
+    let partySyncLockUntil = 0;
+
+    function syncRailIndicator() {
+      const pill = document.getElementById('nmLiveListeners');
+      if (!pill) return;
+      if (navigator.onLine === false) {
+        pill.dataset.rtState = 'offline';
+        return;
+      }
+      if (status === 'live') pill.dataset.rtState = 'live';
+      else if (status === 'connecting') pill.dataset.rtState = 'connecting';
+      else if (status === 'polling') pill.dataset.rtState = 'polling';
+      else pill.dataset.rtState = 'live';
+    }
+
+    function setStatus(next) {
+      if (status === next) {
+        syncRailIndicator();
+        return;
+      }
+      status = next;
+      syncRailIndicator();
+      statusListeners.forEach((fn) => {
+        try { fn(status); } catch {}
+      });
+    }
+
+    function send(obj) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        try { ws.send(JSON.stringify(obj)); return true; } catch {}
+      }
+      return false;
+    }
+
+    function calcExpectedPos(pres) {
+      if (!pres) return 0;
+      const base = Number(pres.pos) || 0;
+      if (!pres.playing) return Math.max(0, base);
+      const rate = Number(pres.playbackRate) || 1;
+      const elapsed = Math.max(0, (Date.now() - (Number(pres.updatedAt) || Date.now())) / 1000);
+      const raw = base + Math.min(elapsed, 180) * rate;
+      const maxDur = Number(pres.track?.d) || 0;
+      return maxDur > 2 ? Math.min(raw, maxDur - 1) : Math.max(0, raw);
+    }
+
+    function syncPartyHost(forceSeek = false) {
+      if (!partyHostKey) return;
+      const pres = presenceMap[partyHostKey];
+      if (!pres || !pres.track?.t) return;
+      const hostTrack = pres.track;
+      const expectedPos = calcExpectedPos(pres);
+      const np = NM.getNowPlaying ? NM.getNowPlaying() : null;
+      const sameTrack = Boolean(
+        np?.track &&
+        ((hostTrack.id && np.track.id && hostTrack.id === np.track.id) ||
+          (!hostTrack.id && np.track.t === hostTrack.t))
+      );
+      partySyncLockUntil = Date.now() + 450;
+      if (!sameTrack) {
+        if (typeof NM.playAt === 'function') {
+          NM.playAt([hostTrack], 0, `Listening Party · ${partyHostName || 'Teman'}`, expectedPos, Boolean(pres.playing));
+        } else {
+          NM.play([hostTrack], 0, `Listening Party · ${partyHostName || 'Teman'}`);
+          if (expectedPos > 0.5) NM.seekTo?.(expectedPos);
+        }
+      } else {
+        const drift = Math.abs((np?.pos || 0) - expectedPos);
+        if (forceSeek || drift > 1.0) {
+          NM.seekTo?.(expectedPos);
+        }
+        if (typeof NM.setPlaying === 'function') {
+          NM.setPlaying(Boolean(pres.playing));
+        }
+      }
+    }
+
+    function pushPresence() {
+      if (Date.now() < partySyncLockUntil) return;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      const np = NM.getNowPlaying ? NM.getNowPlaying() : null;
+      send({
+        type: 'presence',
+        playing: Boolean(np?.playing && np?.track?.t),
+        track: np?.track?.t ? np.track : null,
+        pos: Number(np?.pos) || 0,
+        playbackRate: Number(np?.playbackRate) || 1
+      });
+    }
+
+    function subscribe(friendKeys = []) {
+      const list = Array.isArray(friendKeys) ? friendKeys.filter(Boolean) : [];
+      list.forEach((k) => subscribedFriends.add(k));
+      if (ws && ws.readyState === WebSocket.OPEN && subscribedFriends.size) {
+        send({ type: 'subscribe', friends: [...subscribedFriends] });
+      }
+    }
+
+    async function connect(force = false) {
+      if (navigator.onLine === false) {
+        setStatus('polling');
+        return;
+      }
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        return;
+      }
+      if (connectInFlight) return;
+      if (!force && lastAuthFailedAt && Date.now() - lastAuthFailedAt < 60000) return;
+
+      connectInFlight = true;
+      clearTimeout(retryTimer);
+      setStatus('connecting');
+      try {
+        const r = await fetch('/api/friends/ws-token', { credentials: 'include' });
+        if (r.status === 401 || r.status === 403) {
+          lastAuthFailedAt = Date.now();
+          setStatus('idle');
+          return;
+        }
+        if (!r.ok) throw new Error('ws-token failed');
+        const tok = await r.json();
+        if (!tok?.wsUrl || !tok?.token) {
+          setStatus('polling');
+          return;
+        }
+        lastAuthFailedAt = 0;
+        const url = `${tok.wsUrl}?token=${encodeURIComponent(tok.token)}`;
+        const sock = new WebSocket(url);
+        ws = sock;
+
+        sock.addEventListener('open', () => {
+          if (ws !== sock) return;
+          setStatus('live');
+          if (subscribedFriends.size) {
+            send({ type: 'subscribe', friends: [...subscribedFriends] });
+          }
+          pushPresence();
+          clearInterval(pingTimer);
+          pingTimer = setInterval(() => {
+            if (ws === sock && sock.readyState === WebSocket.OPEN) {
+              send({ type: 'ping' });
+            }
+          }, 25000);
+        });
+
+        sock.addEventListener('message', (ev) => {
+          if (ws !== sock) return;
+          let msg;
+          try { msg = JSON.parse(ev.data); } catch { return; }
+          if (!msg || !msg.type) return;
+
+          if (msg.type === 'presence:snapshot' && msg.presence) {
+            Object.entries(msg.presence).forEach(([k, val]) => {
+              if (val) presenceMap[k] = val;
+            });
+            if (partyHostKey && presenceMap[partyHostKey]) {
+              syncPartyHost(true);
+            }
+          } else if (msg.type === 'presence:update' && msg.userKey) {
+            presenceMap[msg.userKey] = {
+              online: Boolean(msg.online),
+              lastSeen: msg.lastSeen || Date.now(),
+              playing: Boolean(msg.playing),
+              track: msg.track || null,
+              pos: Number(msg.pos) || 0,
+              playbackRate: Number(msg.playbackRate) || 1,
+              updatedAt: Number(msg.updatedAt) || Date.now()
+            };
+            if (partyHostKey && msg.userKey === partyHostKey && msg.online) {
+              syncPartyHost(false);
+            }
+          }
+
+          msgListeners.forEach((fn) => {
+            try { fn(msg); } catch {}
+          });
+        });
+
+        sock.addEventListener('close', () => {
+          if (ws !== sock) return;
+          ws = null;
+          clearInterval(pingTimer);
+          setStatus('polling');
+          clearTimeout(retryTimer);
+          retryTimer = setTimeout(() => connect(false), 4000);
+        });
+
+        sock.addEventListener('error', () => {
+          try { sock.close(); } catch {}
+        });
+      } catch {
+        setStatus('polling');
+        clearTimeout(retryTimer);
+        retryTimer = setTimeout(() => connect(false), 6000);
+      } finally {
+        connectInFlight = false;
+      }
+    }
+
+    // Broadcast player state changes globally from ANY page
+    document.addEventListener('nm:player-state', () => {
+      pushPresence();
+    });
+
+    // Periodic presence sync while playing so friends stay in sync everywhere
+    presenceKeepaliveTimer = setInterval(() => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      const np = NM.getNowPlaying ? NM.getNowPlaying() : null;
+      if (np?.playing && np?.track?.t) pushPresence();
+    }, 12000);
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) {
+        if (!ws || ws.readyState !== WebSocket.OPEN) connect(false);
+        else pushPresence();
+      }
+    });
+
+    window.addEventListener('online', () => {
+      syncRailIndicator();
+      connect(true);
+    });
+    window.addEventListener('offline', () => {
+      syncRailIndicator();
+    });
+    document.addEventListener('nm:route', () => {
+      syncRailIndicator();
+      if (ws && ws.readyState === WebSocket.OPEN) pushPresence();
+    });
+
+    const rtApi = {
+      connect,
+      send,
+      subscribe,
+      pushPresence,
+      getState: () => status,
+      isConnected: () => Boolean(ws && ws.readyState === WebSocket.OPEN),
+      getPresence: (k) => presenceMap[k] || null,
+      getPresenceMap: () => presenceMap,
+      setPartyHost: (key, name = '') => {
+        partyHostKey = String(key || '');
+        partyHostName = String(name || '');
+        if (partyHostKey) subscribe([partyHostKey]);
+      },
+      getPartyHost: () => ({ key: partyHostKey, name: partyHostName }),
+      clearPartyHost: () => {
+        partyHostKey = '';
+        partyHostName = '';
+      },
+      syncPartyHost,
+      onMessage: (fn) => {
+        if (typeof fn === 'function') msgListeners.add(fn);
+        return () => msgListeners.delete(fn);
+      },
+      onStatus: (fn) => {
+        if (typeof fn === 'function') statusListeners.add(fn);
+        return () => statusListeners.delete(fn);
+      }
+    };
+
+    window.__nmRtInstance = rtApi;
+    NM.rt = rtApi;
+
+    // Auto-connect globally for logged-in users on ANY page
+    setTimeout(() => {
+      if (navigator.onLine !== false) connect(false);
+    }, 350);
+  })();
+
   /* ---------- Global Smooth Wheel Scroll (Desktop Mouse Momentum) ---------- */
   (function initSmoothScroll() {
     if (window.__nmSmoothScrollBound) return;

@@ -17614,3 +17614,35 @@ html:has(body.reduced-fx) {
     scroll-behavior: auto !important;
   }
 }
+
+/* =========================================================
+   Unified Online / Real-Time Indicator Across All Pages (v7.41)
+   ========================================================= */
+.live-dot,
+.fr-ws-dot-badge[data-state="live"],
+.fr-online-dot {
+  background: #22c55e;
+}
+
+.live-dot {
+  width: 9px;
+  height: 9px;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.22);
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.fr-ws-dot-badge[data-state="live"] {
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.22);
+}
+
+.live-listeners-pill[data-rt-state="connecting"] .live-dot {
+  background: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.22);
+}
+
+.live-listeners-pill[data-rt-state="polling"] .live-dot,
+.live-listeners-pill[data-rt-state="offline"] .live-dot,
+html.is-offline .live-dot {
+  background: #6b7280;
+  box-shadow: none;
+}
