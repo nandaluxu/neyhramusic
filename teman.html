@@ -2918,17 +2918,17 @@
           ((hostTrack.id && np.track.id && hostTrack.id === np.track.id) ||
             (!hostTrack.id && np.track.t === hostTrack.t))
         );
-        partySyncLockUntil = Date.now() + 900;
+        partySyncLockUntil = Date.now() + 450;
         if (!sameTrack) {
           if (typeof NM.playAt === 'function') {
             NM.playAt([hostTrack], 0, `Listening Party · ${host.name}`, expectedPos, Boolean(pres.playing));
           } else {
             NM.play([hostTrack], 0, `Listening Party · ${host.name}`);
-            if (expectedPos > 1) NM.seekTo?.(expectedPos);
+            if (expectedPos > 0.5) NM.seekTo?.(expectedPos);
           }
         } else {
           const drift = Math.abs((np?.pos || 0) - expectedPos);
-          if (forceSeek || drift > 2.8) {
+          if (forceSeek || drift > 1.0) {
             NM.seekTo?.(expectedPos);
           }
           if (typeof NM.setPlaying === 'function') {
@@ -3038,6 +3038,10 @@
               renderNotesStrip();
               renderList();
               renderPeerHeader();
+              if (state.partyHostKey) {
+                const h = state.friends.find((x) => x.userKey === state.partyHostKey);
+                if (h) syncToPartyHost(h, true);
+              }
             } else if (msg.type === 'presence:update') {
               const f = state.friends.find((x) => x.userKey === msg.userKey);
               if (f) {

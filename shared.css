@@ -16824,3 +16824,83 @@ body.full-open .player {
   background: var(--accent-soft) !important;
   color: var(--lime) !important;
 }
+
+/* V7.38: Advanced Equalizer Studio FX Section */
+.nm-eq-pop.is-advanced {
+  width: min(358px, calc(100vw - 1.5rem));
+}
+.nm-eq-pop.is-advanced .nm-eq-presets {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.nm-eq-adv {
+  display: flex;
+  flex-direction: column;
+  gap: 0.48rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border);
+  transition: opacity 0.18s ease;
+}
+.nm-eq-adv[hidden] {
+  display: none !important;
+}
+.nm-eq-pop.is-disabled .nm-eq-adv {
+  opacity: 0.45;
+}
+.nm-eq-adv-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: 0.01em;
+}
+.nm-eq-adv-tag {
+  padding: 0.1rem 0.42rem;
+  border-radius: 5px;
+  font-size: 0.64rem;
+  font-weight: 700;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--lime);
+}
+.nm-eq-fx-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 0.55rem;
+}
+.nm-eq-fx-label {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.nm-eq-fx-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 0.18rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text);
+}
+.nm-eq-adv-hint {
+  display: block;
+  padding: 0.42rem 0.55rem;
+  border-radius: var(--radius-sm, 8px);
+  background: var(--surface);
+  border: 1px dashed var(--border);
+  color: var(--text-muted);
+  font-size: 0.71rem;
+  text-align: center;
+  text-decoration: none;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.nm-eq-adv-hint[hidden] {
+  display: none !important;
+}
+.nm-eq-adv-hint:hover {
+  color: var(--lime);
+  border-color: var(--accent-border);
+  background: var(--surface-hover);
+}

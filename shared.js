@@ -349,8 +349,13 @@
     chatEnterToSend: false,
     crossfadeSec: 0,
     eqEnabled: false,
+    eqAdvanced: false,
     eqPreset: 'flat',
-    eqBands: [0, 0, 0, 0, 0]
+    eqBands: [0, 0, 0, 0, 0],
+    eqReverb: 0,
+    eqBassBoost: 0,
+    eqSpatial: 0,
+    eqCompressor: false
   };
   try {
     Object.assign(P, JSON.parse(localStorage.getItem(PREF_KEY) || '{}'));
@@ -6052,6 +6057,7 @@
     }
     tick();
     document.dispatchEvent(new CustomEvent('nm:change'));
+    emitPlayerStateThrottled('paint');
   }
 
   function stopSimTimer() {
@@ -6671,6 +6677,25 @@
     if (document.visibilityState === 'hidden') flushListeningStats(true);
   });
 
+  let lastEmittedSig = '';
+  function emitPlayerState(reason = 'state') {
+    const np = typeof NM !== 'undefined' && NM.getNowPlaying ? NM.getNowPlaying() : null;
+    if (!np) return;
+    lastEmittedSig = `${np.playing ? 1 : 0}|${np.track?.id || np.track?.t || ''}`;
+    document.dispatchEvent(new CustomEvent('nm:player-state', { detail: { reason, ...np } }));
+  }
+  function emitPlayerStateThrottled(reason = 'paint') {
+    const tr = cur();
+    const sig = `${S.playing ? 1 : 0}|${tr?.id || tr?.t || ''}`;
+    if (sig !== lastEmittedSig) emitPlayerState(reason);
+  }
+
+  audio.addEventListener('seeked', () => {
+    if (!loadedTrackId || isDummySilentSrc()) return;
+    S.pos = audio.currentTime;
+    emitPlayerState('seek');
+  });
+
   audio.addEventListener('loadedmetadata', () => {
     if (!loadedTrackId || isDummySilentSrc()) return;
     applyPlaybackRate();
@@ -6695,14 +6720,20 @@
 
   let crossfadeTriggeredForId = null;
   let crossfadeNextFadeInMs = 0;
+  let smartQuietTicks = 0;
 
   audio.addEventListener('timeupdate', () => {
     if (!loadedTrackId || isDummySilentSrc()) return;
     S.pos = audio.currentTime;
     tick();
 
-    // Smooth Crossfade Antar Lagu
-    const cfSec = Math.max(0, Math.min(8, Number(P.crossfadeSec) || 0));
+    // Smooth & Smart Crossfade Antar Lagu
+    const cfPref = P.crossfadeSec;
+    const isSmartCf = cfPref === 'smart';
+    const dur = Number.isFinite(audio.duration) ? audio.duration : 0;
+    const cfSec = isSmartCf
+      ? (dur > 240 ? 5.0 : dur >= 90 ? 3.5 : dur > 18 ? 1.8 : 0)
+      : Math.max(0, Math.min(8, Number(cfPref) || 0));
     const repMode = S.repeat === 'one' || S.repeat === true ? 'one' : (S.repeat === 'all' ? 'all' : 'off');
     const canCrossfadeNext =
       cfSec > 0 &&
@@ -6712,21 +6743,40 @@
       repMode !== 'one' &&
       S.queue.length > 1 &&
       (repMode === 'all' || (P.autoplayNext && S.i < S.queue.length - 1)) &&
-      Number.isFinite(audio.duration) &&
-      audio.duration > cfSec + 6;
+      dur > cfSec + 6;
 
     if (canCrossfadeNext) {
-      const remaining = audio.duration - audio.currentTime;
-      if (remaining > cfSec + 0.4) {
+      const remaining = dur - audio.currentTime;
+      if (remaining > Math.max(cfSec, 8) + 0.5) {
         if (crossfadeTriggeredForId === loadedTrackId) crossfadeTriggeredForId = null;
-      } else if (remaining <= cfSec && remaining > 0.35) {
-        const target = Math.max(0, Math.min(1, S.vol / 100));
-        const ratio = Math.max(0, Math.min(1, remaining / cfSec));
-        audio.volume = Math.max(0.02, target * Math.sin(ratio * (Math.PI / 2)));
-      } else if (remaining <= 0.35 && crossfadeTriggeredForId !== loadedTrackId) {
-        crossfadeTriggeredForId = loadedTrackId;
-        crossfadeNextFadeInMs = Math.min(2600, Math.max(700, Math.round(cfSec * 650)));
-        go(1, { isAutoSkip: true, fromCrossfade: true });
+        smartQuietTicks = 0;
+      } else {
+        // Smart mode: deteksi outro sunyi di 7.5 detik terakhir agar transisi nyambung tanpa jeda hening
+        if (isSmartCf && remaining <= 7.5 && remaining > 0.45 && crossfadeTriggeredForId !== loadedTrackId) {
+          const rms = sampleCurrentAudioRms();
+          if (rms !== null && rms < 0.018) {
+            smartQuietTicks += 1;
+            if (smartQuietTicks >= 2) {
+              crossfadeTriggeredForId = loadedTrackId;
+              crossfadeNextFadeInMs = 1400;
+              smartQuietTicks = 0;
+              go(1, { isAutoSkip: true, fromCrossfade: true });
+              return;
+            }
+          } else {
+            smartQuietTicks = 0;
+          }
+        }
+        if (remaining <= cfSec && remaining > 0.35) {
+          const target = Math.max(0, Math.min(1, S.vol / 100));
+          const ratio = Math.max(0, Math.min(1, remaining / cfSec));
+          audio.volume = Math.max(0.02, target * Math.sin(ratio * (Math.PI / 2)));
+        } else if (remaining <= 0.35 && crossfadeTriggeredForId !== loadedTrackId) {
+          crossfadeTriggeredForId = loadedTrackId;
+          crossfadeNextFadeInMs = Math.min(2600, Math.max(700, Math.round(cfSec * 650)));
+          smartQuietTicks = 0;
+          go(1, { isAutoSkip: true, fromCrossfade: true });
+        }
       }
     }
   });
@@ -6803,6 +6853,7 @@
     clearStallWatchdog();
     flushListeningStats(false);
     updateWordSyncLoopState();
+    if (!isStartingPlayback) emitPlayerState('pause');
   });
   audio.addEventListener('playing', () => {
     if (!loadedTrackId || isDummySilentSrc()) return;
@@ -6817,6 +6868,7 @@
     scheduleActiveLyricsPreload();
     scheduleUpcomingPrefetch();
     updateWordSyncLoopState();
+    emitPlayerState('play');
   });
 
   audio.addEventListener('error', async () => {
@@ -6926,6 +6978,7 @@
         pendingSeekPos = target;
       }
       tick();
+      emitPlayerState('seek');
     },
     playAt(q, idx, sourceName, startPos = 0, shouldPlay = true) {
       const pos = Math.max(0, Number(startPos) || 0);
@@ -6962,11 +7015,22 @@
     getEqPresets: () => EQ_PRESETS,
     getEqState: () => ({
       enabled: Boolean(P.eqEnabled),
+      advanced: Boolean(P.eqAdvanced),
       preset: P.eqPreset || 'flat',
-      bands: Array.isArray(P.eqBands) && P.eqBands.length === 5 ? [...P.eqBands] : [0, 0, 0, 0, 0]
+      bands: Array.isArray(P.eqBands) && P.eqBands.length === 5 ? [...P.eqBands] : [0, 0, 0, 0, 0],
+      reverb: Math.max(0, Math.min(100, Number(P.eqReverb) || 0)),
+      bassBoost: Math.max(0, Math.min(100, Number(P.eqBassBoost) || 0)),
+      spatial: Math.max(0, Math.min(100, Number(P.eqSpatial) || 0)),
+      compressor: Boolean(P.eqCompressor)
     }),
     setEqEnabled(on) {
       P.eqEnabled = Boolean(on);
+      savePrefs();
+      applyEqSettings();
+      syncEqUi();
+    },
+    setEqAdvanced(on) {
+      P.eqAdvanced = Boolean(on);
       savePrefs();
       applyEqSettings();
       syncEqUi();
@@ -8400,7 +8464,7 @@
     return extrasModulePromise;
   }
 
-  // --- 5-Band Web Audio API Equalizer & Popover ---
+  // --- 5-Band Web Audio API Equalizer + Opt-In Advanced Studio FX ---
   const EQ_FREQS = [
     { hz: 60, label: '60Hz', type: 'lowshelf' },
     { hz: 230, label: '230Hz', type: 'peaking' },
@@ -8409,16 +8473,27 @@
     { hz: 14000, label: '14k', type: 'highshelf' }
   ];
   const EQ_PRESETS = [
-    { id: 'flat', name: 'Flat', gains: [0, 0, 0, 0, 0] },
-    { id: 'bass', name: 'Bass Boost', gains: [6, 4, 0, -1, 1] },
-    { id: 'vocal', name: 'Vocal', gains: [-2, 1, 4, 3, 1] },
-    { id: 'lofi', name: 'Lo-Fi', gains: [3, 2, -1, -3, -5] },
-    { id: 'night', name: 'Late Night', gains: [4, 2, 1, -2, -4] }
+    { id: 'flat', name: 'Flat', gains: [0, 0, 0, 0, 0], fx: { reverb: 0, bassBoost: 0, spatial: 0, compressor: false } },
+    { id: 'bass', name: 'Bass Boost', gains: [6, 4, 0, -1, 1], fx: { reverb: 0, bassBoost: 35, spatial: 10, compressor: true } },
+    { id: 'vocal', name: 'Vocal', gains: [-2, 1, 4, 3, 1], fx: { reverb: 12, bassBoost: 0, spatial: 15, compressor: true } },
+    { id: 'lofi', name: 'Lo-Fi', gains: [3, 2, -1, -3, -5], fx: { reverb: 22, bassBoost: 15, spatial: 20, compressor: false } },
+    { id: 'night', name: 'Late Night', gains: [4, 2, 1, -2, -4], fx: { reverb: 18, bassBoost: 20, spatial: 25, compressor: true } },
+    { id: 'hall', name: 'Concert Hall', gains: [2, 1, 0, 2, 3], fx: { reverb: 55, bassBoost: 15, spatial: 45, compressor: true }, advOnly: true },
+    { id: 'club', name: 'Club Bass', gains: [7, 5, -1, 1, 2], fx: { reverb: 20, bassBoost: 65, spatial: 35, compressor: true }, advOnly: true },
+    { id: 'studio', name: 'Studio Warm', gains: [2, 3, 1, 1, 0], fx: { reverb: 10, bassBoost: 20, spatial: 20, compressor: true }, advOnly: true }
   ];
 
   let eqCtx = null;
   let eqSource = null;
   let eqFilters = [];
+  let eqSubBass = null;
+  let eqComp = null;
+  let eqDryGain = null;
+  let eqReverbNode = null;
+  let eqReverbGain = null;
+  let eqSpatialGain = null;
+  let eqAnalyser = null;
+  let eqAnalyserBuf = null;
   let eqGraphFailed = false;
   let eqPop = null;
   const eqBtn = $('#nmEqBtn');
@@ -8428,6 +8503,35 @@
       return P.eqBands.map((v) => Math.max(-12, Math.min(12, Math.round((Number(v) || 0) * 2) / 2)));
     }
     return [0, 0, 0, 0, 0];
+  }
+
+  function createProceduralReverbIR(ctx, seconds = 2.0, decay = 2.6) {
+    const rate = ctx.sampleRate;
+    const length = Math.max(1, Math.floor(rate * seconds));
+    const impulse = ctx.createBuffer(2, length, rate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = impulse.getChannelData(ch);
+      for (let i = 0; i < length; i++) {
+        const env = Math.pow(1 - i / length, decay);
+        data[i] = (Math.random() * 2 - 1) * env * 0.55;
+      }
+    }
+    return impulse;
+  }
+
+  function sampleCurrentAudioRms() {
+    if (!eqAnalyser || !eqAnalyserBuf) return null;
+    try {
+      eqAnalyser.getByteTimeDomainData(eqAnalyserBuf);
+      let sum = 0;
+      for (let i = 0; i < eqAnalyserBuf.length; i++) {
+        const v = (eqAnalyserBuf[i] - 128) / 128;
+        sum += v * v;
+      }
+      return Math.sqrt(sum / eqAnalyserBuf.length);
+    } catch {
+      return null;
+    }
   }
 
   function ensureEqGraph(resumeCtx = false) {
@@ -8446,12 +8550,68 @@
           f.gain.value = 0;
           return f;
         });
+
+        eqSubBass = eqCtx.createBiquadFilter();
+        eqSubBass.type = 'lowshelf';
+        eqSubBass.frequency.value = 45;
+        eqSubBass.gain.value = 0;
+
+        eqComp = eqCtx.createDynamicsCompressor();
+        eqComp.threshold.value = 0;
+        eqComp.knee.value = 0;
+        eqComp.ratio.value = 1;
+        eqComp.attack.value = 0.008;
+        eqComp.release.value = 0.18;
+
+        const master = eqCtx.createGain();
+        master.gain.value = 1;
+
+        eqDryGain = eqCtx.createGain();
+        eqDryGain.gain.value = 1;
+
+        eqReverbNode = eqCtx.createConvolver();
+        eqReverbNode.buffer = createProceduralReverbIR(eqCtx, 2.0, 2.6);
+        eqReverbGain = eqCtx.createGain();
+        eqReverbGain.gain.value = 0;
+
+        const splitter = eqCtx.createChannelSplitter(2);
+        const merger = eqCtx.createChannelMerger(2);
+        const delayR = eqCtx.createDelay(0.05);
+        delayR.delayTime.value = 0.011;
+        eqSpatialGain = eqCtx.createGain();
+        eqSpatialGain.gain.value = 0;
+
+        eqAnalyser = eqCtx.createAnalyser();
+        eqAnalyser.fftSize = 256;
+        eqAnalyserBuf = new Uint8Array(eqAnalyser.fftSize);
+
         let node = eqSource;
         eqFilters.forEach((f) => {
           node.connect(f);
           node = f;
         });
-        node.connect(eqCtx.destination);
+        node.connect(eqSubBass);
+        eqSubBass.connect(eqComp);
+
+        // Dry path
+        eqComp.connect(eqDryGain);
+        eqDryGain.connect(master);
+
+        // Reverb wet path
+        eqComp.connect(eqReverbNode);
+        eqReverbNode.connect(eqReverbGain);
+        eqReverbGain.connect(master);
+
+        // 3D Spatial stereo widener path
+        eqComp.connect(splitter);
+        splitter.connect(merger, 0, 0);
+        splitter.connect(delayR, 1);
+        delayR.connect(merger, 0, 1);
+        merger.connect(eqSpatialGain);
+        eqSpatialGain.connect(master);
+
+        master.connect(eqAnalyser);
+        eqAnalyser.connect(eqCtx.destination);
       }
       if (resumeCtx && eqCtx.state === 'suspended') {
         eqCtx.resume().catch(() => {});
@@ -8468,15 +8628,31 @@
     if (!eqFilters.length) return;
     const bands = normalizedEqBands();
     const active = Boolean(P.eqEnabled);
+    const adv = active && Boolean(P.eqAdvanced);
     const now = eqCtx ? eqCtx.currentTime : 0;
+
     eqFilters.forEach((f, i) => {
       const target = active ? bands[i] : 0;
-      try {
-        f.gain.setTargetAtTime(target, now, 0.02);
-      } catch {
-        f.gain.value = target;
-      }
+      try { f.gain.setTargetAtTime(target, now, 0.02); } catch { f.gain.value = target; }
     });
+
+    const subDb = adv ? (Math.max(0, Math.min(100, Number(P.eqBassBoost) || 0)) / 100) * 9 : 0;
+    const revWet = adv ? (Math.max(0, Math.min(100, Number(P.eqReverb) || 0)) / 100) * 0.65 : 0;
+    const spWet = adv ? (Math.max(0, Math.min(100, Number(P.eqSpatial) || 0)) / 100) * 0.55 : 0;
+    const dryLevel = Math.max(0.65, 1 - revWet * 0.35 - spWet * 0.25);
+
+    try {
+      eqSubBass?.gain.setTargetAtTime(subDb, now, 0.025);
+      eqReverbGain?.gain.setTargetAtTime(revWet, now, 0.03);
+      eqSpatialGain?.gain.setTargetAtTime(spWet, now, 0.03);
+      eqDryGain?.gain.setTargetAtTime(dryLevel, now, 0.03);
+      if (eqComp) {
+        const compOn = adv && Boolean(P.eqCompressor);
+        eqComp.threshold.setTargetAtTime(compOn ? -20 : 0, now, 0.03);
+        eqComp.knee.setTargetAtTime(compOn ? 18 : 0, now, 0.03);
+        eqComp.ratio.setTargetAtTime(compOn ? 4 : 1, now, 0.03);
+      }
+    } catch {}
   }
 
   function applyEqSettings() {
@@ -8496,6 +8672,17 @@
     const found = EQ_PRESETS.find((x) => x.id === presetId) || EQ_PRESETS[0];
     P.eqPreset = found.id;
     P.eqBands = [...found.gains];
+    if (P.eqAdvanced && found.fx) {
+      P.eqReverb = found.fx.reverb;
+      P.eqBassBoost = found.fx.bassBoost;
+      P.eqSpatial = found.fx.spatial;
+      P.eqCompressor = Boolean(found.fx.compressor);
+    } else if (found.id === 'flat') {
+      P.eqReverb = 0;
+      P.eqBassBoost = 0;
+      P.eqSpatial = 0;
+      P.eqCompressor = false;
+    }
     if (found.id !== 'flat' && !P.eqEnabled) P.eqEnabled = true;
     savePrefs();
     applyEqSettings();
@@ -8509,6 +8696,23 @@
     P.eqBands = bands;
     const match = EQ_PRESETS.find((pr) => pr.gains.every((g, i) => g === bands[i]));
     P.eqPreset = match ? match.id : 'custom';
+    if (!P.eqEnabled) P.eqEnabled = true;
+    savePrefs();
+    applyEqSettings();
+    syncEqUi();
+  }
+
+  function setEqFx(key, val) {
+    if (key === 'compressor') {
+      P.eqCompressor = Boolean(val);
+    } else if (key === 'reverb') {
+      P.eqReverb = Math.max(0, Math.min(100, Math.round(Number(val) || 0)));
+    } else if (key === 'bassBoost') {
+      P.eqBassBoost = Math.max(0, Math.min(100, Math.round(Number(val) || 0)));
+    } else if (key === 'spatial') {
+      P.eqSpatial = Math.max(0, Math.min(100, Math.round(Number(val) || 0)));
+    }
+    P.eqPreset = 'custom';
     if (!P.eqEnabled) P.eqEnabled = true;
     savePrefs();
     applyEqSettings();
@@ -8539,8 +8743,10 @@
     }
     if (!eqPop) return;
     const active = Boolean(P.eqEnabled);
+    const adv = Boolean(P.eqAdvanced);
     const bands = normalizedEqBands();
     eqPop.classList.toggle('is-disabled', !active);
+    eqPop.classList.toggle('is-advanced', adv);
     const sw = eqPop.querySelector('#nmEqSwitch');
     if (sw) sw.setAttribute('aria-checked', String(active));
     const badge = eqPop.querySelector('#nmEqBadge');
@@ -8549,6 +8755,8 @@
       badge.textContent = active ? (pr ? pr.name : 'Kustom') : 'Mati';
     }
     eqPop.querySelectorAll('[data-eq-preset]').forEach((btn) => {
+      const isAdvPreset = btn.dataset.eqAdv === '1';
+      btn.hidden = isAdvPreset && !adv;
       btn.classList.toggle('is-active', active && btn.dataset.eqPreset === P.eqPreset);
     });
     bands.forEach((db, i) => {
@@ -8560,6 +8768,30 @@
       }
       if (valEl) valEl.textContent = db > 0 ? `+${db}` : `${db}`;
     });
+
+    const advSec = eqPop.querySelector('#nmEqAdvSection');
+    if (advSec) advSec.hidden = !adv;
+    const advHint = eqPop.querySelector('#nmEqAdvHint');
+    if (advHint) advHint.hidden = adv;
+
+    const rev = Math.max(0, Math.min(100, Number(P.eqReverb) || 0));
+    const sub = Math.max(0, Math.min(100, Number(P.eqBassBoost) || 0));
+    const sp = Math.max(0, Math.min(100, Number(P.eqSpatial) || 0));
+    const revInp = eqPop.querySelector('#nmEqReverb');
+    const subInp = eqPop.querySelector('#nmEqSubBass');
+    const spInp = eqPop.querySelector('#nmEqSpatial');
+    const compSw = eqPop.querySelector('#nmEqCompSwitch');
+    if (revInp) { revInp.value = String(rev); syncSliderVisual(revInp, rev); }
+    if (subInp) { subInp.value = String(sub); syncSliderVisual(subInp, sub); }
+    if (spInp) { spInp.value = String(sp); syncSliderVisual(spInp, sp); }
+    const revVal = eqPop.querySelector('#nmEqReverbVal');
+    const subVal = eqPop.querySelector('#nmEqSubBassVal');
+    const spVal = eqPop.querySelector('#nmEqSpatialVal');
+    if (revVal) revVal.textContent = `${rev}%`;
+    if (subVal) subVal.textContent = `${sub}%`;
+    if (spVal) spVal.textContent = `${sp}%`;
+    if (compSw) compSw.setAttribute('aria-checked', String(Boolean(P.eqCompressor)));
+
     const curve = buildEqCurvePath(bands, active);
     const lineEl = eqPop.querySelector('#nmEqLine');
     const areaEl = eqPop.querySelector('#nmEqArea');
@@ -8612,7 +8844,7 @@
         </svg>
       </div>
       <div class="nm-eq-presets">
-        ${EQ_PRESETS.map((pr) => `<button type="button" class="nm-eq-preset-btn" data-eq-preset="${pr.id}">${pr.name}</button>`).join('')}
+        ${EQ_PRESETS.map((pr) => `<button type="button" class="nm-eq-preset-btn" data-eq-preset="${pr.id}" data-eq-adv="${pr.advOnly ? '1' : '0'}"${pr.advOnly ? ' hidden' : ''}>${pr.name}</button>`).join('')}
       </div>
       <div class="nm-eq-bands">
         ${EQ_FREQS.map((f, i) => `
@@ -8622,6 +8854,32 @@
             <span class="nm-eq-band-val" data-eq-val="${i}">0</span>
           </div>`).join('')}
       </div>
+      <div class="nm-eq-adv" id="nmEqAdvSection" hidden>
+        <div class="nm-eq-adv-head">
+          <span>Studio FX (Lanjutan)</span>
+          <span class="nm-eq-adv-tag">AKTIF</span>
+        </div>
+        <div class="nm-eq-fx-row">
+          <span class="nm-eq-fx-label">Reverb</span>
+          <input type="range" class="range-slider" id="nmEqReverb" min="0" max="100" step="1" value="0" aria-label="Reverb Ruang">
+          <span class="nm-eq-band-val" id="nmEqReverbVal">0%</span>
+        </div>
+        <div class="nm-eq-fx-row">
+          <span class="nm-eq-fx-label">Sub-Bass</span>
+          <input type="range" class="range-slider" id="nmEqSubBass" min="0" max="100" step="1" value="0" aria-label="Sub-Bass Punch">
+          <span class="nm-eq-band-val" id="nmEqSubBassVal">0%</span>
+        </div>
+        <div class="nm-eq-fx-row">
+          <span class="nm-eq-fx-label">3D Spatial</span>
+          <input type="range" class="range-slider" id="nmEqSpatial" min="0" max="100" step="1" value="0" aria-label="3D Stereo Spatial">
+          <span class="nm-eq-band-val" id="nmEqSpatialVal">0%</span>
+        </div>
+        <div class="nm-eq-fx-toggle">
+          <span>Kompresor Loudness</span>
+          <button type="button" class="switch-btn nm-eq-switch" role="switch" id="nmEqCompSwitch" aria-label="Kompresor Loudness" aria-checked="false"></button>
+        </div>
+      </div>
+      <a class="nm-eq-adv-hint" id="nmEqAdvHint" href="/pengaturan">Aktifkan Mode Lanjutan (Reverb, 3D Spatial, Sub-Bass) di Pengaturan →</a>
     `;
     document.body.appendChild(eqPop);
 
@@ -8639,6 +8897,10 @@
         setEqBandGain(Number(inp.dataset.eqBand), Number(inp.value));
       });
     });
+    eqPop.querySelector('#nmEqReverb')?.addEventListener('input', (e) => setEqFx('reverb', e.target.value));
+    eqPop.querySelector('#nmEqSubBass')?.addEventListener('input', (e) => setEqFx('bassBoost', e.target.value));
+    eqPop.querySelector('#nmEqSpatial')?.addEventListener('input', (e) => setEqFx('spatial', e.target.value));
+    eqPop.querySelector('#nmEqCompSwitch')?.addEventListener('click', () => setEqFx('compressor', !P.eqCompressor));
     syncEqUi();
     return eqPop;
   }
