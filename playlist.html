@@ -79,21 +79,25 @@
 
         <div class="page-inner">
           <!-- ACTION BAR -->
-          <div class="artist-actions">
-            <button type="button" class="btn btn-primary" id="plPlayBtn">
+          <div class="artist-actions pl-actions-bar">
+            <button type="button" class="btn btn-primary pl-play-primary" id="plPlayBtn">
               <svg aria-hidden="true" viewBox="0 0 24 24"><path class="f" d="M8 5.5v13l11-6.5z"/></svg>
               <span>Putar</span>
             </button>
-            <button type="button" class="btn btn-secondary" id="plAddToggleBtn">Tambah Lagu</button>
-            <button type="button" class="btn btn-secondary" id="plDeleteModeBtn" hidden title="Masuk mode pilih &amp; hapus lagu dari playlist">Hapus Lagu</button>
-            <button type="button" class="btn btn-secondary" id="plOfflineBtn" title="Simpan semua lagu di playlist ini ke penyimpanan web untuk diputar offline">Simpan Offline</button>
-            <button type="button" class="btn btn-secondary" id="plCollabBtn" title="Ajak teman menambah lagu bersama di playlist ini">Kolaborasi</button>
-            <button type="button" class="btn btn-secondary" id="plResetMediaBtn" hidden>Reset Gambar</button>
-            <button type="button" class="pl-viewers-btn" id="plViewersBtn" hidden aria-label="Lihat siapa saja yang membuka playlist ini">
-              <span class="pl-viewers-avatars" id="plViewersAvatars" aria-hidden="true"></span>
-              <span id="plViewersText">0 dilihat</span>
-            </button>
-            <div class="pl-more-wrap" id="plMoreWrap">
+            <div class="pl-act-icons" role="group" aria-label="Aksi playlist">
+              <button type="button" class="icon-control pl-act-icon" id="plAddToggleBtn" aria-label="Tambah Lagu" title="Tambah Lagu">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 5v14M5 12h14"/></svg>
+              </button>
+              <button type="button" class="icon-control pl-act-icon pl-offline-icon-btn" id="plOfflineBtn" aria-label="Simpan Offline" title="Simpan semua lagu di playlist ini untuk diputar offline">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                <span class="pl-offline-count" id="plOfflineCount" hidden></span>
+              </button>
+              <button type="button" class="icon-control pl-act-icon" id="plCollabBtn" aria-label="Kolaborasi" title="Ajak teman menambah lagu bersama">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle class="s" cx="8.5" cy="7" r="4"/><path class="s" d="M20 8v6M23 11h-6"/></svg>
+              </button>
+              <button type="button" class="btn btn-secondary" id="plDeleteModeBtn" hidden aria-hidden="true" style="display:none !important">Hapus Lagu</button>
+              <button type="button" class="btn btn-secondary" id="plResetMediaBtn" hidden aria-hidden="true" style="display:none !important">Reset Gambar</button>
+              <div class="pl-more-wrap" id="plMoreWrap">
               <button type="button" class="icon-control pl-more-btn" id="plMoreBtn" aria-label="Opsi playlist" aria-haspopup="menu" aria-expanded="false">
                 <svg aria-hidden="true" viewBox="0 0 24 24"><circle class="f" cx="5" cy="12" r="1.7"/><circle class="f" cx="12" cy="12" r="1.7"/><circle class="f" cx="19" cy="12" r="1.7"/></svg>
               </button>
@@ -123,12 +127,21 @@
                   <span>Salin link playlist</span>
                 </button>
                 <div class="pl-menu-sep" role="separator"></div>
+                <button type="button" class="pl-menu-item" role="menuitem" data-pl-act="reset-media" id="plMenuResetMediaItem" hidden>
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path class="s" d="M3 3v5h5"/></svg>
+                  <span>Reset gambar playlist</span>
+                </button>
                 <button type="button" class="pl-menu-item pl-menu-item--danger" role="menuitem" data-pl-act="delete">
                   <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
                   <span>Hapus playlist</span>
                 </button>
               </div>
             </div>
+            </div>
+            <button type="button" class="pl-viewers-btn" id="plViewersBtn" hidden aria-label="Lihat siapa saja yang membuka playlist ini">
+              <span class="pl-viewers-avatars" id="plViewersAvatars" aria-hidden="true"></span>
+              <span id="plViewersText">0 dilihat</span>
+            </button>
           </div>
 
           <!-- VIEWERS MODAL (Who opened this public playlist) -->
@@ -594,7 +607,10 @@
         const customBannerSrc = media.banner || pl.banner || '';
         const hasCustomCover = Boolean(coverSrc);
         const hasCustomBanner = Boolean(customBannerSrc);
-        plResetMediaBtn.hidden = isRemoteCol || !(hasCustomCover || hasCustomBanner);
+        const hideResetMedia = isRemoteCol || !(hasCustomCover || hasCustomBanner);
+        plResetMediaBtn.hidden = hideResetMedia;
+        const menuResetItem = document.getElementById('plMenuResetMediaItem');
+        if (menuResetItem) menuResetItem.hidden = hideResetMedia;
 
         /* Custom or auto banner */
         const fallbackBanner = coverSrc || tracks.find((t) => t.img)?.img || '';
@@ -1138,6 +1154,8 @@
           NM.toast(`Playlist "${copy.name}" dibuat.`);
           if (NM.navigate) NM.navigate(`/playlist?id=${encodeURIComponent(newId)}`);
           else window.location.href = `/playlist?id=${encodeURIComponent(newId)}`;
+        } else if (act === 'reset-media') {
+          plResetMediaBtn?.click();
         } else if (act === 'copy-link') {
           const url = window.location.href;
           try {
@@ -1245,14 +1263,21 @@
         plOfflineBtn.hidden = false;
         if (plOfflineBusy) return;
         const savedCount = downloadable.filter((t) => NM_API.isTrackOffline(t.id)).length;
+        const countEl = document.getElementById('plOfflineCount');
         if (savedCount === downloadable.length) {
-          plOfflineBtn.textContent = `Tersimpan Offline (${savedCount})`;
+          if (countEl) { countEl.textContent = `${savedCount}`; countEl.hidden = false; }
+          plOfflineBtn.title = `Tersimpan Offline (${savedCount} lagu)`;
+          plOfflineBtn.setAttribute('aria-label', `Tersimpan Offline (${savedCount} lagu)`);
           plOfflineBtn.classList.add('is-offline-done');
         } else if (savedCount > 0) {
-          plOfflineBtn.textContent = `Simpan Offline (${savedCount}/${downloadable.length})`;
+          if (countEl) { countEl.textContent = `${savedCount}/${downloadable.length}`; countEl.hidden = false; }
+          plOfflineBtn.title = `Simpan Offline (${savedCount}/${downloadable.length})`;
+          plOfflineBtn.setAttribute('aria-label', `Simpan Offline (${savedCount}/${downloadable.length})`);
           plOfflineBtn.classList.remove('is-offline-done');
         } else {
-          plOfflineBtn.textContent = 'Simpan Offline';
+          if (countEl) { countEl.textContent = ''; countEl.hidden = true; }
+          plOfflineBtn.title = 'Simpan semua lagu di playlist ini untuk diputar offline';
+          plOfflineBtn.setAttribute('aria-label', 'Simpan Offline');
           plOfflineBtn.classList.remove('is-offline-done');
         }
       }
@@ -1277,7 +1302,9 @@
         plOfflineBtn.disabled = true;
         try {
           const res = await NM_API.savePlaylistOffline(downloadable, ({ done, total }) => {
-            plOfflineBtn.textContent = `Menyimpan ${done}/${total}...`;
+            const countEl = document.getElementById('plOfflineCount');
+            if (countEl) { countEl.textContent = `${done}/${total}`; countEl.hidden = false; }
+            plOfflineBtn.title = `Menyimpan ${done}/${total}...`;
           });
           NM.announce(
             res.failed
