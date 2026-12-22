@@ -18601,9 +18601,31 @@ body.nm-rail-autohide .rail:not(:hover) #nmLiveText {
   }
 
   /* 5. Working Mobile Grid Toggle on Beranda (List vs 2-Column Cover Grid) */
+  body[data-page="home"] .track-grid:not(.track-grid--4col) .track-row {
+    grid-template-columns: 46px minmax(0, 1fr) 36px !important;
+    align-items: center !important;
+    gap: 0.65rem !important;
+    padding: 0.42rem 0.45rem !important;
+  }
+  body[data-page="home"] .track-grid:not(.track-grid--4col) .track-row .track-duration {
+    display: none !important;
+  }
+  body[data-page="home"] .track-grid:not(.track-grid--4col) .track-row .track-cover-btn,
+  body[data-page="home"] .track-grid:not(.track-grid--4col) .track-row .track-cover {
+    width: 46px !important;
+    height: 46px !important;
+  }
+  body[data-page="home"] .track-grid:not(.track-grid--4col) .track-row .like-btn {
+    width: 36px !important;
+    height: 36px !important;
+    margin: 0 !important;
+    justify-self: end;
+  }
+
+  /* Mode Grid 2 Kolom di Mobile */
   body[data-page="home"] .track-grid.track-grid--4col {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 0.6rem !important;
+    gap: 0.65rem !important;
   }
   body[data-page="home"] .track-grid.track-grid--4col .track-row {
     display: flex !important;
@@ -18616,36 +18638,40 @@ body.nm-rail-autohide .rail:not(:hover) #nmLiveText {
     border-radius: 10px !important;
     position: relative;
   }
-  body[data-page="home"] .track-grid.track-grid--4col .track-row .track-thumb,
-  body[data-page="home"] .track-grid.track-grid--4col .track-row .media-slot {
+  body[data-page="home"] .track-grid.track-grid--4col .track-row .track-cover-btn {
     width: 100% !important;
     height: auto !important;
     aspect-ratio: 1 / 1 !important;
-    border-radius: 8px !important;
+    border-radius: 7px !important;
+    overflow: hidden;
+  }
+  body[data-page="home"] .track-grid.track-grid--4col .track-row .track-cover {
+    width: 100% !important;
+    height: 100% !important;
   }
   body[data-page="home"] .track-grid.track-grid--4col .track-row .track-info {
     min-width: 0;
-    padding-right: 26px;
+    padding-right: 30px;
   }
-  body[data-page="home"] .track-grid.track-grid--4col .track-row .track-title {
-    font-size: 0.84rem !important;
+  body[data-page="home"] .track-grid.track-grid--4col .track-row .track-title-text {
+    font-size: 0.83rem !important;
     line-height: 1.25;
   }
-  body[data-page="home"] .track-grid.track-grid--4col .track-row .track-artist {
-    font-size: 0.74rem !important;
+  body[data-page="home"] .track-grid.track-grid--4col .track-row .track-artist-link {
+    font-size: 0.73rem !important;
   }
-  body[data-page="home"] .track-grid.track-grid--4col .track-row .track-dur {
+  body[data-page="home"] .track-grid.track-grid--4col .track-row .track-duration {
     display: none !important;
   }
   body[data-page="home"] .track-grid.track-grid--4col .track-row .like-btn {
     position: absolute;
     right: 6px;
-    bottom: 6px;
-    width: 30px;
-    height: 30px;
+    bottom: 8px;
+    width: 30px !important;
+    height: 30px !important;
   }
 
-  /* 6. Compact Mobile Cards & Covers across Beranda / Carousels */
+  /* 6. Proportional Compact Mobile Cards & Covers (recalculated inside-out) */
   .shelf-carousel {
     gap: 0.65rem !important;
   }
@@ -18654,50 +18680,125 @@ body.nm-rail-autohide .rail:not(:hover) #nmLiveText {
   .shelf-carousel > .public-pl-card,
   .shelf-carousel > .fav-artist-card,
   .nm-live-carousel > .nm-live-card {
-    flex: 0 0 134px !important;
-    width: 134px !important;
-    min-width: 134px !important;
+    flex: 0 0 156px !important;
+    width: 156px !important;
+    min-width: 156px !important;
     padding: 0.5rem !important;
     border-radius: 10px !important;
+    gap: 0 !important;
+    overflow: hidden !important;
   }
   .card-shelf {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 0.65rem !important;
   }
   .media-card {
-    padding: 0.55rem !important;
-    gap: 0.45rem !important;
+    padding: 0.5rem !important;
+    gap: 0 !important;
     border-radius: 10px !important;
+    overflow: hidden !important;
+  }
+  .media-card .card-media {
+    width: 100% !important;
+    aspect-ratio: 1 / 1 !important;
+    border-radius: 7px !important;
+    margin: 0 !important;
+  }
+  .media-card .card-body {
+    padding: 0.45rem 0.1rem 0.1rem !important;
+    gap: 0.45rem !important;
+    min-width: 0 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
   }
   .media-card .card-title,
   .public-pl-card .public-pl-title,
   .fav-artist-card .fav-artist-name {
-    font-size: 0.84rem !important;
+    font-size: 0.82rem !important;
     line-height: 1.25 !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    margin: 0 !important;
   }
+  .media-card .card-desc,
   .media-card .card-sub,
   .public-pl-card .public-pl-sub,
   .fav-artist-card .fav-artist-sub {
-    font-size: 0.73rem !important;
+    font-size: 0.72rem !important;
+    line-height: 1.25 !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    margin: 2px 0 0 !important;
+  }
+  .media-card .card-actions {
+    display: flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    width: 100% !important;
+    margin-top: 0 !important;
+    padding: 0 !important;
+  }
+  .media-card .card-play-btn {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    height: 30px !important;
+    min-height: 30px !important;
+    padding: 0 0.45rem !important;
+    font-size: 0.72rem !important;
+    font-weight: 700 !important;
+    gap: 4px !important;
+    border-radius: 6px !important;
+    justify-content: center !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+  }
+  .media-card .card-play-btn span {
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
+  .media-card .card-play-btn svg {
+    width: 11px !important;
+    height: 11px !important;
+    flex-shrink: 0 !important;
+  }
+  .media-card .card-actions .like-btn {
+    width: 30px !important;
+    height: 30px !important;
+    min-width: 30px !important;
+    flex-shrink: 0 !important;
+    padding: 0 !important;
+    border-radius: 6px !important;
+  }
+  .media-card .card-actions .like-btn svg {
+    width: 15px !important;
+    height: 15px !important;
   }
   .media-card--featured {
     grid-column: span 2 !important;
-    grid-template-columns: 92px minmax(0, 1fr) !important;
+    grid-template-columns: 96px minmax(0, 1fr) !important;
     align-items: center !important;
     gap: 0.7rem !important;
     padding: 0.55rem !important;
   }
   .media-card--featured .card-media {
-    width: 92px !important;
-    height: 92px !important;
+    width: 96px !important;
+    height: 96px !important;
     aspect-ratio: 1 / 1 !important;
+  }
+  .media-card--featured .card-body {
+    padding: 0 !important;
+    gap: 0.45rem !important;
   }
   .section-more-btn {
     width: 100%;
     max-width: 320px;
   }
 
-  /* 7. Full-Screen Mobile Teman Page (No global topbar, Back button next to @username) */
+  /* 7. Full-Screen Mobile Teman Page (No global topbar, crisp aligned Back button next to @username) */
   body[data-page="friends"] .topbar {
     display: none !important;
   }
@@ -18708,26 +18809,40 @@ body.nm-rail-autohide .rail:not(:hover) #nmLiveText {
     padding-top: 0 !important;
   }
   body[data-page="friends"] .fr-side-head {
-    padding: 0.7rem 0.75rem !important;
-    gap: 0.5rem;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    padding: 0.65rem 0.75rem !important;
+    gap: 0.5rem !important;
   }
   body[data-page="friends"] .fr-me-title {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-width: 0;
-  }
-  body[data-page="friends"] .fr-home-back-mobile {
     display: inline-flex !important;
-    width: 34px;
-    height: 34px;
-    border-radius: 8px;
-    flex-shrink: 0;
+    align-items: center !important;
+    gap: 0.55rem !important;
+    min-width: 0 !important;
   }
+  body[data-page="friends"] .fr-home-back-mobile,
+  body[data-page="friends"] .fr-find-btn,
   body[data-page="friends"] .fr-back-mobile {
-    width: 34px;
-    height: 34px;
-    border-radius: 8px;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 38px !important;
+    height: 38px !important;
+    min-width: 38px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border-radius: 8px !important;
+    flex-shrink: 0 !important;
+    line-height: 1 !important;
+  }
+  body[data-page="friends"] .fr-home-back-mobile svg,
+  body[data-page="friends"] .fr-find-btn svg,
+  body[data-page="friends"] .fr-back-mobile svg {
+    width: 18px !important;
+    height: 18px !important;
+    display: block !important;
+    margin: 0 !important;
   }
 }
 
@@ -18736,18 +18851,28 @@ body.nm-rail-autohide .rail:not(:hover) #nmLiveText {
   .shelf-carousel > .shelf-card,
   .shelf-carousel > .public-pl-card,
   .shelf-carousel > .fav-artist-card {
-    flex: 0 0 124px !important;
-    width: 124px !important;
-    min-width: 124px !important;
+    flex: 0 0 148px !important;
+    width: 148px !important;
+    min-width: 148px !important;
   }
-  .track-row {
-    grid-template-columns: 44px minmax(0, 1fr) auto !important;
-    gap: 0.65rem !important;
-    padding: 0.42rem 0.5rem !important;
+  .track-row:not(.track-row--wide) {
+    grid-template-columns: 44px minmax(0, 1fr) 36px !important;
+    align-items: center !important;
+    gap: 0.6rem !important;
+    padding: 0.4rem 0.45rem !important;
   }
-  .track-row .track-thumb,
-  .track-row .media-slot {
+  .track-row:not(.track-row--wide) .track-duration {
+    display: none !important;
+  }
+  .track-row:not(.track-row--wide) .track-cover-btn,
+  .track-row:not(.track-row--wide) .track-cover {
     width: 44px !important;
     height: 44px !important;
+  }
+  .track-row:not(.track-row--wide) .like-btn {
+    width: 36px !important;
+    height: 36px !important;
+    margin: 0 !important;
+    justify-self: end;
   }
 }
