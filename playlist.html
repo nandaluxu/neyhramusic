@@ -183,6 +183,21 @@
             </form>
           </dialog>
 
+          <!-- CONFIRM DELETE PLAYLIST MODAL -->
+          <dialog class="nm-dialog pl-confirm-dialog" id="plConfirmDeleteDialog" aria-labelledby="plConfirmDelTitle">
+            <div class="dialog-head">
+              <h2 class="dialog-title" id="plConfirmDelTitle">Hapus Playlist?</h2>
+              <button type="button" class="icon-control" id="plConfirmDelClose" aria-label="Batal hapus">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M6 6l12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+            <p class="pl-confirm-desc" id="plConfirmDelDesc">Playlist ini akan dihapus secara permanen dan tidak bisa dikembalikan.</p>
+            <div class="pl-confirm-actions">
+              <button type="button" class="btn btn-secondary" id="plConfirmDelCancel">Batal</button>
+              <button type="button" class="btn btn-danger" id="plConfirmDelYes">Hapus Permanen</button>
+            </div>
+          </dialog>
+
           <!-- INLINE ADD TRACK PANEL -->
           <div class="add-track-panel" id="plAddPanel" hidden>
             <form class="add-track-row" id="plAddForm">
@@ -1132,6 +1147,51 @@
             NM.toast('Gagal menyalin link.');
           }
         } else if (act === 'delete') {
+          const dlg = document.getElementById('plConfirmDeleteDialog');
+          const descEl = document.getElementById('plConfirmDelDesc');
+          const yesBtn = document.getElementById('plConfirmDelYes');
+          const cancelBtn = document.getElementById('plConfirmDelCancel');
+          const closeBtn = document.getElementById('plConfirmDelClose');
+
+          const plName = target ? target.name : activePl.name;
+          const trackCount = target && Array.isArray(target.tracks) ? target.tracks.length : tracks.length;
+          const ownerLabel = !target && activePl.ownerName ? ` oleh ${activePl.ownerName}` : '';
+          const msg = target
+            ? `Hapus playlist "${plName}" (${trackCount} lagu) secara permanen? Tindakan ini tidak dapat dibatalkan.`
+            : `Hapus playlist publik "${plName}"${ownerLabel} secara permanen?`;
+
+          const confirmed = await new Promise((resolve) => {
+            if (!dlg || typeof dlg.showModal !== 'function') {
+              resolve(window.confirm(msg));
+              return;
+            }
+            if (descEl) descEl.textContent = msg;
+            let settled = false;
+            const finish = (val) => {
+              if (settled) return;
+              settled = true;
+              yesBtn?.removeEventListener('click', onYes);
+              cancelBtn?.removeEventListener('click', onNo);
+              closeBtn?.removeEventListener('click', onNo);
+              dlg.removeEventListener('cancel', onNo);
+              dlg.removeEventListener('click', onBackdrop);
+              try { if (dlg.open) dlg.close(); } catch {}
+              resolve(val);
+            };
+            const onYes = () => finish(true);
+            const onNo = (ev) => { if (ev && ev.type === 'cancel') ev.preventDefault(); finish(false); };
+            const onBackdrop = (ev) => { if (ev.target === dlg) finish(false); };
+            yesBtn?.addEventListener('click', onYes);
+            cancelBtn?.addEventListener('click', onNo);
+            closeBtn?.addEventListener('click', onNo);
+            dlg.addEventListener('cancel', onNo);
+            dlg.addEventListener('click', onBackdrop);
+            dlg.showModal();
+            cancelBtn?.focus();
+          });
+
+          if (!confirmed) return;
+
           if (target) {
             all.splice(idx, 1);
             NM.savePlaylists(all);
@@ -1143,10 +1203,6 @@
             return;
           }
           const prof = NM.getProfile ? NM.getProfile() : {};
-          const ownerLabel = activePl.ownerName ? ` oleh ${activePl.ownerName}` : '';
-          if (!window.confirm(`Hapus playlist publik "${activePl.name}"${ownerLabel} secara permanen?`)) {
-            return;
-          }
           try {
             await NM_API.unpublishPlaylist(plId, {
               admin: true,

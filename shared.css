@@ -18435,3 +18435,319 @@ body.nm-rail-autohide .rail:not(:hover) #nmLiveText {
   color: var(--text-muted);
   opacity: 0.85;
 }
+
+
+/* =========================================================
+   Mobile UI & UX Comprehensive Polish (v7.47)
+   ========================================================= */
+
+/* Custom Delete Playlist Confirm Dialog */
+.pl-confirm-dialog {
+  max-width: 400px;
+  width: calc(100vw - 24px);
+}
+.pl-confirm-desc {
+  margin: 0.25rem 0 1.25rem;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.pl-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+.btn-danger {
+  background: #dc2626;
+  color: #ffffff;
+  border: 1px solid #ef4444;
+  border-radius: 8px;
+  padding: 0.55rem 1rem;
+  font-weight: 600;
+  font-size: 0.875rem;
+  cursor: pointer;
+  transition: background 140ms ease, transform 120ms ease;
+}
+.btn-danger:hover {
+  background: #b91c1c;
+}
+
+/* Bottom "Lihat Semua" Footer */
+.section-more-foot {
+  display: flex;
+  justify-content: center;
+  margin-top: 0.9rem;
+}
+.section-more-foot:has(> button[hidden]) {
+  display: none;
+}
+.section-more-btn {
+  min-width: 190px;
+  justify-content: center;
+  border-radius: 8px;
+}
+
+/* Desktop: hide mobile-only Teman back button */
+.fr-home-back-mobile {
+  display: none;
+}
+
+/* Ensure Efek Audio popover can open above Full-Screen Player */
+.nm-eq-pop {
+  z-index: 260 !important;
+}
+
+@media (max-width: 860px) {
+  /* 1. Clamp Dengar Bareng popover inside mobile viewport */
+  .topbar-actions .nm-party-pop,
+  .nm-party-pop {
+    position: fixed !important;
+    left: 12px !important;
+    right: 12px !important;
+    top: calc(var(--topbar-h, 58px) + 8px) !important;
+    width: auto !important;
+    max-width: calc(100vw - 24px) !important;
+    max-height: 70dvh !important;
+    overflow-y: auto !important;
+    z-index: 180 !important;
+    border-radius: 10px !important;
+  }
+  .nm-party-row {
+    min-width: 0;
+  }
+  .nm-party-meta {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  /* 2. Efek Audio (Equalizer + Ambience) as sleek mobile bottom sheet */
+  .nm-eq-pop {
+    position: fixed !important;
+    left: 10px !important;
+    right: 10px !important;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+    top: auto !important;
+    width: auto !important;
+    max-width: calc(100vw - 20px) !important;
+    max-height: 76dvh !important;
+    overflow-y: auto !important;
+    border-radius: 12px !important;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.72) !important;
+  }
+
+  /* 3. Context Menu as touch-friendly mobile bottom sheet (hold/long-press playlist track) */
+  #nmContextMenu.ctx-menu {
+    position: fixed !important;
+    left: 10px !important;
+    right: 10px !important;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+    top: auto !important;
+    width: auto !important;
+    max-width: calc(100vw - 20px) !important;
+    max-height: 72dvh !important;
+    overflow-y: auto !important;
+    z-index: 280 !important;
+    border-radius: 12px !important;
+    padding: 0.45rem !important;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.78) !important;
+  }
+  #nmContextMenu .ctx-btn {
+    min-height: 44px;
+    font-size: 0.92rem;
+    border-radius: 8px;
+  }
+  .track-row {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  /* 4. Mobile Lyrics Makeover — crisp focus contrast & generous rhythm */
+  .full-overlay.mode-lyrics .full-panel-meta {
+    margin-bottom: 0.35rem;
+    padding: 0 0.25rem;
+  }
+  .full-overlay.mode-lyrics .full-trans-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+  }
+  .full-overlay.mode-lyrics .synced-lyrics {
+    padding: 2rem 0.35rem 5rem !important;
+    gap: 0.9rem !important;
+    mask-image: linear-gradient(180deg, transparent 0%, #000 10%, #000 86%, transparent 100%) !important;
+    -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 10%, #000 86%, transparent 100%) !important;
+  }
+  .full-overlay.mode-lyrics .lyric-line {
+    font-size: clamp(1.12rem, 4.7vw, 1.45rem) !important;
+    line-height: 1.42 !important;
+    padding: 0.45rem 0.65rem !important;
+    color: rgba(255, 255, 255, 0.85) !important;
+    opacity: 0.38;
+    border-radius: 8px;
+    transition: opacity 0.22s ease, transform 0.22s ease, color 0.22s ease, background 0.18s ease !important;
+  }
+  .full-overlay.mode-lyrics .lyric-line.active,
+  .full-overlay.mode-lyrics .lyric-line.is-active {
+    opacity: 1 !important;
+    color: #ffffff !important;
+    transform: scale(1.02);
+    transform-origin: left center;
+    background: rgba(255, 255, 255, 0.06);
+    text-shadow: 0 2px 16px rgba(0, 0, 0, 0.45);
+  }
+  .full-overlay.mode-lyrics .lyric-line.past {
+    opacity: 0.28;
+  }
+
+  /* 5. Working Mobile Grid Toggle on Beranda (List vs 2-Column Cover Grid) */
+  body[data-page="home"] .track-grid.track-grid--4col {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 0.6rem !important;
+  }
+  body[data-page="home"] .track-grid.track-grid--4col .track-row {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 0.45rem !important;
+    padding: 0.5rem !important;
+    background: var(--surface) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 10px !important;
+    position: relative;
+  }
+  body[data-page="home"] .track-grid.track-grid--4col .track-row .track-thumb,
+  body[data-page="home"] .track-grid.track-grid--4col .track-row .media-slot {
+    width: 100% !important;
+    height: auto !important;
+    aspect-ratio: 1 / 1 !important;
+    border-radius: 8px !important;
+  }
+  body[data-page="home"] .track-grid.track-grid--4col .track-row .track-info {
+    min-width: 0;
+    padding-right: 26px;
+  }
+  body[data-page="home"] .track-grid.track-grid--4col .track-row .track-title {
+    font-size: 0.84rem !important;
+    line-height: 1.25;
+  }
+  body[data-page="home"] .track-grid.track-grid--4col .track-row .track-artist {
+    font-size: 0.74rem !important;
+  }
+  body[data-page="home"] .track-grid.track-grid--4col .track-row .track-dur {
+    display: none !important;
+  }
+  body[data-page="home"] .track-grid.track-grid--4col .track-row .like-btn {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    width: 30px;
+    height: 30px;
+  }
+
+  /* 6. Compact Mobile Cards & Covers across Beranda / Carousels */
+  .shelf-carousel {
+    gap: 0.65rem !important;
+  }
+  .shelf-carousel > .media-card,
+  .shelf-carousel > .shelf-card,
+  .shelf-carousel > .public-pl-card,
+  .shelf-carousel > .fav-artist-card,
+  .nm-live-carousel > .nm-live-card {
+    flex: 0 0 134px !important;
+    width: 134px !important;
+    min-width: 134px !important;
+    padding: 0.5rem !important;
+    border-radius: 10px !important;
+  }
+  .card-shelf {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 0.65rem !important;
+  }
+  .media-card {
+    padding: 0.55rem !important;
+    gap: 0.45rem !important;
+    border-radius: 10px !important;
+  }
+  .media-card .card-title,
+  .public-pl-card .public-pl-title,
+  .fav-artist-card .fav-artist-name {
+    font-size: 0.84rem !important;
+    line-height: 1.25 !important;
+  }
+  .media-card .card-sub,
+  .public-pl-card .public-pl-sub,
+  .fav-artist-card .fav-artist-sub {
+    font-size: 0.73rem !important;
+  }
+  .media-card--featured {
+    grid-column: span 2 !important;
+    grid-template-columns: 92px minmax(0, 1fr) !important;
+    align-items: center !important;
+    gap: 0.7rem !important;
+    padding: 0.55rem !important;
+  }
+  .media-card--featured .card-media {
+    width: 92px !important;
+    height: 92px !important;
+    aspect-ratio: 1 / 1 !important;
+  }
+  .section-more-btn {
+    width: 100%;
+    max-width: 320px;
+  }
+
+  /* 7. Full-Screen Mobile Teman Page (No global topbar, Back button next to @username) */
+  body[data-page="friends"] .topbar {
+    display: none !important;
+  }
+  body[data-page="friends"] .workspace {
+    padding-top: 0 !important;
+  }
+  body[data-page="friends"] .page-main--friends {
+    padding-top: 0 !important;
+  }
+  body[data-page="friends"] .fr-side-head {
+    padding: 0.7rem 0.75rem !important;
+    gap: 0.5rem;
+  }
+  body[data-page="friends"] .fr-me-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+  body[data-page="friends"] .fr-home-back-mobile {
+    display: inline-flex !important;
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    flex-shrink: 0;
+  }
+  body[data-page="friends"] .fr-back-mobile {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+  }
+}
+
+@media (max-width: 640px) {
+  .shelf-carousel > .media-card,
+  .shelf-carousel > .shelf-card,
+  .shelf-carousel > .public-pl-card,
+  .shelf-carousel > .fav-artist-card {
+    flex: 0 0 124px !important;
+    width: 124px !important;
+    min-width: 124px !important;
+  }
+  .track-row {
+    grid-template-columns: 44px minmax(0, 1fr) auto !important;
+    gap: 0.65rem !important;
+    padding: 0.42rem 0.5rem !important;
+  }
+  .track-row .track-thumb,
+  .track-row .media-slot {
+    width: 44px !important;
+    height: 44px !important;
+  }
+}

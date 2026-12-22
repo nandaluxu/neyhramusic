@@ -95,9 +95,9 @@
             </div>
 
             <div class="artist-heading-wrap">
-              <a class="artist-back-hub" href="/artis">
+              <a class="artist-back-hub" id="artistBackHub" href="/">
                 <svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M15 18l-6-6 6-6"/></svg>
-                <span>Semua Artis</span>
+                <span id="artistBackLabel">Kembali ke Beranda</span>
               </a>
               <h1 class="artist-name" id="artistName">Memuat...</h1>
               <div class="artist-meta-row" id="artistChips">
@@ -210,6 +210,43 @@
   <script src="/shared.js" defer></script>
   <script>
     window.addEventListener('DOMContentLoaded', () => {
+      // Smart back button: return to Beranda or previous page instead of forcing /artis hub
+      (function setupSmartArtistBack() {
+        const backEl = document.getElementById('artistBackHub');
+        const labelEl = document.getElementById('artistBackLabel');
+        if (!backEl) return;
+        let refPath = '';
+        let sameOrigin = false;
+        try {
+          if (document.referrer) {
+            const u = new URL(document.referrer);
+            sameOrigin = u.origin === location.origin;
+            refPath = u.pathname || '';
+          }
+        } catch {}
+        if (sameOrigin && (refPath === '/artis' || refPath === '/artis.html')) {
+          backEl.setAttribute('href', '/artis');
+          if (labelEl) labelEl.textContent = 'Semua Artis';
+        } else if (sameOrigin && refPath && refPath !== '/' && refPath !== '/index.html') {
+          backEl.setAttribute('href', document.referrer);
+          if (labelEl) labelEl.textContent = 'Kembali';
+          backEl.addEventListener('click', (e) => {
+            if (history.length > 1) {
+              e.preventDefault();
+              history.back();
+            }
+          });
+        } else {
+          backEl.setAttribute('href', '/');
+          if (labelEl) labelEl.textContent = 'Kembali ke Beranda';
+          backEl.addEventListener('click', (e) => {
+            if (sameOrigin && (refPath === '/' || refPath === '/index.html') && history.length > 1) {
+              e.preventDefault();
+              history.back();
+            }
+          });
+        }
+      })();
       const fallbackArtist = {
         id: '',
         name: 'Memuat...',

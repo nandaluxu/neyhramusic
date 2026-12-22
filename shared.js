@@ -1615,7 +1615,7 @@
         <div class="full-m-utils" aria-label="Aksi cepat lagu">
           <button type="button" class="full-m-util-btn" id="nmFullUtilSimilar" aria-pressed="false" aria-label="Lagu serupa">${I.disc}</button>
           <button type="button" class="full-m-util-btn" id="nmFullUtilPlaylist" aria-label="Tambahkan ke playlist">${I.plus}</button>
-          <button type="button" class="full-m-util-btn" id="nmFullUtilQueue" aria-label="Buka antrean">${I.queue}</button>
+          <button type="button" class="full-m-util-btn" id="nmFullUtilEq" aria-pressed="false" aria-label="Efek Audio & Equalizer" title="Efek Audio & Equalizer">${I.eq}</button>
           <button type="button" class="full-m-util-btn" id="nmFullUtilRepeat" aria-pressed="false" aria-label="Ulangi lagu">${I.repeat}</button>
           <button type="button" class="full-m-util-btn" id="nmFullUtilShare" aria-label="Bagikan lagu">${I.share}</button>
         </div>
@@ -2665,6 +2665,9 @@
     closeQueueDrawer();
     closeContextMenu();
     $('#nmUserMenu')?.classList.remove('open');
+    if (!wasOpen) {
+      F.savedScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+    }
     F.returnFocus = trigger || document.activeElement;
     F.open = true;
     if (!wasOpen && !fullPlayerHistoryPushed) {
@@ -2701,10 +2704,24 @@
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => {});
     }
+    const restoreY = typeof F.savedScrollY === 'number' ? F.savedScrollY : null;
     if (F.returnFocus && typeof F.returnFocus.focus === 'function') {
-      F.returnFocus.focus();
+      try {
+        F.returnFocus.focus({ preventScroll: true });
+      } catch {
+        // Ignore focus errors on detached elements
+      }
     }
     F.returnFocus = null;
+    if (restoreY !== null) {
+      const applyScroll = () => {
+        try { window.scrollTo({ top: restoreY, behavior: 'instant' }); }
+        catch { window.scrollTo(0, restoreY); }
+      };
+      applyScroll();
+      requestAnimationFrame(applyScroll);
+      setTimeout(applyScroll, 50);
+    }
   }
 
   function resetLyricsStateForTrack(nextTrack) {
@@ -4400,7 +4417,7 @@
   function openTrackContextMenu(e, track) {
     e.preventDefault();
     const currentPlId = page === 'playlist' ? new URLSearchParams(location.search).get('id') : '';
-    const isEditablePlaylist = page === 'playlist' && currentPlId && currentPlId !== 'liked';
+    const isEditablePlaylist = Boolean(page === 'playlist' && currentPlId && currentPlId !== 'liked' && (S.playlists || []).some((p) => p.id === currentPlId));
     const isLiked = Boolean(S.liked[track.t]);
     const qIdx = findQueueIndex(track);
     const inQueue = qIdx !== -1;
@@ -5358,22 +5375,39 @@
     openTrackContextMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.left, clientY: r.top - 10 }, t);
   });
 
-  $('#nmFullUtilQueue')?.addEventListener('click', (e) => {
-    closeFullPlayer();
-    openQueueDrawer(e.currentTarget);
+  $('#nmFullUtilEq')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    $('#nmEqBtn')?.click();
   });
 
   $('#nmFullUtilRepeat')?.addEventListener('click', () => {
     $('#nmRep')?.click();
   });
 
-  $('#nmFullUtilShare')?.addEventListener('click', () => {
+  $('#nmFullUtilShare')?.addEventListener('click', async () => {
     const t = cur();
     if (!t) {
       toast('Putar lagu terlebih dahulu.');
       return;
     }
-    openEmbedStudio(t);
+    const shareUrl = t.id
+      ? `${location.origin}/?track=${encodeURIComponent(t.id)}`
+      : location.href;
+    const shareText = `${t.t} — ${t.a || 'NeyhraMusic'}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: shareText, text: `Dengarkan ${shareText} di NeyhraMusic`, url: shareUrl });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    try {
+      await navigator.clipboard?.writeText(shareUrl);
+      toast('Link lagu disalin.');
+    } catch {
+      openEmbedStudio(t);
+    }
   });
 
   $('#nmFullShuffle')?.addEventListener('click', () => $('#nmShuf')?.click());
@@ -7378,6 +7412,50 @@
       return Object.values(map).sort((a, b) => (b.followedAt || 0) - (a.followedAt || 0));
     },
     bindTrackContainer(container, getQueue, getSourceName) {
+      let lpTimer = null;
+      let lpFired = false;
+      let lpStartX = 0;
+      let lpStartY = 0;
+
+      const clearLp = () => {
+        if (lpTimer) {
+          clearTimeout(lpTimer);
+          lpTimer = null;
+        }
+      };
+
+      container.addEventListener('touchstart', (e) => {
+        if (e.touches.length !== 1) return;
+        const row = e.target.closest('.track-row');
+        if (!row || e.target.closest('button, input, a')) return;
+        const touch = e.touches[0];
+        lpStartX = touch.clientX;
+        lpStartY = touch.clientY;
+        lpFired = false;
+        clearLp();
+        lpTimer = setTimeout(() => {
+          lpTimer = null;
+          const q = getQueue();
+          const item = q[Number(row.dataset.index)];
+          if (!item) return;
+          lpFired = true;
+          try { navigator.vibrate?.(18); } catch {}
+          openTrackContextMenu(
+            { preventDefault() {}, stopPropagation() {}, clientX: lpStartX, clientY: lpStartY },
+            item
+          );
+        }, 460);
+      }, { passive: true });
+
+      container.addEventListener('touchmove', (e) => {
+        if (!lpTimer || !e.touches.length) return;
+        const t = e.touches[0];
+        if (Math.hypot(t.clientX - lpStartX, t.clientY - lpStartY) > 10) clearLp();
+      }, { passive: true });
+
+      container.addEventListener('touchend', clearLp, { passive: true });
+      container.addEventListener('touchcancel', clearLp, { passive: true });
+
       container.addEventListener('contextmenu', (e) => {
         const row = e.target.closest('.track-row');
         if (!row) return;
@@ -7386,6 +7464,12 @@
         if (item) openTrackContextMenu(e, item);
       });
       container.addEventListener('click', (e) => {
+        if (lpFired) {
+          lpFired = false;
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         const likeBtn = e.target.closest('[data-action="like-track"]');
         if (likeBtn) {
           const row = likeBtn.closest('.track-row');
@@ -8964,7 +9048,7 @@
     toggleEqPopover();
   });
   document.addEventListener('click', (e) => {
-    if (eqPop && !eqPop.hidden && !e.target.closest('#nmEqPop') && !e.target.closest('#nmEqBtn')) {
+    if (eqPop && !eqPop.hidden && !e.target.closest('#nmEqPop') && !e.target.closest('#nmEqBtn') && !e.target.closest('#nmFullUtilEq')) {
       toggleEqPopover(false);
     }
   });
