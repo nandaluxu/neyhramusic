@@ -16528,3 +16528,299 @@ body.full-open .player {
     overflow: visible !important;
   }
 }
+
+/* ==========================================================================
+   V7.37: Equalizer Popout, Actionable Undo Toast, Listening Party Bar,
+   & Playlist Duplicate Cleanup
+   ========================================================================== */
+
+/* Actionable Toast (Undo support) */
+.nm-toast {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+}
+.nm-toast.show.has-action {
+  pointer-events: auto;
+}
+.nm-toast-action {
+  flex-shrink: 0;
+  padding: 0.28rem 0.68rem;
+  border-radius: 6px;
+  border: 1px solid rgba(0, 0, 0, 0.22);
+  background: rgba(0, 0, 0, 0.14);
+  color: var(--bg);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+.nm-toast-action:hover {
+  background: rgba(0, 0, 0, 0.26);
+}
+.nm-toast-action:active {
+  transform: scale(0.96);
+}
+
+/* Equalizer Button & Popover (Crisp Monochrome Card + Live Curve) */
+#nmEqBtn.is-eq-active {
+  color: var(--lime);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+.nm-eq-pop {
+  position: fixed;
+  right: 1rem;
+  bottom: calc(var(--player-h) + 0.75rem + env(safe-area-inset-bottom, 0px));
+  width: min(336px, calc(100vw - 1.5rem));
+  padding: 0.95rem 1rem 1rem;
+  border-radius: var(--radius-md, 12px);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.68);
+  z-index: 960;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  animation: nmFadeSlide 0.18s var(--ease) both;
+}
+.nm-eq-pop[hidden] {
+  display: none !important;
+}
+.nm-eq-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+.nm-eq-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.nm-eq-title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.nm-eq-badge {
+  padding: 0.14rem 0.48rem;
+  border-radius: 6px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--lime);
+}
+.nm-eq-pop.is-disabled .nm-eq-badge {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text-muted);
+}
+.nm-eq-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.nm-eq-reset {
+  padding: 0.24rem 0.52rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.nm-eq-reset:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.nm-eq-viz {
+  width: 100%;
+  height: 58px;
+  border-radius: var(--radius-sm, 8px);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  transition: opacity 0.18s ease;
+}
+.nm-eq-viz svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.nm-eq-pop.is-disabled .nm-eq-viz,
+.nm-eq-pop.is-disabled .nm-eq-bands {
+  opacity: 0.45;
+}
+.nm-eq-presets {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.32rem;
+}
+.nm-eq-preset-btn {
+  padding: 0.36rem 0.25rem;
+  border-radius: var(--radius-sm, 8px);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.71rem;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.nm-eq-preset-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.nm-eq-preset-btn.is-active {
+  background: var(--accent-soft);
+  border-color: var(--lime);
+  color: var(--lime);
+}
+.nm-eq-bands {
+  display: flex;
+  flex-direction: column;
+  gap: 0.48rem;
+  transition: opacity 0.18s ease;
+}
+.nm-eq-band {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) 34px;
+  align-items: center;
+  gap: 0.55rem;
+}
+.nm-eq-band-freq {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.nm-eq-band-val {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.setting-eq-inline {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* Playlist Duplicate Cleanup Button */
+.pl-list-toolbar {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.pl-dedup-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.42rem 0.78rem !important;
+  min-height: 36px !important;
+  font-size: 0.8rem !important;
+  border-radius: var(--radius-sm, 8px) !important;
+  border-color: rgba(255, 193, 7, 0.34) !important;
+  color: #f6c959 !important;
+  background: rgba(255, 193, 7, 0.08) !important;
+}
+.pl-dedup-btn:hover {
+  background: rgba(255, 193, 7, 0.15) !important;
+  border-color: rgba(255, 193, 7, 0.55) !important;
+}
+
+/* Listening Party Live Sync Bar (Teman) */
+.fr-party-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.55rem 0.9rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--accent-border);
+}
+.fr-party-bar[hidden] {
+  display: none !important;
+}
+.fr-party-left {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  flex: 1;
+}
+.fr-party-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--lime);
+  flex-shrink: 0;
+  box-shadow: 0 0 0 3px var(--lime-soft);
+}
+.fr-party-bar.is-paused .fr-party-dot {
+  background: var(--text-muted);
+  box-shadow: none;
+}
+.fr-party-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.fr-party-meta strong {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--lime);
+  line-height: 1.25;
+}
+.fr-party-bar.is-paused .fr-party-meta strong {
+  color: var(--text);
+}
+.fr-party-meta span {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fr-party-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+.fr-party-btn {
+  padding: 0.3rem 0.62rem;
+  border-radius: var(--radius-sm, 8px);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.fr-party-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--lime);
+}
+.fr-party-btn--leave:hover {
+  border-color: rgba(255, 107, 107, 0.55);
+  color: #ff7b7b;
+}
+.fr-listen-along-btn.is-party-active {
+  border-color: var(--lime) !important;
+  background: var(--accent-soft) !important;
+  color: var(--lime) !important;
+}

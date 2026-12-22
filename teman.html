@@ -137,6 +137,21 @@
                 </div>
               </header>
 
+              <!-- LISTENING PARTY LIVE SYNC BAR -->
+              <div class="fr-party-bar" id="frPartyBar" hidden role="status" aria-live="polite">
+                <div class="fr-party-left">
+                  <span class="fr-party-dot" aria-hidden="true"></span>
+                  <div class="fr-party-meta">
+                    <strong id="frPartyTitle">Listening Party</strong>
+                    <span id="frPartySub">Tersinkron otomatis</span>
+                  </div>
+                </div>
+                <div class="fr-party-actions">
+                  <button type="button" class="fr-party-btn" id="frPartyResyncBtn" title="Sinkronkan ulang posisi lagu">Sinkron</button>
+                  <button type="button" class="fr-party-btn fr-party-btn--leave" id="frPartyLeaveBtn">Keluar</button>
+                </div>
+              </div>
+
               <!-- MULTI-SELECT ACTION BAR -->
               <div class="fr-select-bar" id="frSelectBar" hidden>
                 <div class="fr-select-left">
@@ -445,6 +460,11 @@
       const peerStatusEl = document.getElementById('frPeerStatus');
       const listenAlongBtn = document.getElementById('frListenAlongBtn');
       const replyActivityBtn = document.getElementById('frReplyActivityBtn');
+      const partyBar = document.getElementById('frPartyBar');
+      const partyTitleEl = document.getElementById('frPartyTitle');
+      const partySubEl = document.getElementById('frPartySub');
+      const partyResyncBtn = document.getElementById('frPartyResyncBtn');
+      const partyLeaveBtn = document.getElementById('frPartyLeaveBtn');
       const messagesEl = document.getElementById('frMessages');
       const selectBarEl = document.getElementById('frSelectBar');
       const selCountEl = document.getElementById('frSelCount');
@@ -480,6 +500,7 @@
         activeFriendKey: '',
         messages: [],
         replyTo: null,
+        partyHostKey: '',
         selectMode: false,
         selectedIds: new Set(),
         openReactMsgId: '',
@@ -1437,8 +1458,11 @@
           btn.addEventListener('click', () => {
             const f = state.friends.find((x) => x.userKey === btn.dataset.playAct);
             if (!f) return;
-            const tr = (f.presence?.playing && f.presence?.track?.t) ? f.presence.track : f.lastActivity;
-            if (tr?.t) NM.play([tr], 0, `Aktivitas ${f.name}`);
+            if (f.presence?.playing && f.presence?.track?.t) {
+              joinListeningParty(f.userKey);
+            } else if (f.lastActivity?.t) {
+              NM.play([f.lastActivity], 0, `Aktivitas ${f.name}`);
+            }
           });
         });
         listEl.querySelectorAll('[data-reply-act]').forEach((btn) => {
@@ -1508,6 +1532,7 @@
           listenAlongBtn.hidden = true;
           if (replyActivityBtn) replyActivityBtn.hidden = true;
         }
+        renderPartyBar();
       }
 
       const QUICK_EMOJIS = ['❤️', '😂', '😮', '😢', '🔥', '👍'];
@@ -2836,14 +2861,119 @@
         }
       }
 
+      let partySyncLockUntil = 0;
+
+      function calcHostExpectedPos(pres) {
+        if (!pres) return 0;
+        const base = Number(pres.pos) || 0;
+        if (!pres.playing) return Math.max(0, base);
+        const rate = Number(pres.playbackRate) || 1;
+        const elapsed = Math.max(0, (Date.now() - (Number(pres.updatedAt) || Date.now())) / 1000);
+        const raw = base + Math.min(elapsed, 180) * rate;
+        const maxDur = Number(pres.track?.d) || 0;
+        return maxDur > 2 ? Math.min(raw, maxDur - 1) : Math.max(0, raw);
+      }
+
+      function renderPartyBar() {
+        if (!partyBar) return;
+        const host = state.partyHostKey ? state.friends.find((x) => x.userKey === state.partyHostKey) : null;
+        if (!host) {
+          partyBar.hidden = true;
+          if (listenAlongBtn) {
+            listenAlongBtn.classList.remove('is-party-active');
+            const sp = listenAlongBtn.querySelector('span');
+            if (sp) sp.textContent = 'Ikut Putar';
+          }
+          return;
+        }
+        partyBar.hidden = false;
+        const tr = host.presence?.track;
+        const isPlaying = Boolean(host.presence?.playing && tr?.t);
+        if (partyTitleEl) partyTitleEl.textContent = `Listening Party · ${host.name}`;
+        if (partySubEl) {
+          partySubEl.textContent = tr?.t
+            ? `${isPlaying ? 'Tersinkron' : 'Dijeda host'} · ${tr.t}${tr.a ? ` — ${tr.a}` : ''}`
+            : 'Menunggu host memutar lagu...';
+        }
+        partyBar.classList.toggle('is-paused', !isPlaying);
+        if (listenAlongBtn && state.activeFriendKey === host.userKey) {
+          listenAlongBtn.classList.add('is-party-active');
+          const sp = listenAlongBtn.querySelector('span');
+          if (sp) sp.textContent = 'Tersinkron';
+        }
+      }
+
+      function syncToPartyHost(host, forceSeek = false) {
+        if (!host || !host.presence) return;
+        const pres = host.presence;
+        const hostTrack = pres.track;
+        if (!hostTrack?.t) {
+          renderPartyBar();
+          return;
+        }
+        const expectedPos = calcHostExpectedPos(pres);
+        const np = NM.getNowPlaying ? NM.getNowPlaying() : null;
+        const sameTrack = Boolean(
+          np?.track &&
+          ((hostTrack.id && np.track.id && hostTrack.id === np.track.id) ||
+            (!hostTrack.id && np.track.t === hostTrack.t))
+        );
+        partySyncLockUntil = Date.now() + 900;
+        if (!sameTrack) {
+          if (typeof NM.playAt === 'function') {
+            NM.playAt([hostTrack], 0, `Listening Party · ${host.name}`, expectedPos, Boolean(pres.playing));
+          } else {
+            NM.play([hostTrack], 0, `Listening Party · ${host.name}`);
+            if (expectedPos > 1) NM.seekTo?.(expectedPos);
+          }
+        } else {
+          const drift = Math.abs((np?.pos || 0) - expectedPos);
+          if (forceSeek || drift > 2.8) {
+            NM.seekTo?.(expectedPos);
+          }
+          if (typeof NM.setPlaying === 'function') {
+            NM.setPlaying(Boolean(pres.playing));
+          }
+        }
+        renderPartyBar();
+      }
+
+      function joinListeningParty(friendKey) {
+        const f = state.friends.find((x) => x.userKey === friendKey);
+        if (!f || !f.presence?.track?.t) {
+          NM.toast?.('Teman ini belum memutar lagu.');
+          return;
+        }
+        state.partyHostKey = f.userKey;
+        syncToPartyHost(f, true);
+        NM.toast?.(`Bergabung ke Listening Party bareng ${f.name}.`);
+      }
+
+      function leaveListeningParty(silent = false) {
+        if (!state.partyHostKey) return;
+        const host = state.friends.find((x) => x.userKey === state.partyHostKey);
+        state.partyHostKey = '';
+        renderPartyBar();
+        if (!silent) NM.toast?.(`Keluar dari Listening Party${host ? ` ${host.name}` : ''}.`);
+      }
+
       function pushMyPresence() {
+        if (Date.now() < partySyncLockUntil) return;
         const np = NM.getNowPlaying ? NM.getNowPlaying() : null;
         sendWs({
           type: 'presence',
           playing: Boolean(np?.playing && np?.track?.t),
-          track: np?.playing && np?.track?.t ? np.track : null
+          track: np?.track?.t ? np.track : null,
+          pos: Number(np?.pos) || 0,
+          playbackRate: Number(np?.playbackRate) || 1
         });
       }
+
+      setInterval(() => {
+        if (!wsConnected || document.hidden || !document.body.contains(shellEl)) return;
+        const np = NM.getNowPlaying ? NM.getNowPlaying() : null;
+        if (np?.playing && np?.track?.t) pushMyPresence();
+      }, 12000);
 
       function sendTyping(on) {
         if (!state.activeFriendKey) return;
@@ -2915,8 +3045,18 @@
                   online: Boolean(msg.online),
                   lastSeen: msg.lastSeen || Date.now(),
                   playing: Boolean(msg.playing),
-                  track: msg.track || null
+                  track: msg.track || null,
+                  pos: Number(msg.pos) || 0,
+                  playbackRate: Number(msg.playbackRate) || 1,
+                  updatedAt: Number(msg.updatedAt) || Date.now()
                 };
+                if (state.partyHostKey && f.userKey === state.partyHostKey) {
+                  if (!f.presence.online) {
+                    renderPartyBar();
+                  } else {
+                    syncToPartyHost(f, false);
+                  }
+                }
                 if (msg.playing && msg.track?.t) {
                   f.lastActivity = {
                     id: msg.track.id || '',
@@ -3053,9 +3193,24 @@
 
       listenAlongBtn.addEventListener('click', () => {
         const f = getActiveFriend();
-        if (f?.presence?.track) {
-          NM.play([f.presence.track], 0, `Ikut Putar · ${f.name}`);
+        if (!f) return;
+        if (state.partyHostKey === f.userKey) {
+          leaveListeningParty(false);
+        } else if (f.presence?.track?.t) {
+          joinListeningParty(f.userKey);
         }
+      });
+
+      partyResyncBtn?.addEventListener('click', () => {
+        const host = state.friends.find((x) => x.userKey === state.partyHostKey);
+        if (host) {
+          syncToPartyHost(host, true);
+          NM.toast?.('Posisi lagu disinkronkan ulang.');
+        }
+      });
+
+      partyLeaveBtn?.addEventListener('click', () => {
+        leaveListeningParty(false);
       });
 
       replyCancelBtn.addEventListener('click', () => {

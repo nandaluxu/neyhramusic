@@ -196,6 +196,10 @@
           <!-- TRACKLIST -->
           <section class="content-section" aria-label="Daftar lagu playlist">
             <div class="pl-list-toolbar" id="plListToolbar">
+              <button type="button" class="btn btn-secondary pl-dedup-btn" id="plDedupBtn" hidden title="Bersihkan lagu kembar di playlist ini">
+                <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14"><path class="s" d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+                <span id="plDedupLabel">Hapus Duplikat</span>
+              </button>
               <div class="pl-sort-wrap">
                 <label class="pl-sort-label" for="plSortSelect">Urutkan</label>
                 <select class="form-select pl-sort-select" id="plSortSelect" aria-label="Urutkan daftar lagu playlist">
@@ -315,6 +319,39 @@
       const plSortSelect = document.getElementById('plSortSelect');
       const plSaveSortBtn = document.getElementById('plSaveSortBtn');
       const plListToolbar = document.getElementById('plListToolbar');
+      const plDedupBtn = document.getElementById('plDedupBtn');
+      const plDedupLabel = document.getElementById('plDedupLabel');
+
+      function findDuplicateIndices(list) {
+        const seenIds = new Set();
+        const seenTitleArtist = new Set();
+        const dupIdx = [];
+        (list || []).forEach((raw, idx) => {
+          const tr = normalizeTrack(raw);
+          const idKey = tr.id ? String(tr.id).trim().toLowerCase() : '';
+          const taKey = `${String(tr.t || '').trim().toLowerCase().replace(/\s+/g, ' ')}||${String(tr.a || '').trim().toLowerCase().replace(/\s+/g, ' ')}`;
+          const isDup = (idKey && seenIds.has(idKey)) || (taKey !== '||' && seenTitleArtist.has(taKey));
+          if (isDup) {
+            dupIdx.push(idx);
+          } else {
+            if (idKey) seenIds.add(idKey);
+            if (taKey !== '||') seenTitleArtist.add(taKey);
+          }
+        });
+        return dupIdx;
+      }
+
+      function restoreTracksSnapshot(snapshot) {
+        if (!isOwnedLocally() || isLikedPage || !Array.isArray(snapshot)) return;
+        const all = NM.getPlaylists();
+        const target = all.find((p) => p.id === plId);
+        if (!target) return;
+        target.tracks = snapshot;
+        NM.savePlaylists(all);
+        document.dispatchEvent(new CustomEvent('nm:playlist-updated'));
+        renderPage();
+        NM.toast?.('Penghapusan dibatalkan.');
+      }
 
       function trackDelKey(tr, origIdx) {
         if (!tr) return String(origIdx);
@@ -619,7 +656,12 @@
         });
         const delTracksMenu = plMoreMenu?.querySelector('[data-pl-act="delete-tracks"]');
         if (delTracksMenu) delTracksMenu.hidden = !canManagePlaylistTracks() || !tracks.length;
-        if (plListToolbar) plListToolbar.hidden = tracks.length < 2;
+        const dupIndices = isOwnedLocally() && !isLikedPage ? findDuplicateIndices(tracks) : [];
+        if (plDedupBtn) {
+          plDedupBtn.hidden = dupIndices.length === 0;
+          if (plDedupLabel) plDedupLabel.textContent = `Hapus Duplikat (${dupIndices.length})`;
+        }
+        if (plListToolbar) plListToolbar.hidden = tracks.length < 2 && dupIndices.length === 0;
         if (plSaveSortBtn) plSaveSortBtn.hidden = !(isOwnedLocally() && !isLikedPage && sortMode !== 'custom' && tracks.length > 1);
         NM.syncCustomSelects?.();
         syncDeleteBar();
@@ -1469,6 +1511,7 @@
         const all = NM.getPlaylists();
         const target = all.find((p) => p.id === plId);
         if (!target || !Array.isArray(target.tracks)) return;
+        const prevSnapshot = JSON.parse(JSON.stringify(target.tracks));
         const origIdxSet = new Set(toRemove.map((t) => t._origIdx));
         const beforeLen = target.tracks.length;
         target.tracks = target.tracks.filter((_, idx) => !origIdxSet.has(idx));
@@ -1482,7 +1525,11 @@
         renderPage();
         if (removedCount > 0) {
           const msg = removedCount === 1 ? `"${toRemove[0].t}" dihapus dari playlist.` : `${removedCount} lagu dihapus dari playlist.`;
-          NM.toast?.(msg);
+          NM.toast?.(msg, {
+            durationMs: 6000,
+            actionLabel: 'Urungkan',
+            onAction: () => restoreTracksSnapshot(prevSnapshot)
+          });
           NM.announce?.(msg, true);
         }
       });
@@ -1530,6 +1577,31 @@
         renderPage();
         NM.toast?.('Urutan playlist disimpan.');
         NM.announce?.('Urutan playlist berhasil disimpan.', true);
+      });
+
+      plDedupBtn?.addEventListener('click', () => {
+        if (!isOwnedLocally() || isLikedPage) return;
+        const all = NM.getPlaylists();
+        const target = all.find((p) => p.id === plId);
+        if (!target || !Array.isArray(target.tracks)) return;
+        const dupIdx = findDuplicateIndices(target.tracks);
+        if (!dupIdx.length) {
+          NM.toast?.('Tidak ada lagu duplikat di playlist ini.');
+          return;
+        }
+        const prevSnapshot = JSON.parse(JSON.stringify(target.tracks));
+        const dupSet = new Set(dupIdx);
+        target.tracks = target.tracks.filter((_, i) => !dupSet.has(i));
+        NM.savePlaylists(all);
+        document.dispatchEvent(new CustomEvent('nm:playlist-updated'));
+        renderPage();
+        const msg = `${dupIdx.length} lagu duplikat dibersihkan.`;
+        NM.toast?.(msg, {
+          durationMs: 6500,
+          actionLabel: 'Urungkan',
+          onAction: () => restoreTracksSnapshot(prevSnapshot)
+        });
+        NM.announce?.(msg, true);
       });
 
       if ((isLikedPage || isRemoteCol) && plCollabBtn) plCollabBtn.hidden = true;

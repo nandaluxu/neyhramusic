@@ -45,6 +45,7 @@
     translate: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M4 5h9M8.5 3v2M6 12c2.5-1.5 4.2-4 5-7M6 7c1 2.2 2.8 4 5 5M14 19l3.5-9L21 19M15.2 16h4.6"/></svg>',
     friends: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>',
     stats: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M5 20V11M12 20V5M19 20v-7"/></svg>',
+    eq: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>',
     settings: '<svg aria-hidden="true" viewBox="0 0 24 24"><circle class="s" cx="12" cy="12" r="3"/><path class="s" d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
     pencil: '<svg aria-hidden="true" viewBox="0 0 24 24"><path class="s" d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
     share: '<svg aria-hidden="true" viewBox="0 0 24 24"><circle class="s" cx="18" cy="5" r="2.5"/><circle class="s" cx="6" cy="12" r="2.5"/><circle class="s" cx="18" cy="19" r="2.5"/><path class="s" d="M8.3 10.8 15.7 6.2M8.3 13.2l7.4 4.6"/></svg>',
@@ -345,7 +346,11 @@
     publicStats: true,
     autoHideRail: false,
     miniPlayerPill: false,
-    chatEnterToSend: false
+    chatEnterToSend: false,
+    crossfadeSec: 0,
+    eqEnabled: false,
+    eqPreset: 'flat',
+    eqBands: [0, 0, 0, 0, 0]
   };
   try {
     Object.assign(P, JSON.parse(localStorage.getItem(PREF_KEY) || '{}'));
@@ -886,6 +891,7 @@
 
   /* Real HTML5 audio element tuned for mobile (iOS Safari / Android Chrome / background playback) */
   const audio = document.createElement('audio');
+  audio.crossOrigin = 'anonymous';
   audio.preload = 'auto';
   audio.playsInline = true;
   audio.hidden = true;
@@ -965,14 +971,37 @@
   }
 
   let toastTimer = null;
-  function toast(msg, durationMs = 2400) {
+  function toast(msg, opts = 2400) {
     const el = $('#nmToast');
-    if (el && msg) {
-      el.textContent = msg;
-      el.classList.add('show');
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => el.classList.remove('show'), Math.max(1200, Number(durationMs) || 2400));
+    if (!el || !msg) return;
+    const isObj = opts && typeof opts === 'object';
+    const durationMs = isObj ? (Number(opts.durationMs) || 5500) : (Number(opts) || 2400);
+    const actionLabel = isObj && typeof opts.actionLabel === 'string' ? opts.actionLabel : '';
+    const onAction = isObj && typeof opts.onAction === 'function' ? opts.onAction : null;
+    clearTimeout(toastTimer);
+    el.innerHTML = '';
+    el.classList.toggle('has-action', Boolean(actionLabel && onAction));
+    const span = document.createElement('span');
+    span.className = 'nm-toast-msg';
+    span.textContent = msg;
+    el.appendChild(span);
+    if (actionLabel && onAction) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'nm-toast-action';
+      btn.textContent = actionLabel;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        clearTimeout(toastTimer);
+        el.classList.remove('show', 'has-action');
+        try { onAction(); } catch (err) { console.error(err); }
+      });
+      el.appendChild(btn);
     }
+    el.classList.add('show');
+    toastTimer = setTimeout(() => {
+      el.classList.remove('show', 'has-action');
+    }, Math.max(1200, durationMs));
   }
 
   function announce(msg, showToast = false, durationMs = 2400) {
@@ -1274,6 +1303,7 @@
       </div>
 
       <div class="player-right">
+        <button type="button" class="p-btn" id="nmEqBtn" aria-pressed="false" aria-expanded="false" aria-controls="nmEqPop" aria-label="Equalizer Audio" title="Equalizer Audio (5-Band)">${I.eq}</button>
         <button type="button" class="p-btn" id="nmAmbienceBtn" aria-pressed="false" aria-expanded="false" aria-controls="nmAmbiencePop" aria-label="Suara latar fokus (Ambience)" title="Suara Latar Fokus">${I.ambience}</button>
         <button type="button" class="p-btn" id="nmMicBtn" aria-pressed="false" aria-expanded="false" aria-controls="nmLyricsDrawer" aria-label="Buka panel lirik kanan">${I.mic}</button>
         <button type="button" class="p-btn" id="nmQueueBtn" aria-pressed="false" aria-expanded="false" aria-controls="nmQueueDrawer" aria-label="Buka panel antrean">${I.queue}</button>
@@ -6375,6 +6405,13 @@
       retriedTrackId = null;
       retryStage = 0;
     consecutiveAutoSkips = 0;
+    crossfadeTriggeredForId = null;
+    if (crossfadeNextFadeInMs > 0) {
+      const durMs = crossfadeNextFadeInMs;
+      crossfadeNextFadeInMs = 0;
+      fadeInAudioVolume(durMs);
+    }
+    if (P.eqEnabled) ensureEqGraph(true);
       pendingSeekPos = S.pos > 0 ? S.pos : 0;
       clearTimeout(prefetchTimer);
 
@@ -6656,10 +6693,42 @@
     updateMediaSessionPosition();
   });
 
+  let crossfadeTriggeredForId = null;
+  let crossfadeNextFadeInMs = 0;
+
   audio.addEventListener('timeupdate', () => {
     if (!loadedTrackId || isDummySilentSrc()) return;
     S.pos = audio.currentTime;
     tick();
+
+    // Smooth Crossfade Antar Lagu
+    const cfSec = Math.max(0, Math.min(8, Number(P.crossfadeSec) || 0));
+    const repMode = S.repeat === 'one' || S.repeat === true ? 'one' : (S.repeat === 'all' ? 'all' : 'off');
+    const canCrossfadeNext =
+      cfSec > 0 &&
+      S.playing &&
+      !S.muted &&
+      sleepTimer.mode !== 'end-of-track' &&
+      repMode !== 'one' &&
+      S.queue.length > 1 &&
+      (repMode === 'all' || (P.autoplayNext && S.i < S.queue.length - 1)) &&
+      Number.isFinite(audio.duration) &&
+      audio.duration > cfSec + 6;
+
+    if (canCrossfadeNext) {
+      const remaining = audio.duration - audio.currentTime;
+      if (remaining > cfSec + 0.4) {
+        if (crossfadeTriggeredForId === loadedTrackId) crossfadeTriggeredForId = null;
+      } else if (remaining <= cfSec && remaining > 0.35) {
+        const target = Math.max(0, Math.min(1, S.vol / 100));
+        const ratio = Math.max(0, Math.min(1, remaining / cfSec));
+        audio.volume = Math.max(0.02, target * Math.sin(ratio * (Math.PI / 2)));
+      } else if (remaining <= 0.35 && crossfadeTriggeredForId !== loadedTrackId) {
+        crossfadeTriggeredForId = loadedTrackId;
+        crossfadeNextFadeInMs = Math.min(2600, Math.max(700, Math.round(cfSec * 650)));
+        go(1, { isAutoSkip: true, fromCrossfade: true });
+      }
+    }
   });
 
   audio.addEventListener('ended', () => {
@@ -6836,10 +6905,83 @@
     createSearchDropdownController,
     getNowPlaying() {
       const tr = S.queue && S.i >= 0 ? S.queue[S.i] : null;
+      const curPos = Number.isFinite(audio.currentTime) && loadedTrackId && !isDummySilentSrc() ? audio.currentTime : (Number(S.pos) || 0);
       return {
         playing: Boolean(S.playing && tr),
-        track: tr ? { id: tr.id || '', t: tr.t || '', a: tr.a || '', img: tr.img || '', d: tr.d || 0 } : null
+        track: tr ? { id: tr.id || '', t: tr.t || '', a: tr.a || '', img: tr.img || '', d: tr.d || 0 } : null,
+        pos: Math.max(0, curPos),
+        playbackRate: Number(audio.playbackRate) || 1,
+        updatedAt: Date.now()
       };
+    },
+    seekTo(sec) {
+      const target = Math.max(0, Number(sec) || 0);
+      S.pos = target;
+      if (loadedTrackId && !isDummySilentSrc() && audio.readyState >= 1) {
+        try {
+          const maxDur = Number.isFinite(audio.duration) && audio.duration > 0 ? Math.max(0, audio.duration - 0.5) : target;
+          audio.currentTime = Math.min(target, maxDur);
+        } catch {}
+      } else {
+        pendingSeekPos = target;
+      }
+      tick();
+    },
+    playAt(q, idx, sourceName, startPos = 0, shouldPlay = true) {
+      const pos = Math.max(0, Number(startPos) || 0);
+      if (q && q.length) {
+        const nextIdx = idx || 0;
+        const nextTrack = q[nextIdx];
+        S.queue = [...q];
+        S.i = nextIdx;
+        S.shuffle = false;
+        S.pos = pos;
+        pendingSeekPos = pos;
+        if (sourceName) S.sourceName = sourceName;
+        if (!nextTrack?.id || loadedTrackId !== nextTrack.id) {
+          loadedTrackId = null;
+        }
+      }
+      if (!cur()) return;
+      S.playing = Boolean(shouldPlay);
+      intentionalPause = !S.playing;
+      rememberTracksInVault([cur()], true);
+      paint();
+      save();
+      if (S.playing) {
+        startPlayback(true);
+      } else {
+        try { audio.pause(); } catch {}
+      }
+    },
+    setPlaying(shouldPlay) {
+      const want = Boolean(shouldPlay);
+      if (!cur() || S.playing === want) return;
+      NM.toggle();
+    },
+    getEqPresets: () => EQ_PRESETS,
+    getEqState: () => ({
+      enabled: Boolean(P.eqEnabled),
+      preset: P.eqPreset || 'flat',
+      bands: Array.isArray(P.eqBands) && P.eqBands.length === 5 ? [...P.eqBands] : [0, 0, 0, 0, 0]
+    }),
+    setEqEnabled(on) {
+      P.eqEnabled = Boolean(on);
+      savePrefs();
+      applyEqSettings();
+      syncEqUi();
+    },
+    setEqPreset(presetId) {
+      applyEqPreset(presetId);
+    },
+    setEqBand(idx, db) {
+      setEqBandGain(idx, db);
+    },
+    resetEq() {
+      applyEqPreset('flat');
+    },
+    openEqPopover() {
+      toggleEqPopover(true);
     },
     getProfile() {
       const p = loadProfile();
@@ -8256,6 +8398,280 @@
         throw err;
       });
     return extrasModulePromise;
+  }
+
+  // --- 5-Band Web Audio API Equalizer & Popover ---
+  const EQ_FREQS = [
+    { hz: 60, label: '60Hz', type: 'lowshelf' },
+    { hz: 230, label: '230Hz', type: 'peaking' },
+    { hz: 910, label: '910Hz', type: 'peaking' },
+    { hz: 3600, label: '3.6k', type: 'peaking' },
+    { hz: 14000, label: '14k', type: 'highshelf' }
+  ];
+  const EQ_PRESETS = [
+    { id: 'flat', name: 'Flat', gains: [0, 0, 0, 0, 0] },
+    { id: 'bass', name: 'Bass Boost', gains: [6, 4, 0, -1, 1] },
+    { id: 'vocal', name: 'Vocal', gains: [-2, 1, 4, 3, 1] },
+    { id: 'lofi', name: 'Lo-Fi', gains: [3, 2, -1, -3, -5] },
+    { id: 'night', name: 'Late Night', gains: [4, 2, 1, -2, -4] }
+  ];
+
+  let eqCtx = null;
+  let eqSource = null;
+  let eqFilters = [];
+  let eqGraphFailed = false;
+  let eqPop = null;
+  const eqBtn = $('#nmEqBtn');
+
+  function normalizedEqBands() {
+    if (Array.isArray(P.eqBands) && P.eqBands.length === 5) {
+      return P.eqBands.map((v) => Math.max(-12, Math.min(12, Math.round((Number(v) || 0) * 2) / 2)));
+    }
+    return [0, 0, 0, 0, 0];
+  }
+
+  function ensureEqGraph(resumeCtx = false) {
+    if (eqGraphFailed) return false;
+    try {
+      if (!eqCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) { eqGraphFailed = true; return false; }
+        eqCtx = new AC();
+        eqSource = eqCtx.createMediaElementSource(audio);
+        eqFilters = EQ_FREQS.map((spec) => {
+          const f = eqCtx.createBiquadFilter();
+          f.type = spec.type;
+          f.frequency.value = spec.hz;
+          if (spec.type === 'peaking') f.Q.value = 1.1;
+          f.gain.value = 0;
+          return f;
+        });
+        let node = eqSource;
+        eqFilters.forEach((f) => {
+          node.connect(f);
+          node = f;
+        });
+        node.connect(eqCtx.destination);
+      }
+      if (resumeCtx && eqCtx.state === 'suspended') {
+        eqCtx.resume().catch(() => {});
+      }
+      applyEqGainsToNodes();
+      return true;
+    } catch {
+      eqGraphFailed = true;
+      return false;
+    }
+  }
+
+  function applyEqGainsToNodes() {
+    if (!eqFilters.length) return;
+    const bands = normalizedEqBands();
+    const active = Boolean(P.eqEnabled);
+    const now = eqCtx ? eqCtx.currentTime : 0;
+    eqFilters.forEach((f, i) => {
+      const target = active ? bands[i] : 0;
+      try {
+        f.gain.setTargetAtTime(target, now, 0.02);
+      } catch {
+        f.gain.value = target;
+      }
+    });
+  }
+
+  function applyEqSettings() {
+    if (P.eqEnabled) {
+      ensureEqGraph(true);
+    } else if (eqFilters.length) {
+      applyEqGainsToNodes();
+    }
+    if (eqBtn) {
+      eqBtn.classList.toggle('is-eq-active', Boolean(P.eqEnabled));
+      eqBtn.setAttribute('aria-pressed', String(Boolean(P.eqEnabled)));
+    }
+    document.dispatchEvent(new CustomEvent('nm:eq-change', { detail: NM.getEqState() }));
+  }
+
+  function applyEqPreset(presetId) {
+    const found = EQ_PRESETS.find((x) => x.id === presetId) || EQ_PRESETS[0];
+    P.eqPreset = found.id;
+    P.eqBands = [...found.gains];
+    if (found.id !== 'flat' && !P.eqEnabled) P.eqEnabled = true;
+    savePrefs();
+    applyEqSettings();
+    syncEqUi();
+  }
+
+  function setEqBandGain(idx, db) {
+    const bands = normalizedEqBands();
+    if (idx < 0 || idx >= 5) return;
+    bands[idx] = Math.max(-12, Math.min(12, Math.round((Number(db) || 0) * 2) / 2));
+    P.eqBands = bands;
+    const match = EQ_PRESETS.find((pr) => pr.gains.every((g, i) => g === bands[i]));
+    P.eqPreset = match ? match.id : 'custom';
+    if (!P.eqEnabled) P.eqEnabled = true;
+    savePrefs();
+    applyEqSettings();
+    syncEqUi();
+  }
+
+  function buildEqCurvePath(bands, active) {
+    const W = 280, H = 56, padX = 16, padY = 8;
+    const pts = bands.map((db, i) => {
+      const x = padX + (i / 4) * (W - padX * 2);
+      const val = active ? db : 0;
+      const y = H / 2 - (val / 12) * ((H - padY * 2) / 2);
+      return [x, y];
+    });
+    let d = `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const cx = ((pts[i][0] + pts[i + 1][0]) / 2).toFixed(1);
+      d += ` C ${cx} ${pts[i][1].toFixed(1)}, ${cx} ${pts[i + 1][1].toFixed(1)}, ${pts[i + 1][0].toFixed(1)} ${pts[i + 1][1].toFixed(1)}`;
+    }
+    const area = `${d} L ${pts[pts.length - 1][0].toFixed(1)} ${H} L ${pts[0][0].toFixed(1)} ${H} Z`;
+    return { line: d, area, pts };
+  }
+
+  function syncEqUi() {
+    if (eqBtn) {
+      eqBtn.classList.toggle('is-eq-active', Boolean(P.eqEnabled));
+      eqBtn.setAttribute('aria-pressed', String(Boolean(P.eqEnabled)));
+    }
+    if (!eqPop) return;
+    const active = Boolean(P.eqEnabled);
+    const bands = normalizedEqBands();
+    eqPop.classList.toggle('is-disabled', !active);
+    const sw = eqPop.querySelector('#nmEqSwitch');
+    if (sw) sw.setAttribute('aria-checked', String(active));
+    const badge = eqPop.querySelector('#nmEqBadge');
+    if (badge) {
+      const pr = EQ_PRESETS.find((x) => x.id === P.eqPreset);
+      badge.textContent = active ? (pr ? pr.name : 'Kustom') : 'Mati';
+    }
+    eqPop.querySelectorAll('[data-eq-preset]').forEach((btn) => {
+      btn.classList.toggle('is-active', active && btn.dataset.eqPreset === P.eqPreset);
+    });
+    bands.forEach((db, i) => {
+      const inp = eqPop.querySelector(`[data-eq-band="${i}"]`);
+      const valEl = eqPop.querySelector(`[data-eq-val="${i}"]`);
+      if (inp) {
+        inp.value = String(db);
+        syncSliderVisual(inp, ((db + 12) / 24) * 100);
+      }
+      if (valEl) valEl.textContent = db > 0 ? `+${db}` : `${db}`;
+    });
+    const curve = buildEqCurvePath(bands, active);
+    const lineEl = eqPop.querySelector('#nmEqLine');
+    const areaEl = eqPop.querySelector('#nmEqArea');
+    if (lineEl) lineEl.setAttribute('d', curve.line);
+    if (areaEl) areaEl.setAttribute('d', curve.area);
+    curve.pts.forEach(([x, y], i) => {
+      const dot = eqPop.querySelector(`#nmEqDot${i}`);
+      if (dot) {
+        dot.setAttribute('cx', x.toFixed(1));
+        dot.setAttribute('cy', y.toFixed(1));
+      }
+    });
+  }
+
+  function ensureEqPop() {
+    if (eqPop) return eqPop;
+    eqPop = document.createElement('div');
+    eqPop.id = 'nmEqPop';
+    eqPop.className = 'nm-eq-pop';
+    eqPop.setAttribute('role', 'dialog');
+    eqPop.setAttribute('aria-label', 'Equalizer Audio 5-Band');
+    eqPop.hidden = true;
+    eqPop.innerHTML = `
+      <div class="nm-eq-head">
+        <div class="nm-eq-title-wrap">
+          <span class="nm-eq-title">Equalizer</span>
+          <span class="nm-eq-badge" id="nmEqBadge">Mati</span>
+        </div>
+        <div class="nm-eq-head-actions">
+          <button type="button" class="nm-eq-reset" id="nmEqResetBtn" title="Kembalikan ke Flat">Reset</button>
+          <button type="button" class="switch-btn nm-eq-switch" role="switch" id="nmEqSwitch" aria-label="Aktifkan Equalizer" aria-checked="false"></button>
+        </div>
+      </div>
+      <div class="nm-eq-viz" aria-hidden="true">
+        <svg viewBox="0 0 280 56" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="nmEqGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="var(--lime)" stop-opacity="0.32"/>
+              <stop offset="100%" stop-color="var(--lime)" stop-opacity="0.0"/>
+            </linearGradient>
+          </defs>
+          <line x1="16" y1="28" x2="264" y2="28" stroke="rgba(255,255,255,0.1)" stroke-dasharray="3 3" stroke-width="1"/>
+          <path id="nmEqArea" fill="url(#nmEqGrad)" d=""/>
+          <path id="nmEqLine" fill="none" stroke="var(--lime)" stroke-width="2" stroke-linecap="round" d=""/>
+          <circle id="nmEqDot0" r="3" fill="var(--lime)"/>
+          <circle id="nmEqDot1" r="3" fill="var(--lime)"/>
+          <circle id="nmEqDot2" r="3" fill="var(--lime)"/>
+          <circle id="nmEqDot3" r="3" fill="var(--lime)"/>
+          <circle id="nmEqDot4" r="3" fill="var(--lime)"/>
+        </svg>
+      </div>
+      <div class="nm-eq-presets">
+        ${EQ_PRESETS.map((pr) => `<button type="button" class="nm-eq-preset-btn" data-eq-preset="${pr.id}">${pr.name}</button>`).join('')}
+      </div>
+      <div class="nm-eq-bands">
+        ${EQ_FREQS.map((f, i) => `
+          <div class="nm-eq-band">
+            <span class="nm-eq-band-freq">${f.label}</span>
+            <input type="range" class="range-slider nm-eq-slider" data-eq-band="${i}" min="-12" max="12" step="0.5" value="0" aria-label="Frekuensi ${f.label}">
+            <span class="nm-eq-band-val" data-eq-val="${i}">0</span>
+          </div>`).join('')}
+      </div>
+    `;
+    document.body.appendChild(eqPop);
+
+    eqPop.querySelector('#nmEqSwitch')?.addEventListener('click', () => {
+      NM.setEqEnabled(!P.eqEnabled);
+    });
+    eqPop.querySelector('#nmEqResetBtn')?.addEventListener('click', () => {
+      applyEqPreset('flat');
+    });
+    eqPop.querySelectorAll('[data-eq-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => applyEqPreset(btn.dataset.eqPreset));
+    });
+    eqPop.querySelectorAll('[data-eq-band]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        setEqBandGain(Number(inp.dataset.eqBand), Number(inp.value));
+      });
+    });
+    syncEqUi();
+    return eqPop;
+  }
+
+  function toggleEqPopover(force) {
+    const pop = ensureEqPop();
+    const willOpen = typeof force === 'boolean' ? force : pop.hidden;
+    pop.hidden = !willOpen;
+    if (eqBtn) eqBtn.setAttribute('aria-expanded', String(willOpen));
+    if (willOpen) {
+      if (ambPop && !ambPop.hidden) {
+        ambPop.hidden = true;
+        ambBtn?.setAttribute('aria-expanded', 'false');
+      }
+      syncEqUi();
+    }
+  }
+
+  eqBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleEqPopover();
+  });
+  document.addEventListener('click', (e) => {
+    if (eqPop && !eqPop.hidden && !e.target.closest('#nmEqPop') && !e.target.closest('#nmEqBtn')) {
+      toggleEqPopover(false);
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && eqPop && !eqPop.hidden) toggleEqPopover(false);
+  });
+  if (eqBtn && P.eqEnabled) {
+    eqBtn.classList.add('is-eq-active');
+    eqBtn.setAttribute('aria-pressed', 'true');
   }
 
   // --- Ambience Mixer Popover ---

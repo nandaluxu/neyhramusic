@@ -204,6 +204,42 @@
               </div>
               <div class="setting-row">
                 <div class="setting-copy">
+                  <label class="setting-name" for="setCrossfadeSec">Crossfade Antar Lagu</label>
+                  <span class="setting-desc">Transisi volume halus saat lagu hampir habis menuju lagu berikutnya di antrean</span>
+                </div>
+                <select class="setting-select" id="setCrossfadeSec">
+                  <option value="0">Mati (0 detik)</option>
+                  <option value="2">2 detik</option>
+                  <option value="3">3 detik (Direkomendasikan)</option>
+                  <option value="5">5 detik</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <span class="setting-name" id="lblEqEnabled">Equalizer Audio (5-Band)</span>
+                  <span class="setting-desc">Atur karakter suara langsung di browser (Web Audio API) tanpa beban server</span>
+                </div>
+                <button type="button" class="switch-btn" role="switch" id="setEqEnabled" aria-labelledby="lblEqEnabled" aria-checked="false"></button>
+              </div>
+              <div class="setting-row" id="rowEqPreset">
+                <div class="setting-copy">
+                  <label class="setting-name" for="setEqPreset">Preset Equalizer</label>
+                  <span class="setting-desc">Pilih profil suara cepat atau atur detail 5-band lewat panel EQ di pemutar</span>
+                </div>
+                <div class="setting-eq-inline">
+                  <select class="setting-select" id="setEqPreset">
+                    <option value="flat">Flat (Normal)</option>
+                    <option value="bass">Bass Boost</option>
+                    <option value="vocal">Vocal</option>
+                    <option value="lofi">Lo-Fi</option>
+                    <option value="night">Late Night</option>
+                    <option value="custom">Kustom</option>
+                  </select>
+                  <button type="button" class="setting-mini-btn" id="openEqPanelBtn">Atur 5-Band</button>
+                </div>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy">
                   <span class="setting-name" id="lblChords">Fitur Chord Lagu (Opsional)</span>
                   <span class="setting-desc">Tampilkan tombol Chord di panel lirik untuk melihat kunci gitar, transpose, dan diagram SVG</span>
                 </div>
@@ -427,6 +463,11 @@
       const sleepTimerStat = document.getElementById('sleepTimerStat');
       const setLang = document.getElementById('setLang');
       const setAudioFade = document.getElementById('setAudioFade');
+      const setCrossfadeSec = document.getElementById('setCrossfadeSec');
+      const setEqEnabled = document.getElementById('setEqEnabled');
+      const setEqPreset = document.getElementById('setEqPreset');
+      const rowEqPreset = document.getElementById('rowEqPreset');
+      const openEqPanelBtn = document.getElementById('openEqPanelBtn');
       const setChordsEnabled = document.getElementById('setChordsEnabled');
       const setChordInstrument = document.getElementById('setChordInstrument');
       const rowChordInstrument = document.getElementById('rowChordInstrument');
@@ -479,6 +520,11 @@
         setLyricAnim.value = p.lyricAnim || 'wipe';
         setLyricBlur.setAttribute('aria-checked', String(p.lyricBlur !== false));
         if (setAudioFade) setAudioFade.setAttribute('aria-checked', String(p.audioFade !== false));
+        if (setCrossfadeSec) setCrossfadeSec.value = String(Number(p.crossfadeSec) || 0);
+        const eqOn = Boolean(p.eqEnabled);
+        if (setEqEnabled) setEqEnabled.setAttribute('aria-checked', String(eqOn));
+        if (setEqPreset) setEqPreset.value = p.eqPreset || 'flat';
+        if (rowEqPreset) rowEqPreset.style.opacity = eqOn ? '1' : '0.58';
         setLyricRoman.setAttribute('aria-checked', String(p.lyricRomanize !== false));
         const offMs = Number(p.lyricOffsetMs) || 0;
         setLyricOffset.value = offMs;
@@ -659,6 +705,34 @@
         syncAll();
         say(next ? 'Fade-In Audio Halus diaktifkan.' : 'Fade-In Audio Halus dinonaktifkan.');
       });
+
+      setCrossfadeSec?.addEventListener('change', () => {
+        const sec = Number(setCrossfadeSec.value) || 0;
+        NM.setPref('crossfadeSec', sec);
+        syncAll();
+        say(sec > 0 ? `Crossfade antar lagu diatur ke ${sec} detik.` : 'Crossfade antar lagu dimatikan.');
+      });
+
+      setEqEnabled?.addEventListener('click', () => {
+        const next = !NM.getPrefs().eqEnabled;
+        NM.setEqEnabled?.(next);
+        syncAll();
+        say(next ? 'Equalizer 5-Band diaktifkan.' : 'Equalizer dimatikan.');
+      });
+
+      setEqPreset?.addEventListener('change', () => {
+        const val = setEqPreset.value;
+        if (val !== 'custom') NM.setEqPreset?.(val);
+        syncAll();
+        const label = setEqPreset.options[setEqPreset.selectedIndex]?.text || val;
+        say(`Preset Equalizer diubah ke ${label}.`);
+      });
+
+      openEqPanelBtn?.addEventListener('click', () => {
+        NM.openEqPopover?.();
+      });
+
+      document.addEventListener('nm:eq-change', () => syncAll());
 
       setChordsEnabled.addEventListener('click', () => {
         const next = !NM.getPrefs().chordsEnabled;
