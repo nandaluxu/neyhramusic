@@ -485,6 +485,7 @@
     const run = () => {
       try {
         const prof = loadProfile();
+        const mediaMap = loadPlaylistMedia();
         fetch('/api/auth/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -493,7 +494,7 @@
             avatar: typeof prof.avatar === 'string' ? prof.avatar : '',
             playlists: (S.playlists || []).map((pl) => {
               if (!pl || !pl.id) return pl;
-              const m = loadPlaylistMedia()[pl.id] || {};
+              const m = mediaMap[pl.id] || {};
               const cover = m.cover || pl.cover || '';
               const banner = m.banner || pl.banner || '';
               if (!cover && !banner) return pl;
@@ -6135,72 +6136,56 @@
     }, 350);
   }
 
+  let urlWarmTimer = null;
   function scheduleUpcomingPrefetch() {
     clearTimeout(prefetchTimer);
-    if (!window.NM_API || !S.queue.length) return;
+    clearTimeout(urlWarmTimer);
+    if (!window.NM_API || !S.queue.length || !S.playing) return;
     const currentId = cur()?.id || loadedTrackId;
-    // F5: mode konservatif — jaringan lambat (3g/2g/saveData) atau jalur VPS tidak sehat
-    // (resolve terakhir lewat fallback lokal) -> preload CUMA 1 lagu dan warm-up URL
-    // hanya lagu berikutnya. Normal (4g/wifi, VPS sehat): preload 2, warm-up 3.
     const connInfo = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
     const slowNet = Boolean(connInfo && (connInfo.saveData || ['slow-2g', '2g', '3g'].includes(connInfo.effectiveType)));
     const vpsDown = typeof NM_API.lastAudioViaVps === 'function' && NM_API.lastAudioViaVps() === false;
     const conservative = slowNet || vpsDown;
-    const maxUrlWarm = conservative ? 1 : 3;
-    const maxBlobPreload = conservative ? 1 : 2;
-    // Warm-up resolve LANGSUNG (tanpa menunggu): cold resolve ~5 detik terjadi di background selagi lagu aktif diputar,
-    // jadi saat lagu berikutnya dimulai URL-nya sudah panas di VPS & cache browser. Hanya URL, bukan unduh audio.
-    if (S.playing && typeof NM_API.prefetchAudioUrl === 'function' && S.queue.length >= 2) {
-      const len0 = S.queue.length;
-      for (const off of [1, 2, 3].slice(0, maxUrlWarm)) {
-        if (off >= len0) break;
-        const nid = S.queue[(S.i + off) % len0]?.id;
+
+    // Tunggu 2.5 detik sebelum warm-up URL lagu berikutnya: jika user cepat-cepat ganti lagu,
+    // VPS tidak dibanjiri request resolve yang terbuang.
+    if (typeof NM_API.prefetchAudioUrl === 'function' && S.queue.length >= 2) {
+      urlWarmTimer = setTimeout(() => {
+        if (!S.playing || (cur()?.id || loadedTrackId) !== currentId) return;
+        const len0 = S.queue.length;
+        const nid = S.queue[(S.i + 1) % len0]?.id;
         if (nid && nid !== currentId) NM_API.prefetchAudioUrl(nid).catch(() => null);
-      }
+      }, conservative ? 4000 : 2500);
     }
-    // Tunggu 4 detik agar buffer awal lagu aktif aman, lalu:
-    // 1) Preload 2 lagu berikutnya di antrian (plus lirik next1 jika panel lirik aktif)
-    // 2) Baru simpan lagu aktif ke browser Cache API (jika belum ter-cache) supaya habis refresh langsung instan tanpa muat ulang
+
+    // Tunggu 4.5 detik agar buffer lagu aktif benar-benar stabil, lalu preload 1 lagu berikutnya + lirik
     prefetchTimer = setTimeout(async () => {
-      if (!S.playing) return;
+      if (!S.playing || (cur()?.id || loadedTrackId) !== currentId) return;
       const len = S.queue.length;
-      const upcoming = [];
       if (len >= 2) {
         const next1 = S.queue[(S.i + 1) % len];
         if (next1?.id && next1.id !== currentId) {
-          upcoming.push(next1.id);
-          // Selalu preload lirik next1 (+ terjemahan jika aktif) agar langsung instan saat lagu berganti
           preloadLyricsForTrack(next1, { warmTranslation: Boolean(F.transOn || lyrDrawerTransOn) });
-        }
-        if (len >= 3) {
-          const next2 = S.queue[(S.i + 2) % len];
-          if (next2?.id && next2.id !== currentId && !upcoming.includes(next2.id)) {
-            upcoming.push(next2.id);
-            preloadLyricsForTrack(next2, { warmTranslation: false });
+          if (typeof NM_API.preloadTrackAudio === 'function') {
+            await NM_API.preloadTrackAudio(next1.id).catch(() => null);
+          } else if (typeof NM_API.prefetchAudioUrl === 'function') {
+            await NM_API.prefetchAudioUrl(next1.id).catch(() => null);
           }
         }
       }
 
-      for (const vid of upcoming.slice(0, maxBlobPreload)) {
-        if (!S.playing) return;
-        if (typeof NM_API.preloadTrackAudio === 'function') {
-          await NM_API.preloadTrackAudio(vid).catch(() => null);
-        } else if (typeof NM_API.prefetchAudioUrl === 'function') {
-          await NM_API.prefetchAudioUrl(vid).catch(() => null);
-        }
-      }
-
-      // Setelah antrian aman & buffer lagu aktif sudah jauh di depan, simpan lagu aktif ke Cache API lokal
+      // Simpan lagu aktif ke Cache API lokal jika belum tersimpan
       if (
         S.playing &&
         currentId &&
         cur()?.id === currentId &&
+        !conservative &&
         typeof NM_API.preloadTrackAudio === 'function' &&
         !NM_API.peekCachedAudioBlobUrl?.(currentId)
       ) {
         await NM_API.preloadTrackAudio(currentId).catch(() => null);
       }
-    }, 1500);
+    }, conservative ? 6000 : 4500);
   }
 
   function clearStallWatchdog() {
@@ -6221,9 +6206,56 @@
     } catch {}
   }
 
+  let consecutiveAutoSkips = 0;
+  let autoSkipTimer = null;
+
+  function clearAutoSkipTimer() {
+    clearTimeout(autoSkipTimer);
+    autoSkipTimer = null;
+  }
+
+  function handleTrackPlaybackFailure(failedTrack) {
+    clearAutoSkipTimer();
+    const title = failedTrack?.t || cur()?.t || 'Lagu';
+    const maxSkips = Math.min(5, Math.max(0, S.queue.length - 1));
+    const repMode = S.repeat === 'one' || S.repeat === true ? 'one' : (S.repeat === 'all' ? 'all' : 'off');
+    const hasNext = S.queue.length > 1 && (repMode === 'all' || S.i < S.queue.length - 1 || S.shuffle);
+
+    if (hasNext && consecutiveAutoSkips < maxSkips) {
+      consecutiveAutoSkips += 1;
+      loadedTrackId = null;
+      try { audio.removeAttribute('src'); } catch {}
+      S.playing = true;
+      setPlayerStatus(`"${title}" gagal diputar · melewati ke lagu berikutnya...`);
+      toast(`"${title}" tidak bisa diputar · otomatis skip`);
+      paint();
+      autoSkipTimer = setTimeout(() => {
+        autoSkipTimer = null;
+        if (!S.playing || S.queue.length <= 1) return;
+        go(1, { isAutoSkip: true });
+      }, 450);
+      return true;
+    }
+
+    consecutiveAutoSkips = 0;
+    loadedTrackId = null;
+    try { audio.removeAttribute('src'); } catch {}
+    setPlayerStatus(
+      maxSkips > 0
+        ? 'Beberapa lagu berturut-turut gagal diputar. Cek koneksi lalu coba lagi.'
+        : 'Audio sedang tidak tersedia. Coba lagu lain.'
+    );
+    S.playing = false;
+    paint();
+    return false;
+  }
+
   async function recoverAudioStream(trackId, resumePos = 0, opts = {}) {
     if (!trackId || cur()?.id !== trackId || !S.playing || isStartingPlayback) return;
-    if (retryStage >= 3) return;
+    if (retryStage >= 3) {
+      handleTrackPlaybackFailure(cur());
+      return;
+    }
     // Soft reconnect: pada percobaan pertama cukup buka ulang URL yang sama dari posisi terakhir (Range request).
     // Ini TIDAK memicu cold resolve ~5 detik di VPS; baru kalau gagal lagi kita refresh URL.
     const curSrc = audio.currentSrc || audio.src || '';
@@ -6286,9 +6318,7 @@
       }
     } catch (err) {
       if (seq !== loadSeq || isPlayInterruptError(err)) return;
-      setPlayerStatus('Audio sedang tidak tersedia. Coba lagu lain.');
-      S.playing = false;
-      paint();
+      handleTrackPlaybackFailure(cur());
     } finally {
       if (seq === loadSeq) isStartingPlayback = false;
     }
@@ -6296,6 +6326,7 @@
 
   function armStallWatchdog() {
     clearStallWatchdog();
+    clearAutoSkipTimer();
     // Only monitor stalls AFTER the track has actually started playing — never interrupt initial buffering
     if (!S.playing || !loadedTrackId || !hasStartedPlaying || isDummySilentSrc()) return;
     const stalledId = loadedTrackId;
@@ -6343,6 +6374,7 @@
       hasStartedPlaying = false;
       retriedTrackId = null;
       retryStage = 0;
+    consecutiveAutoSkips = 0;
       pendingSeekPos = S.pos > 0 ? S.pos : 0;
       clearTimeout(prefetchTimer);
 
@@ -6405,11 +6437,7 @@
         } catch (retryErr) {
           if (seq !== loadSeq || isPlayInterruptError(retryErr)) return;
         }
-        loadedTrackId = null;
-        audio.removeAttribute('src');
-        setPlayerStatus('Audio sedang tidak tersedia. Coba lagu lain.');
-        S.playing = false;
-        paint();
+        handleTrackPlaybackFailure(t);
       } finally {
         if (seq === loadSeq) isStartingPlayback = false;
       }
@@ -6734,9 +6762,7 @@
       recoverAudioStream(failedId, audio.currentTime || S.pos || 0);
       return;
     }
-    setPlayerStatus('Audio sedang tidak tersedia. Coba lagu lain.');
-    S.playing = false;
-    paint();
+    handleTrackPlaybackFailure(cur());
   });
 
   function shuffleQueueNow() {
@@ -6773,8 +6799,10 @@
     toast(wasShuffled ? 'Antrean diacak ulang' : 'Antrean diacak');
   }
 
-  function go(dir) {
+  function go(dir, opts = {}) {
     if (!S.queue.length) return;
+    clearAutoSkipTimer();
+    if (!opts?.isAutoSkip) consecutiveAutoSkips = 0;
     S.i = (S.i + dir + S.queue.length) % S.queue.length;
     S.pos = 0;
     loadedTrackId = null;
@@ -6807,7 +6835,7 @@
     clearSearchHistory,
     createSearchDropdownController,
     getNowPlaying() {
-      const tr = S.queue && S.idx >= 0 ? S.queue[S.idx] : null;
+      const tr = S.queue && S.i >= 0 ? S.queue[S.i] : null;
       return {
         playing: Boolean(S.playing && tr),
         track: tr ? { id: tr.id || '', t: tr.t || '', a: tr.a || '', img: tr.img || '', d: tr.d || 0 } : null
