@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0e0e0e">
   <title>Changelog · NeyhraMusic</title>
-  <meta name="description" content="Catatan pembaruan resmi NeyhraMusic dari versi v1.1, v1.2, v1.3, hingga v1.4: fitur baru, peningkatan performa, dan perbaikan bug.">
+  <meta name="description" content="Catatan pembaruan resmi NeyhraMusic dari versi v1.1, v1.2, v1.3, v1.4, hingga v1.5: fitur baru, peningkatan performa, dan perbaikan bug.">
   <meta name="robots" content="index, follow">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="NeyhraMusic">
@@ -42,6 +42,7 @@
               </div>
               <nav class="cl-ver-tabs" id="clFilters" role="tablist" aria-label="Filter versi">
                 <button type="button" class="cl-ver-tab is-active" role="tab" aria-selected="true" data-version="all">Semua</button>
+                <button type="button" class="cl-ver-tab" role="tab" aria-selected="false" data-version="1.5">v1.5</button>
                 <button type="button" class="cl-ver-tab" role="tab" aria-selected="false" data-version="1.4">v1.4</button>
                 <button type="button" class="cl-ver-tab" role="tab" aria-selected="false" data-version="1.3">v1.3</button>
                 <button type="button" class="cl-ver-tab" role="tab" aria-selected="false" data-version="1.2">v1.2</button>
@@ -51,12 +52,92 @@
           </header>
 
           <div class="cl-feed" id="clTimeline">
+            <!-- v1.5 -->
+            <article class="cl-entry cl-reveal" data-release="1.5" id="v1-5">
+              <div class="cl-meta">
+                <div class="cl-meta-sticky">
+                  <span class="cl-ver-num">v1.5</span>
+                  <span class="cl-ver-status is-latest">Terbaru</span>
+                </div>
+              </div>
+              <div class="cl-body">
+                <h2 class="cl-entry-title">Dengar Bareng Real-Time, Studio Audio FX, Pengaturan Baru &amp; Beranda Lebih Hidup</h2>
+                <p class="cl-entry-lead">Pembaruan besar untuk pengalaman mendengar bersama secara global, kontrol audio profesional langsung di browser, tampilan Pengaturan dua kolom dengan 4 tema warna baru, serta penyegaran menyeluruh di Beranda dan pemutar.</p>
+
+                <div class="cl-group">
+                  <h3 class="cl-group-label"><span class="cl-dot cl-dot--new" aria-hidden="true"></span>Fitur Baru</h3>
+                  <ul class="cl-items">
+                    <li class="cl-row cl-reveal">
+                      <strong>Dengar Bareng (Listening Party) Real-Time &amp; Global</strong>
+                      <p>Dengarkan lagu secara sinkron detik demi detik (termasuk maju, mundur, jeda, dan lanjut) bersama teman maupun pendengar komunitas aktif, dapat diakses langsung dari tombol Dengar Bareng di bilah atas, Global Party Strip, dan rak pendengar aktif di Beranda.</p>
+                    </li>
+                    <li class="cl-row cl-reveal">
+                      <strong>Equalizer 5-Band, Mode Studio FX &amp; Menu Efek Audio</strong>
+                      <p>Atur karakter suara secara langsung dengan preset cepat atau aktifkan Mode Equalizer Lanjutan di Pengaturan untuk Reverb Ruang, Sub-Bass, 3D Stereo Spatial, Kompresor Loudness, dan 3 preset studio, kini digabung rapi bersama Suara Latar Fokus dalam satu menu Efek Audio.</p>
+                    </li>
+                    <li class="cl-row cl-reveal">
+                      <strong>Crossfade Antar Lagu &amp; Smart Crossfade</strong>
+                      <p>Transisi halus antar lagu tanpa jeda hening, dilengkapi mode Otomatis (Smart Crossfade) yang menyesuaikan durasi transisi dengan panjang lagu serta deteksi bagian hening di akhir lagu secara real-time.</p>
+                    </li>
+                    <li class="cl-row cl-reveal">
+                      <strong>Pengaturan Baru Dua Kolom &amp; 4 Tema Warna Tambahan</strong>
+                      <p>Desain ulang halaman Pengaturan dengan panel navigasi dua kolom di desktop (serta drill-down di ponsel), 8 kategori terstruktur, pemilih tema dengan pratinjau mini-UI, plus 4 tema baru: Emerald Velvet, Arctic Teal, Amethyst Haze, dan Crimson Noir.</p>
+                    </li>
+                    <li class="cl-row cl-reveal">
+                      <strong>Kelola Playlist Lanjutan &amp; Undo</strong>
+                      <p>Hapus banyak lagu sekaligus lewat Mode Penghapusan, urutkan playlist lalu simpan permanen, bersihkan lagu duplikat dalam sekali klik, lengkap dengan tombol Urungkan (Undo).</p>
+                    </li>
+                    <li class="cl-row cl-reveal">
+                      <strong>Notifikasi Chat Global, Balas Aktivitas &amp; Opsi Kirim Enter</strong>
+                      <p>Pantau pesan masuk lewat badge belum dibaca dan notifikasi toast di semua halaman, balas langsung aktivitas lagu teman, serta atur preferensi kirim pesan dengan tombol Enter di Pengaturan.</p>
+                    </li>
+                  </ul>
+                </div>
+
+                <div class="cl-group">
+                  <h3 class="cl-group-label"><span class="cl-dot cl-dot--improve" aria-hidden="true"></span>Peningkatan</h3>
+                  <ul class="cl-items">
+                    <li class="cl-row cl-reveal">
+                      <strong>Beranda Lebih Personal &amp; Kaya Rekomendasi</strong>
+                      <p>Hadir hingga 4 rak &ldquo;Lainnya dari Artis Favorit&rdquo;, rak Lagu yang Kamu Sukai, Artis yang Kamu Ikuti, Putar Ulang &amp; Favoritmu, posisi Playlist Publik Pengguna di bagian atas, rak &ldquo;Juga Mendengarkan&rdquo; dari teman &amp; komunitas, serta tombol Lihat Semua pada Untuk Kamu.</p>
+                    </li>
+                    <li class="cl-row cl-reveal">
+                      <strong>Smooth Scroll Global &amp; Optimasi Kenyamanan Pemutar</strong>
+                      <p>Efek guliran halus di seluruh halaman, Auto-Resume posisi detik terakhir saat halaman dibuka ulang, gestur geser kiri/kanan pada mini player ponsel, serta jeda animasi otomatis di tab latar belakang agar lebih hemat baterai.</p>
+                    </li>
+                    <li class="cl-row cl-reveal">
+                      <strong>Audit &amp; Penyegaran Tata Letak Menyeluruh</strong>
+                      <p>Tombol Buat &amp; Import Playlist di sidebar kiri dibuat sejajar ringkas, tombol Suka di pemutar lebih dekat dengan judul lagu, kolom pencarian bilah atas lebih proporsional, footer diringkas minimalis (dan disembunyikan di Pengaturan), serta Global Party Strip mobile menempel rapi di bagian atas.</p>
+                    </li>
+                  </ul>
+                </div>
+
+                <div class="cl-group">
+                  <h3 class="cl-group-label"><span class="cl-dot cl-dot--fix" aria-hidden="true"></span>Perbaikan</h3>
+                  <ul class="cl-items">
+                    <li class="cl-row cl-reveal">
+                      <strong>Sinkronisasi Status Online &amp; Listening Party Lintas Halaman</strong>
+                      <p>Koneksi real-time kini tetap aktif di seluruh halaman sehingga status tidak lagi menjadi offline saat keluar dari halaman Teman, dengan indikator online seragam dan sinkronisasi seek/pause yang jauh lebih akurat.</p>
+                    </li>
+                    <li class="cl-row cl-reveal">
+                      <strong>Auto-Skip Lagu Bermasalah &amp; Efisiensi Server</strong>
+                      <p>Lagu yang gagal dimuat otomatis dilewati ke lagu berikutnya agar pemutaran tetap berjalan lancar, disertai optimasi prefetch untuk mengurangi beban server.</p>
+                    </li>
+                    <li class="cl-row cl-reveal">
+                      <strong>Daftar Playlist &amp; Sampul Custom di Perangkat Mobile</strong>
+                      <p>Memperbaiki daftar playlist yang sempat terpotong di layar pendek serta memastikan sampul dan banner custom playlist tersinkronisasi konsisten di semua perangkat.</p>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </article>
+
             <!-- v1.4 -->
             <article class="cl-entry cl-reveal" data-release="1.4" id="v1-4">
               <div class="cl-meta">
                 <div class="cl-meta-sticky">
                   <span class="cl-ver-num">v1.4</span>
-                  <span class="cl-ver-status is-latest">Terbaru</span>
+                  <span class="cl-ver-status">Rilis Sebelumnya</span>
                 </div>
               </div>
               <div class="cl-body">
