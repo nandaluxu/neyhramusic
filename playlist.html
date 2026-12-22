@@ -539,13 +539,14 @@
         const pl = getActivePlaylist();
         const media = isRemoteCol ? {} : (NM.getPlaylistMedia()[plId] || {});
         const coverSrc = media.cover || pl.cover || '';
+        const customBannerSrc = media.banner || pl.banner || '';
         const hasCustomCover = Boolean(coverSrc);
-        const hasCustomBanner = Boolean(media.banner);
+        const hasCustomBanner = Boolean(customBannerSrc);
         plResetMediaBtn.hidden = isRemoteCol || !(hasCustomCover || hasCustomBanner);
 
         /* Custom or auto banner */
-        const fallbackBanner = pl.cover || tracks.find((t) => t.img)?.img || '';
-        const bannerSrc = hasCustomBanner ? media.banner : (fallbackBanner ? NM_API.hdThumb(fallbackBanner, 1080) : '');
+        const fallbackBanner = coverSrc || tracks.find((t) => t.img)?.img || '';
+        const bannerSrc = hasCustomBanner ? customBannerSrc : (fallbackBanner ? (fallbackBanner.startsWith('data:') ? fallbackBanner : NM_API.hdThumb(fallbackBanner, 1080)) : '');
         if (bannerSrc) {
           plBannerImg.setAttribute('src', bannerSrc);
           NM.hydrateMediaSlots(plBannerSlot);

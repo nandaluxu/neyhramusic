@@ -491,7 +491,14 @@
           body: JSON.stringify({
             name: prof.name || S.user || '',
             avatar: typeof prof.avatar === 'string' ? prof.avatar : '',
-            playlists: S.playlists || [],
+            playlists: (S.playlists || []).map((pl) => {
+              if (!pl || !pl.id) return pl;
+              const m = loadPlaylistMedia()[pl.id] || {};
+              const cover = m.cover || pl.cover || '';
+              const banner = m.banner || pl.banner || '';
+              if (!cover && !banner) return pl;
+              return { ...pl, ...(cover ? { cover } : {}), ...(banner ? { banner } : {}) };
+            }),
             liked: S.liked || {},
             likedItems: S.likedItems || {},
             following: loadFollowedMap(),
@@ -2262,12 +2269,30 @@
         });
         window.dispatchEvent(new CustomEvent('nm:profile-updated'));
         if (Array.isArray(u.playlists) && u.playlists.length) {
-          S.playlists = u.playlists;
+          const localMedia = loadPlaylistMedia();
+          let mediaDirty = false;
+          const hydratedPlaylists = u.playlists.map((pl) => {
+            if (!pl || !pl.id) return pl;
+            const lm = localMedia[pl.id] || {};
+            const cover = pl.cover || lm.cover || '';
+            const banner = pl.banner || lm.banner || '';
+            if ((cover && lm.cover !== cover) || (banner && lm.banner !== banner)) {
+              localMedia[pl.id] = { ...lm, ...(cover ? { cover } : {}), ...(banner ? { banner } : {}) };
+              mediaDirty = true;
+            }
+            if (cover || banner) {
+              return { ...pl, ...(cover ? { cover } : {}), ...(banner ? { banner } : {}) };
+            }
+            return pl;
+          });
+          if (mediaDirty) savePlaylistMedia(localMedia);
+          S.playlists = hydratedPlaylists;
           try {
-            localStorage.setItem(PL_KEY, JSON.stringify(u.playlists));
+            localStorage.setItem(PL_KEY, JSON.stringify(hydratedPlaylists));
           } catch (e) {}
-          syncPublicPlaylistsToServer(u.playlists);
+          syncPublicPlaylistsToServer(hydratedPlaylists);
           renderPlaylists();
+          document.dispatchEvent(new CustomEvent('nm:playlist-updated'));
         }
         if (u.liked && typeof u.liked === 'object') {
           S.liked = { ...u.liked, ...(S.liked || {}) };
@@ -2372,7 +2397,7 @@
     const mediaMap = loadPlaylistMedia();
     ul.innerHTML = S.playlists
       .map((pl) => {
-        const customCover = mediaMap[pl.id]?.cover || '';
+        const customCover = mediaMap[pl.id]?.cover || pl.cover || '';
         const isActive = activePlId === pl.id;
         return `
       <li>
@@ -6904,16 +6929,35 @@
       const map = loadPlaylistMedia();
       map[plId] = { ...(map[plId] || {}), ...patch };
       savePlaylistMedia(map);
+      const target = (S.playlists || []).find((p) => p && p.id === plId);
+      if (target) {
+        if ('cover' in patch) target.cover = patch.cover || '';
+        if ('banner' in patch) target.banner = patch.banner || '';
+        try { localStorage.setItem(PL_KEY, JSON.stringify(S.playlists)); } catch (e) {}
+      }
       renderPlaylists();
       syncPublicPlaylistsToServer(S.playlists);
+      scheduleCloudSync(true);
       return map[plId];
     },
     clearPlaylistMedia(plId) {
       const map = loadPlaylistMedia();
-      if (plId) delete map[plId];
-      else Object.keys(map).forEach((k) => delete map[k]);
+      if (plId) {
+        delete map[plId];
+        const target = (S.playlists || []).find((p) => p && p.id === plId);
+        if (target) {
+          delete target.cover;
+          delete target.banner;
+        }
+      } else {
+        Object.keys(map).forEach((k) => delete map[k]);
+        (S.playlists || []).forEach((p) => { if (p) { delete p.cover; delete p.banner; } });
+      }
       savePlaylistMedia(map);
+      try { localStorage.setItem(PL_KEY, JSON.stringify(S.playlists)); } catch (e) {}
       renderPlaylists();
+      syncPublicPlaylistsToServer(S.playlists);
+      scheduleCloudSync(true);
     },
     getTasteProfile,
     recordTasteBatch: recordImportedTracksToTaste,
