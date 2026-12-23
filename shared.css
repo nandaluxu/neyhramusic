@@ -19131,3 +19131,50 @@ body.nm-rail-autohide .rail:not(:hover) #nmLiveText {
     padding: 0 !important;
   }
 }
+
+
+/* =========================================================
+   Fix Playlist Offline Icon Button Width & Mobile Fit (v7.50 / v1.51)
+   ========================================================= */
+.pl-offline-icon-btn {
+  width: auto !important;
+  min-width: 40px !important;
+  padding: 0 0.65rem !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+}
+.pl-offline-icon-btn:not(:has(.pl-offline-count:not([hidden]))) {
+  width: 40px !important;
+  padding: 0 !important;
+}
+
+@media (max-width: 640px) {
+  .pl-actions-bar {
+    gap: 0.45rem !important;
+  }
+  .pl-play-primary {
+    height: 36px !important;
+    padding: 0 0.95rem !important;
+    font-size: 0.84rem !important;
+  }
+  .pl-act-icons {
+    gap: 0.35rem !important;
+    flex-wrap: nowrap !important;
+  }
+  .pl-act-icon,
+  .pl-more-btn {
+    height: 36px !important;
+    min-width: 36px !important;
+    width: 36px !important;
+    padding: 0 !important;
+  }
+  .pl-offline-icon-btn:has(.pl-offline-count:not([hidden])) {
+    width: auto !important;
+    min-width: 36px !important;
+    padding: 0 0.55rem !important;
+    gap: 0.3rem !important;
+  }
+  .pl-offline-icon-btn .pl-offline-count {
+    font-size: 0.72rem !important;
+  }
+}

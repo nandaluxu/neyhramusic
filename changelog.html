@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0e0e0e">
   <title>Changelog · NeyhraMusic</title>
-  <meta name="description" content="Catatan pembaruan resmi NeyhraMusic dari versi v1.1, v1.2, v1.3, v1.4, hingga v1.5: fitur baru, peningkatan performa, dan perbaikan bug.">
+  <meta name="description" content="Catatan pembaruan resmi NeyhraMusic dari versi v1.1, v1.2, v1.3, v1.4, v1.5, hingga v1.51: fitur baru, peningkatan performa, dan perbaikan bug.">
   <meta name="robots" content="index, follow">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="NeyhraMusic">
@@ -42,6 +42,7 @@
               </div>
               <nav class="cl-ver-tabs" id="clFilters" role="tablist" aria-label="Filter versi">
                 <button type="button" class="cl-ver-tab is-active" role="tab" aria-selected="true" data-version="all">Semua</button>
+                <button type="button" class="cl-ver-tab" role="tab" aria-selected="false" data-version="1.51">v1.51</button>
                 <button type="button" class="cl-ver-tab" role="tab" aria-selected="false" data-version="1.5">v1.5</button>
                 <button type="button" class="cl-ver-tab" role="tab" aria-selected="false" data-version="1.4">v1.4</button>
                 <button type="button" class="cl-ver-tab" role="tab" aria-selected="false" data-version="1.3">v1.3</button>
@@ -52,12 +53,84 @@
           </header>
 
           <div class="cl-feed" id="clTimeline">
+            <!-- v1.51 -->
+            <article class="cl-entry cl-reveal" data-release="1.51" id="v1-51">
+              <div class="cl-meta">
+                <div class="cl-meta-sticky">
+                  <span class="cl-ver-num">v1.51</span>
+                  <span class="cl-ver-status is-latest">Terbaru</span>
+                </div>
+              </div>
+              <div class="cl-body">
+                <h2 class="cl-entry-title">Penyempurnaan UI Mobile, Equalizer di Ponsel &amp; Tata Letak Lebih Presisi</h2>
+                <p class="cl-entry-lead">Pembaruan menyeluruh untuk pengalaman mobile dan desktop: Equalizer langsung di pemutar ponsel, halaman Teman layar penuh, bar aksi playlist berbasis ikon, konfirmasi hapus playlist, serta penyelarasan daftar lagu dan kartu.</p>
+
+                <div class="cl-group">
+                  <h3 class="cl-group-label"><span class="cl-dot cl-dot--new" aria-hidden="true"></span>Fitur Baru</h3>
+                  <ul class="cl-items">
+                    <li class="cl-row cl-reveal">
+                      <strong>Equalizer &amp; Efek Audio di Pemutar Mobile</strong>
+                      <p>Kontrol Equalizer, Studio FX, dan Suara Latar kini dapat dibuka langsung dari pemutar layar penuh di ponsel dalam tampilan bottom sheet, disertai tombol Bagikan berbasis Web Share native.</p>
+                    </li>
+                    <li class="cl-row cl-reveal">
+                      <strong>Dialog Konfirmasi Hapus Playlist</strong>
+                      <p>Menghapus playlist kini selalu menampilkan dialog konfirmasi lengkap dengan nama dan jumlah lagu agar koleksi tidak terhapus tanpa sengaja.</p>
+                    </li>
+                    <li class="cl-row cl-reveal">
+                      <strong>Tekan Tahan (Long-Press) Lagu di Playlist</strong>
+                      <p>Tahan baris lagu di perangkat sentuh (atau klik kanan di desktop) untuk membuka menu cepat bottom sheet berisi opsi Hapus dari Playlist, tambah ke antrean, dan aksi lainnya.</p>
+                    </li>
+                  </ul>
+                </div>
+
+                <div class="cl-group">
+                  <h3 class="cl-group-label"><span class="cl-dot cl-dot--improve" aria-hidden="true"></span>Peningkatan</h3>
+                  <ul class="cl-items">
+                    <li class="cl-row cl-reveal">
+                      <strong>Halaman Teman Layar Penuh di Mobile</strong>
+                      <p>Header atas global disembunyikan di halaman Teman versi ponsel agar ruang obrolan penuh layar, dengan tombol kembali ke Beranda yang sejajar rapi di samping @username.</p>
+                    </li>
+                    <li class="cl-row cl-reveal">
+                      <strong>Desain Ulang Bar Aksi Playlist Berbasis Ikon</strong>
+                      <p>Tombol Tambah Lagu, Simpan Offline (lengkap dengan angka progres), Kolaborasi, dan Opsi diringkas menjadi satu baris ikon yang bersih dan konsisten di mobile maupun PC.</p>
+                    </li>
+                    <li class="cl-row cl-reveal">
+                      <strong>Lirik Mobile, Kartu Proporsional &amp; Toggle Grid Beranda</strong>
+                      <p>Kontras lirik aktif diperjelas, proporsi kartu carousel &amp; cover dihitung ulang agar tidak memanjang atau terpotong, tombol Lihat Semua dipindah ke bawah daftar, serta tombol Grid Beranda mobile kini beralih antara List 1 kolom dan Grid Cover 2 kolom.</p>
+                    </li>
+                    <li class="cl-row cl-reveal">
+                      <strong>Penyelarasan Daftar Lagu PC &amp; Mobile</strong>
+                      <p>Kolom, ukuran sampul, tipografi, dan jarak baris di daftar lagu playlist serta halaman artis dirapikan dan disejajarkan agar judul lagu lebih lega dibaca.</p>
+                    </li>
+                  </ul>
+                </div>
+
+                <div class="cl-group">
+                  <h3 class="cl-group-label"><span class="cl-dot cl-dot--fix" aria-hidden="true"></span>Perbaikan</h3>
+                  <ul class="cl-items">
+                    <li class="cl-row cl-reveal">
+                      <strong>Posisi Scroll Setelah Menutup Layar Penuh</strong>
+                      <p>Menutup pemutar layar penuh kini mempertahankan posisi guliran terakhir di Beranda dan tidak lagi melompat kembali ke paling atas.</p>
+                    </li>
+                    <li class="cl-row cl-reveal">
+                      <strong>Batas Layar Popover, Menu Titik Tiga &amp; Tombol Topbar</strong>
+                      <p>Memperbaiki popover Dengar Bareng, menu opsi playlist, tombol Masuk di bilah atas mobile, serta lencana tombol Simpan Offline agar selalu pas di dalam batas layar.</p>
+                    </li>
+                    <li class="cl-row cl-reveal">
+                      <strong>Tombol Kembali Halaman Artis &amp; Panel Auto-Hide</strong>
+                      <p>Tombol kembali dari profil artis kini mengembalikan pengguna ke Beranda atau halaman asal, serta memperbaiki tombol impor yang sempat terpotong di sidebar auto-hide.</p>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </article>
+
             <!-- v1.5 -->
             <article class="cl-entry cl-reveal" data-release="1.5" id="v1-5">
               <div class="cl-meta">
                 <div class="cl-meta-sticky">
                   <span class="cl-ver-num">v1.5</span>
-                  <span class="cl-ver-status is-latest">Terbaru</span>
+                  <span class="cl-ver-status">Rilis Sebelumnya</span>
                 </div>
               </div>
               <div class="cl-body">
