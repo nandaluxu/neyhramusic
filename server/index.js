@@ -1407,7 +1407,10 @@ api.post('/media/delete', asyncHandler(async (req, res) => {
 }));
 
 
-/* ---------- Spotify Track Resolver & Proxy Routes ---------- */
+/* ---------- Spotify Track Resolver & Web-Native Feed Routes ---------- */
+const SP_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+let spSearchHash = 'dd4baf2c2759133c5422531bda654eadd8363589991778e0496abb8b9d9a40bc';
+
 function extractSpotifyTrackId(raw) {
   const s = String(raw || '').trim();
   const m = s.match(/^sp_([A-Za-z0-9]{16,32})$/);
@@ -1415,6 +1418,24 @@ function extractSpotifyTrackId(raw) {
   const m2 = s.match(/open\.spotify\.com\/(?:intl-[a-z-]+\/)?track\/([A-Za-z0-9]{16,32})/i);
   if (m2) return m2[1];
   return '';
+}
+
+function normTrackDedupeKey(title, artist = '') {
+  const cleanTitle = String(title || '')
+    .toLowerCase()
+    .replace(/\([^)]*(official|video|lyrics|audio|mv|hd|remaster|live|feat\.|ft\.)[^)]*\)/gi, ' ')
+    .replace(/\[[^\]]*(official|video|lyrics|audio|mv|hd|remaster|live|feat\.|ft\.)[^\]]*\]/gi, ' ')
+    .replace(/\b(feat\.|ft\.|featuring)\b.*$/i, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const primaryArtist = String(artist || '')
+    .split(/[,&•\/]|feat\.|ft\./i)[0]
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return `${cleanTitle}::${primaryArtist}`;
 }
 
 function parseDurationToSeconds(dur) {
@@ -1426,76 +1447,155 @@ function parseDurationToSeconds(dur) {
   return 0;
 }
 
-async function resolveSpotifyAudio(spId, refresh = false) {
-  if (!MUSIC_API_KEY) {
-    throw new HttpError('MUSIC_API_KEY belum diatur untuk memutar lagu Spotify.', 503);
-  }
-  const cacheKey = `msp_audio|${spId}`;
-  const redisKey = `nm:audio:sp:${spId}`;
-  if (refresh) {
-    cache.delete(cacheKey);
-    redisDel(redisKey);
-  } else {
-    const hit = cache.get(cacheKey);
-    if (hit) return hit;
-    const rHit = await redisGetJson(redisKey, 1800);
-    if (rHit && rHit.streamUrl) {
-      cache.set(cacheKey, rHit, 25 * 60 * 1000);
-      return rHit;
-    }
-  }
+async function fetchSpotifyEmbedMetaLocal(spId) {
+  const cacheKey = `msp_embed|${spId}`;
+  const hit = cache.get(cacheKey);
+  if (hit) return hit;
 
-  let track = null;
-  try {
-    const dlRes = await fetch(`${MUSIC_API_BASE}/api/music/spotify/download?id=${encodeURIComponent(spId)}`, {
-      headers: { 'X-Music-Key': MUSIC_API_KEY },
-      signal: AbortSignal.timeout(22000)
+  const r = await fetch(`https://open.spotify.com/embed/track/${encodeURIComponent(spId)}`, {
+    headers: { 'User-Agent': SP_UA },
+    signal: AbortSignal.timeout(9000)
+  });
+  if (!r.ok) throw new Error(`Spotify embed HTTP ${r.status}`);
+  const html = await r.text();
+  const m = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
+  if (!m) throw new Error('Spotify embed __NEXT_DATA__ tidak ditemukan');
+  const nextData = JSON.parse(m[1]);
+  const state = nextData?.props?.pageProps?.state || {};
+  const entity = state?.data?.entity || {};
+  const token = state?.settings?.session?.accessToken || '';
+  if (token) {
+    cache.set('msp_guest_token', token, 45 * 60 * 1000);
+  }
+  const coverSources = entity?.visualIdentity?.image || entity?.coverArt?.sources || [];
+  const cover = coverSources.length ? coverSources[0].url : '';
+  const meta = {
+    id: spId,
+    title: String(entity.name || entity.title || '').trim(),
+    artist: (entity.artists || []).map((a) => a?.name).filter(Boolean).join(', '),
+    durationSeconds: entity.duration ? Math.round(Number(entity.duration) / 1000) : 0,
+    cover,
+    previewUrl: entity?.audioPreview?.url || '',
+    token
+  };
+  cache.set(cacheKey, meta, 12 * 60 * 60 * 1000);
+  return meta;
+}
+
+async function getSpotifyGuestTokenLocal() {
+  const cached = cache.get('msp_guest_token');
+  if (cached) return cached;
+  const meta = await fetchSpotifyEmbedMetaLocal('4cOdK2wGLETKBW3PvgPWqT');
+  if (!meta.token) throw new Error('Token guest Spotify tidak tersedia');
+  return meta.token;
+}
+
+async function refreshSpotifySearchHashLocal() {
+  const page = await fetch('https://open.spotify.com/search/spotify', {
+    headers: { 'User-Agent': SP_UA },
+    signal: AbortSignal.timeout(9000)
+  });
+  if (!page.ok) throw new Error(`HTTP ${page.status}`);
+  const html = await page.text();
+  const bundle = (html.match(/https:\/\/open\.spotifycdn\.com\/cdn\/build\/web-player\/web-player\.[^"]+\.js/) || [])[0];
+  if (!bundle) throw new Error('Bundle Spotify tidak ditemukan');
+  const mainJs = await (await fetch(bundle, { headers: { 'User-Agent': SP_UA }, signal: AbortSignal.timeout(9000) })).text();
+  const seg = mainJs.slice(mainJs.indexOf('u.u='));
+  const nameMatch = seg.match(/(\d+):"xpui-routes-search"/);
+  if (!nameMatch) throw new Error('Chunk search Spotify tidak ditemukan');
+  const hashMatch = seg.match(new RegExp(`${nameMatch[1]}:"([a-f0-9]{8})"`, 'g'));
+  const fileHash = hashMatch && hashMatch.map((x) => x.match(/"([a-f0-9]{8})"/)[1]).find((h) => h !== 'xpui-rou');
+  if (!fileHash) throw new Error('Hash chunk Spotify tidak ditemukan');
+  const chunk = await (await fetch(`https://open.spotifycdn.com/cdn/build/web-player/xpui-routes-search.${fileHash}.js`, {
+    headers: { 'User-Agent': SP_UA },
+    signal: AbortSignal.timeout(9000)
+  })).text();
+  const op = chunk.match(/"searchDesktop","query","([a-f0-9]{64})"/);
+  if (!op) throw new Error('Hash searchDesktop tidak ditemukan');
+  spSearchHash = op[1];
+  return spSearchHash;
+}
+
+async function fetchSpotifySearchLocal(query) {
+  const token = await getSpotifyGuestTokenLocal();
+  const runQuery = async (hash) => {
+    const variables = {
+      searchTerm: query,
+      offset: 0,
+      limit: 14,
+      numberOfTopResults: 5,
+      includeAudiobooks: false,
+      includeArtistHasConcertsField: false,
+      includePreReleases: true,
+      includeLocalConcertsField: false,
+      includeAuthors: false
+    };
+    const extensions = { persistedQuery: { version: 1, sha256Hash: hash } };
+    const url = 'https://api-partner.spotify.com/pathfinder/v1/query?' + new URLSearchParams({
+      operationName: 'searchDesktop',
+      variables: JSON.stringify(variables),
+      extensions: JSON.stringify(extensions)
     });
-    const dlJson = await dlRes.json().catch(() => ({}));
-    const d = dlJson?.data || dlJson;
-    const mp3 = d?.download_mp3 || d?.mp3 || '';
-    if (dlRes.ok && mp3) {
-      track = {
-        id: `sp_${spId}`,
-        source: 'spotify',
-        engine: 'spotify-download',
-        mimeType: 'audio/mpeg',
-        durationSeconds: parseDurationToSeconds(d.duration),
-        cached: false,
-        streamUrl: mp3,
-        proxyUrl: mp3
-      };
-    }
-  } catch (_) {}
-
-  if (!track) {
-    const pvRes = await fetch(`${MUSIC_API_BASE}/api/music/spotify/preview?id=${encodeURIComponent(spId)}`, {
-      headers: { 'X-Music-Key': MUSIC_API_KEY },
-      signal: AbortSignal.timeout(10000)
+    const r = await fetch(url, {
+      headers: { 'User-Agent': SP_UA, Authorization: `Bearer ${token}`, 'app-platform': 'WebPlayer' },
+      signal: AbortSignal.timeout(9000)
     });
-    const pvJson = await pvRes.json().catch(() => ({}));
-    const p = pvJson?.data || pvJson;
-    if (pvRes.ok && p?.preview) {
-      track = {
-        id: `sp_${spId}`,
-        source: 'spotify',
-        engine: 'spotify-preview',
-        mimeType: 'audio/mpeg',
-        durationSeconds: 30,
-        cached: false,
-        streamUrl: p.preview,
-        proxyUrl: p.preview
-      };
-    }
-  }
+    const data = await r.json().catch(() => null);
+    return { status: r.status, data };
+  };
 
-  if (!track) {
-    throw new HttpError('Gagal mengambil audio dari Spotify untuk lagu ini.', 502);
+  let res = await runQuery(spSearchHash);
+  if (res.status >= 400 || res.data?.errors) {
+    try {
+      await refreshSpotifySearchHashLocal();
+      res = await runQuery(spSearchHash);
+    } catch (_) {}
   }
+  const s = res?.data?.data?.searchV2;
+  if (!s) throw new Error(`Spotify search gagal (HTTP ${res.status})`);
 
-  cache.set(cacheKey, track, 25 * 60 * 1000);
-  redisSetJson(redisKey, track, 1800);
-  return track;
+  const bestCover = (sources) => {
+    if (!Array.isArray(sources) || !sources.length) return '';
+    return sources.slice().sort((a, b) => (b.width || 0) - (a.width || 0))[0]?.url || '';
+  };
+  const uriId = (u) => String(u || '').split(':').pop() || '';
+
+  const tracks = ((s.tracksV2 && s.tracksV2.items) || [])
+    .map((x) => x?.item?.data)
+    .filter(Boolean)
+    .map((t) => ({
+      id: t.id || uriId(t.uri),
+      title: t.name,
+      artist: ((t.artists && t.artists.items) || []).map((a) => a?.profile?.name).filter(Boolean).join(', '),
+      album: t.albumOfTrack?.name || '',
+      duration_ms: t.duration?.totalMilliseconds || 0,
+      explicit: Boolean(t.contentRating?.label && t.contentRating.label !== 'NONE'),
+      cover: bestCover(t.albumOfTrack?.coverArt?.sources),
+      url: `https://open.spotify.com/track/${t.id || uriId(t.uri)}`
+    }));
+
+  const artists = ((s.artists && s.artists.items) || [])
+    .map((x) => x?.data)
+    .filter(Boolean)
+    .map((a) => ({
+      id: uriId(a.uri),
+      name: a.profile?.name || '',
+      image: bestCover(a.visuals?.avatarImage?.sources),
+      url: `https://open.spotify.com/artist/${uriId(a.uri)}`
+    }));
+
+  const albums = ((s.albumsV2 && s.albumsV2.items) || [])
+    .map((x) => x?.data)
+    .filter(Boolean)
+    .map((a) => ({
+      id: uriId(a.uri),
+      title: a.name || '',
+      artist: ((a.artists && a.artists.items) || []).map((ar) => ar?.profile?.name).filter(Boolean).join(', '),
+      cover: bestCover(a.coverArt?.sources),
+      url: `https://open.spotify.com/album/${uriId(a.uri)}`
+    }));
+
+  return { tracks, artists, albums };
 }
 
 function mapSpotifyTrackItem(t) {
@@ -1514,35 +1614,193 @@ function mapSpotifyTrackItem(t) {
   };
 }
 
-api.get('/music/spotify/feed', asyncHandler(async (req, res) => {
-  if (!MUSIC_API_KEY) {
-    return res.json({ success: true, tracks: [], query: '' });
+function dedupeTrackItems(list) {
+  const seen = new Set();
+  const out = [];
+  for (const item of list) {
+    if (!item || !item.t) continue;
+    const key = normTrackDedupeKey(item.t, item.a);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
   }
+  return out;
+}
+
+async function resolveSpotifyAudio(spId, refresh = false) {
+  const cacheKey = `msp_audio|${spId}`;
+  const redisKey = `nm:audio:sp:${spId}`;
+  if (refresh) {
+    cache.delete(cacheKey);
+    redisDel(redisKey);
+  } else {
+    const hit = cache.get(cacheKey);
+    if (hit) return hit;
+    const rHit = await redisGetJson(redisKey, 1800);
+    if (rHit && rHit.streamUrl) {
+      cache.set(cacheKey, rHit, 25 * 60 * 1000);
+      return rHit;
+    }
+  }
+
+  let track = null;
+
+  // Tier 1: Direct Spotify MP3 download via VPS API (full track)
+  if (MUSIC_API_KEY) {
+    try {
+      const dlRes = await fetch(`${MUSIC_API_BASE}/api/music/spotify/download?id=${encodeURIComponent(spId)}`, {
+        headers: { 'X-Music-Key': MUSIC_API_KEY },
+        signal: AbortSignal.timeout(14000)
+      });
+      const dlJson = await dlRes.json().catch(() => ({}));
+      const d = dlJson?.data || dlJson;
+      const mp3 = d?.download_mp3 || d?.mp3 || '';
+      if (dlRes.ok && mp3) {
+        track = {
+          id: `sp_${spId}`,
+          source: 'spotify',
+          engine: 'spotify-download',
+          mimeType: 'audio/mpeg',
+          durationSeconds: parseDurationToSeconds(d.duration),
+          cached: false,
+          streamUrl: mp3,
+          proxyUrl: mp3
+        };
+      }
+    } catch (_) {}
+  }
+
+  // Fetch lightweight Spotify embed metadata directly on Web server (for Tier 2 full-length match & Tier 3 fallback)
+  let meta = null;
+  if (!track) {
+    meta = await fetchSpotifyEmbedMetaLocal(spId).catch(() => null);
+  }
+
+  // Tier 2: Full-Length Audio Match via YouTube Music (prevents 30-second preview!)
+  if (!track && meta && meta.title) {
+    try {
+      const searchQ = meta.artist ? `${meta.title} ${meta.artist}` : meta.title;
+      const sr = await cachedSearch(searchQ, 'songs', '').catch(() => null);
+      const candidates = (sr?.results || []).filter((r) => r && r.id && r.title);
+      if (candidates.length) {
+        const targetDur = meta.durationSeconds || 0;
+        let best = candidates[0];
+        if (targetDur > 40) {
+          let bestDiff = Infinity;
+          for (const c of candidates.slice(0, 5)) {
+            const cDur = Number(c.durationSeconds) || 0;
+            if (!cDur) continue;
+            const diff = Math.abs(cDur - targetDur);
+            if (diff < bestDiff) {
+              bestDiff = diff;
+              best = c;
+            }
+          }
+        }
+        const ytId = extractVideoId(best.id);
+        if (ytId) {
+          if (MUSIC_API_KEY) {
+            const ytAudio = await resolveExternalAudio(ytId, refresh).catch(() => null);
+            if (ytAudio && ytAudio.streamUrl) {
+              track = {
+                ...ytAudio,
+                id: `sp_${spId}`,
+                source: 'spotify',
+                engine: 'spotify-yt-full',
+                matchedYtId: ytId,
+                durationSeconds: ytAudio.durationSeconds || targetDur || Number(best.durationSeconds) || 0
+              };
+            }
+          }
+          if (!track && !LOCAL_AUDIO_FALLBACK_DISABLED) {
+            const cand = await resolveLocalCandidate(ytId, refresh).catch(() => null);
+            if (cand && cand.url) {
+              track = {
+                id: `sp_${spId}`,
+                source: 'spotify',
+                engine: 'spotify-yt-local',
+                matchedYtId: ytId,
+                mimeType: cand.mimeType || 'audio/mp4',
+                durationSeconds: cand.durationSeconds || targetDur || 0,
+                streamUrl: `/api/music/play?id=${encodeURIComponent(ytId)}`,
+                proxyUrl: `/api/music/play?id=${encodeURIComponent(ytId)}`
+              };
+            }
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  // Tier 3 (Last Resort Only): 30-second Spotify preview directly from embed
+  if (!track && meta?.previewUrl) {
+    track = {
+      id: `sp_${spId}`,
+      source: 'spotify',
+      engine: 'spotify-preview',
+      mimeType: 'audio/mpeg',
+      durationSeconds: 30,
+      cached: false,
+      streamUrl: meta.previewUrl,
+      proxyUrl: meta.previewUrl
+    };
+  }
+
+  if (!track) {
+    throw new HttpError('Gagal mengambil audio penuh untuk lagu Spotify ini.', 502);
+  }
+
+  cache.set(cacheKey, track, 25 * 60 * 1000);
+  redisSetJson(redisKey, track, 1800);
+  return track;
+}
+
+api.get('/music/spotify/feed', asyncHandler(async (req, res) => {
   const rawQ = String(req.query.q || '').trim();
   const defaultQueries = ['Top Hits Indonesia', 'Indie Indonesia', 'Viral Hits'];
   const q = rawQ || defaultQueries[Math.floor(Date.now() / (1000 * 60 * 30)) % defaultQueries.length];
-  const cacheKey = `msp_feed|${q.toLowerCase()}`;
-  const tracks = await cache.getOrSet(cacheKey, 15 * 60 * 1000, async () => {
-    const r = await fetch(`${MUSIC_API_BASE}/api/music/spotify/search?q=${encodeURIComponent(q)}`, {
-      headers: { 'X-Music-Key': MUSIC_API_KEY },
-      signal: AbortSignal.timeout(12000)
-    });
-    const j = await r.json().catch(() => ({}));
-    const list = j?.data?.tracks || j?.tracks || [];
-    return list.map(mapSpotifyTrackItem).filter(Boolean).slice(0, 14);
+  const cacheKey = `msp_feed_v2|${q.toLowerCase()}`;
+  const tracks = await cache.getOrSet(cacheKey, 20 * 60 * 1000, async () => {
+    // 1. Primary: Web-native direct Spotify search (does NOT hit VPS API!)
+    try {
+      const local = await fetchSpotifySearchLocal(q);
+      const mapped = dedupeTrackItems((local.tracks || []).map(mapSpotifyTrackItem).filter(Boolean)).slice(0, 14);
+      if (mapped.length) return mapped;
+    } catch (_) {}
+    // 2. Fallback: VPS API proxy if configured
+    if (MUSIC_API_KEY) {
+      const r = await fetch(`${MUSIC_API_BASE}/api/music/spotify/search?q=${encodeURIComponent(q)}`, {
+        headers: { 'X-Music-Key': MUSIC_API_KEY },
+        signal: AbortSignal.timeout(10000)
+      });
+      const j = await r.json().catch(() => ({}));
+      const list = j?.data?.tracks || j?.tracks || [];
+      return dedupeTrackItems(list.map(mapSpotifyTrackItem).filter(Boolean)).slice(0, 14);
+    }
+    return [];
   });
   setEdgeCache(res, 180, 900, 120);
-  res.json({ success: true, query: q, tracks });
+  res.json({ success: true, query: q, source: 'web-direct', tracks });
 }));
 
 api.get('/music/spotify/search', asyncHandler(async (req, res) => {
-  if (!MUSIC_API_KEY) throw new HttpError('MUSIC_API_KEY belum diatur.', 503);
   const q = requireQuery(req.query.q || req.query.query, 'q');
-  const cacheKey = `msp_search|${q.toLowerCase()}`;
-  const data = await cache.getOrSet(cacheKey, 10 * 60 * 1000, async () => {
+  const cacheKey = `msp_search_v2|${q.toLowerCase()}`;
+  const data = await cache.getOrSet(cacheKey, 15 * 60 * 1000, async () => {
+    try {
+      const local = await fetchSpotifySearchLocal(q);
+      if ((local.tracks || []).length) {
+        return {
+          tracks: dedupeTrackItems(local.tracks.map(mapSpotifyTrackItem).filter(Boolean)),
+          artists: local.artists || [],
+          albums: local.albums || []
+        };
+      }
+    } catch (_) {}
+    if (!MUSIC_API_KEY) throw new HttpError('Gagal mencari di Spotify.', 502);
     const r = await fetch(`${MUSIC_API_BASE}/api/music/spotify/search?q=${encodeURIComponent(q)}`, {
       headers: { 'X-Music-Key': MUSIC_API_KEY },
-      signal: AbortSignal.timeout(12000)
+      signal: AbortSignal.timeout(10000)
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.success === false) {
@@ -1550,7 +1808,7 @@ api.get('/music/spotify/search', asyncHandler(async (req, res) => {
     }
     const payload = j.data || j;
     return {
-      tracks: (payload.tracks || []).map(mapSpotifyTrackItem).filter(Boolean),
+      tracks: dedupeTrackItems((payload.tracks || []).map(mapSpotifyTrackItem).filter(Boolean)),
       artists: payload.artists || [],
       albums: payload.albums || []
     };
