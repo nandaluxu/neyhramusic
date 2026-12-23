@@ -1074,6 +1074,24 @@
     return artistId ? `/artis?id=${encodeURIComponent(artistId)}` : '/artis';
   }
 
+  function isSpotifyTrack(obj) {
+    if (!obj) return false;
+    if (obj.source === 'spotify' || obj.track?.source === 'spotify') return true;
+    const id = String(obj.id || obj.track?.id || '');
+    return id.startsWith('sp_');
+  }
+
+  function sourceBadgeHtml(obj, size = 'sm') {
+    if (!obj) return '';
+    const isSp = isSpotifyTrack(obj);
+    const id = String(obj.id || obj.track?.id || '');
+    if (!isSp && !id) return '';
+    const cls = size === 'card' ? 'nm-src-badge nm-src-badge--card' : 'nm-src-badge nm-src-badge--row';
+    const src = isSp ? '/assets/icons/spotify.svg' : '/assets/icons/youtube.svg';
+    const label = isSp ? 'Spotify' : 'YouTube Music';
+    return `<span class="${cls} ${isSp ? 'is-sp' : 'is-yt'}" title="${label}" aria-hidden="true"><img src="${src}" alt="" width="14" height="14" loading="lazy" decoding="async"></span>`;
+  }
+
   function trackRow(track, index, opts = {}) {
     const wide = Boolean(opts.wide);
     const liked = Boolean(S.liked[track.t]);
@@ -1085,6 +1103,7 @@
         <button type="button" class="track-cover-btn" data-action="play-track" aria-label="${current && S.playing ? 'Jeda' : 'Putar'} ${esc(track.t)}">
           ${mediaSlot({ src: track.img, alt: `Sampul ${track.t}`, label: 'Cover', cls: 'track-cover media-slot--sm', width: 52, height: 52, icon: 'note' })}
           <span class="track-play-badge">${playIcon}</span>
+          ${sourceBadgeHtml(track, 'row')}
         </button>
         <div class="track-info">
           <button type="button" class="track-title-btn" data-action="play-track">
@@ -1111,15 +1130,18 @@
     const actionLabel = isArtist ? 'Buka Artis' : (isPublicPl || item.kind === 'playlist') ? 'Buka Playlist' : isAlbumLike ? 'Buka Album' : item.kind === 'track' ? 'Putar' : item.id ? 'Buka' : 'Putar';
     return `
       <article class="media-card${featured ? ' media-card--featured' : ''}" style="--stagger:${Math.min(index, 10)}" data-card-index="${index}" data-card-kind="${esc(item.kind || '')}" data-card-id="${esc(item.id || '')}" data-card-title="${esc(item.t || '')}" data-card-desc="${esc(item.d || '')}" data-card-img="${esc(item.img || '')}">
-        ${mediaSlot({
-          src: item.img,
-          alt: `Sampul ${item.t}`,
-          label: item.slotLabel || '',
-          cls: 'card-media',
-          width: 320,
-          height: 320,
-          icon: 'photo'
-        })}
+        <div class="card-media-wrap">
+          ${mediaSlot({
+            src: item.img,
+            alt: `Sampul ${item.t}`,
+            label: item.slotLabel || '',
+            cls: 'card-media',
+            width: 320,
+            height: 320,
+            icon: 'photo'
+          })}
+          ${item.kind === 'track' ? sourceBadgeHtml(item, 'card') : ''}
+        </div>
         <div class="card-body">
           <div>
             <h3 class="card-title">${esc(item.t)}</h3>
@@ -1309,6 +1331,7 @@
           ${mediaSlot({ src: '', alt: 'Sampul lagu diputar', label: '', cls: 'player-cover media-slot--sm', width: 48, height: 48, icon: 'note' })}
           <span class="player-cover-eq" aria-hidden="true"><i></i><i></i><i></i></span>
           <span class="player-cover-expand">${I.expand}</span>
+          <span class="nm-src-badge nm-src-badge--player" id="nmPlayerSrcBadge" hidden aria-hidden="true"><img src="/assets/icons/youtube.svg" alt="" width="14" height="14"></span>
         </button>
         <div class="player-meta">
           <div class="player-title" id="nmTitle">Pilih lagu untuk diputar</div>
@@ -7009,6 +7032,20 @@
     mediaSlot,
     hydrateMediaSlots,
     trackRow,
+    isSpotifyTrack,
+    async spotifyFeed(q = '') {
+      const qs = q ? `?q=${encodeURIComponent(q)}` : '';
+      const r = await fetch(`/api/music/spotify/feed${qs}`);
+      return r.json();
+    },
+    async spotifySearch(q) {
+      const r = await fetch(`/api/music/spotify/search?q=${encodeURIComponent(q || '')}`);
+      return r.json();
+    },
+    async spotifyDownload(idOrUrl) {
+      const r = await fetch(`/api/music/spotify/download?id=${encodeURIComponent(idOrUrl || '')}`);
+      return r.json();
+    },
     mediaCard,
     announce,
     openRemoteCollection,

@@ -1406,10 +1406,179 @@ api.post('/media/delete', asyncHandler(async (req, res) => {
   }
 }));
 
+
+/* ---------- Spotify Track Resolver & Proxy Routes ---------- */
+function extractSpotifyTrackId(raw) {
+  const s = String(raw || '').trim();
+  const m = s.match(/^sp_([A-Za-z0-9]{16,32})$/);
+  if (m) return m[1];
+  const m2 = s.match(/open\.spotify\.com\/(?:intl-[a-z-]+\/)?track\/([A-Za-z0-9]{16,32})/i);
+  if (m2) return m2[1];
+  return '';
+}
+
+function parseDurationToSeconds(dur) {
+  if (typeof dur === 'number' && Number.isFinite(dur)) return Math.round(dur > 10000 ? dur / 1000 : dur);
+  const s = String(dur || '').trim();
+  const parts = s.split(':').map((n) => Number(n));
+  if (parts.length === 2 && parts.every(Number.isFinite)) return parts[0] * 60 + parts[1];
+  if (parts.length === 3 && parts.every(Number.isFinite)) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return 0;
+}
+
+async function resolveSpotifyAudio(spId, refresh = false) {
+  if (!MUSIC_API_KEY) {
+    throw new HttpError('MUSIC_API_KEY belum diatur untuk memutar lagu Spotify.', 503);
+  }
+  const cacheKey = `msp_audio|${spId}`;
+  const redisKey = `nm:audio:sp:${spId}`;
+  if (refresh) {
+    cache.delete(cacheKey);
+    redisDel(redisKey);
+  } else {
+    const hit = cache.get(cacheKey);
+    if (hit) return hit;
+    const rHit = await redisGetJson(redisKey, 1800);
+    if (rHit && rHit.streamUrl) {
+      cache.set(cacheKey, rHit, 25 * 60 * 1000);
+      return rHit;
+    }
+  }
+
+  let track = null;
+  try {
+    const dlRes = await fetch(`${MUSIC_API_BASE}/api/music/spotify/download?id=${encodeURIComponent(spId)}`, {
+      headers: { 'X-Music-Key': MUSIC_API_KEY },
+      signal: AbortSignal.timeout(22000)
+    });
+    const dlJson = await dlRes.json().catch(() => ({}));
+    const d = dlJson?.data || dlJson;
+    const mp3 = d?.download_mp3 || d?.mp3 || '';
+    if (dlRes.ok && mp3) {
+      track = {
+        id: `sp_${spId}`,
+        source: 'spotify',
+        engine: 'spotify-download',
+        mimeType: 'audio/mpeg',
+        durationSeconds: parseDurationToSeconds(d.duration),
+        cached: false,
+        streamUrl: mp3,
+        proxyUrl: mp3
+      };
+    }
+  } catch (_) {}
+
+  if (!track) {
+    const pvRes = await fetch(`${MUSIC_API_BASE}/api/music/spotify/preview?id=${encodeURIComponent(spId)}`, {
+      headers: { 'X-Music-Key': MUSIC_API_KEY },
+      signal: AbortSignal.timeout(10000)
+    });
+    const pvJson = await pvRes.json().catch(() => ({}));
+    const p = pvJson?.data || pvJson;
+    if (pvRes.ok && p?.preview) {
+      track = {
+        id: `sp_${spId}`,
+        source: 'spotify',
+        engine: 'spotify-preview',
+        mimeType: 'audio/mpeg',
+        durationSeconds: 30,
+        cached: false,
+        streamUrl: p.preview,
+        proxyUrl: p.preview
+      };
+    }
+  }
+
+  if (!track) {
+    throw new HttpError('Gagal mengambil audio dari Spotify untuk lagu ini.', 502);
+  }
+
+  cache.set(cacheKey, track, 25 * 60 * 1000);
+  redisSetJson(redisKey, track, 1800);
+  return track;
+}
+
+function mapSpotifyTrackItem(t) {
+  if (!t || !t.id || !t.title) return null;
+  return {
+    id: `sp_${t.id}`,
+    t: String(t.title || '').trim(),
+    a: String(t.artist || 'Spotify Artist').trim(),
+    al: String(t.album || '').trim(),
+    d: t.duration_ms ? Math.round(Number(t.duration_ms) / 1000) : parseDurationToSeconds(t.duration),
+    e: Boolean(t.explicit),
+    img: String(t.cover || '').trim(),
+    source: 'spotify',
+    spId: t.id,
+    spUrl: t.url || `https://open.spotify.com/track/${t.id}`
+  };
+}
+
+api.get('/music/spotify/feed', asyncHandler(async (req, res) => {
+  if (!MUSIC_API_KEY) {
+    return res.json({ success: true, tracks: [], query: '' });
+  }
+  const rawQ = String(req.query.q || '').trim();
+  const defaultQueries = ['Top Hits Indonesia', 'Indie Indonesia', 'Viral Hits'];
+  const q = rawQ || defaultQueries[Math.floor(Date.now() / (1000 * 60 * 30)) % defaultQueries.length];
+  const cacheKey = `msp_feed|${q.toLowerCase()}`;
+  const tracks = await cache.getOrSet(cacheKey, 15 * 60 * 1000, async () => {
+    const r = await fetch(`${MUSIC_API_BASE}/api/music/spotify/search?q=${encodeURIComponent(q)}`, {
+      headers: { 'X-Music-Key': MUSIC_API_KEY },
+      signal: AbortSignal.timeout(12000)
+    });
+    const j = await r.json().catch(() => ({}));
+    const list = j?.data?.tracks || j?.tracks || [];
+    return list.map(mapSpotifyTrackItem).filter(Boolean).slice(0, 14);
+  });
+  setEdgeCache(res, 180, 900, 120);
+  res.json({ success: true, query: q, tracks });
+}));
+
+api.get('/music/spotify/search', asyncHandler(async (req, res) => {
+  if (!MUSIC_API_KEY) throw new HttpError('MUSIC_API_KEY belum diatur.', 503);
+  const q = requireQuery(req.query.q || req.query.query, 'q');
+  const cacheKey = `msp_search|${q.toLowerCase()}`;
+  const data = await cache.getOrSet(cacheKey, 10 * 60 * 1000, async () => {
+    const r = await fetch(`${MUSIC_API_BASE}/api/music/spotify/search?q=${encodeURIComponent(q)}`, {
+      headers: { 'X-Music-Key': MUSIC_API_KEY },
+      signal: AbortSignal.timeout(12000)
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.success === false) {
+      throw new HttpError(j.error || `Gagal mencari di Spotify (HTTP ${r.status})`, 502);
+    }
+    const payload = j.data || j;
+    return {
+      tracks: (payload.tracks || []).map(mapSpotifyTrackItem).filter(Boolean),
+      artists: payload.artists || [],
+      albums: payload.albums || []
+    };
+  });
+  setEdgeCache(res, 120, 600, 60);
+  res.json({ success: true, query: q, ...data });
+}));
+
+api.get('/music/spotify/download', asyncHandler(async (req, res) => {
+  const raw = requireQuery(req.query.id || req.query.url, 'id');
+  const spId = extractSpotifyTrackId(raw) || (/^[A-Za-z0-9]{16,32}$/.test(raw.trim()) ? raw.trim() : '');
+  if (!spId) throw new HttpError('ID atau URL track Spotify tidak valid', 400);
+  const track = await resolveSpotifyAudio(spId, req.query.refresh === '1');
+  res.setHeader('Cache-Control', 'private, max-age=180');
+  res.json({ success: true, track });
+}));
+
 api.get('/music/audio', asyncHandler(async (req, res) => {
-  const id = extractVideoId(requireQuery(req.query.id || req.query.v, 'id'));
-  if (!id) throw new HttpError('ID lagu tidak valid', 400);
+  const rawAudioId = requireQuery(req.query.id || req.query.v, 'id');
   const refresh = req.query.refresh === '1';
+  const spAudioId = extractSpotifyTrackId(rawAudioId);
+  if (spAudioId) {
+    const spTrack = await resolveSpotifyAudio(spAudioId, refresh);
+    res.setHeader('Cache-Control', refresh ? 'no-store' : 'public, max-age=60, s-maxage=120, stale-while-revalidate=600');
+    return res.json({ success: true, track: spTrack });
+  }
+  const id = extractVideoId(rawAudioId);
+  if (!id) throw new HttpError('ID lagu tidak valid', 400);
 
   // F3: satu deadline absolut untuk seluruh rantai (fase VPS <= 15s, sisanya fallback lokal)
   const deadlineAt = Date.now() + AUDIO_TOTAL_BUDGET_MS;
@@ -1448,7 +1617,9 @@ api.get('/music/audio', asyncHandler(async (req, res) => {
 
 /* Same-origin 2MB chunked audio proxy for Offline Web Download (bypasses CORS & Vercel 4.5MB body cap) */
 api.get('/music/offline-chunk', asyncHandler(async (req, res) => {
-  const id = extractVideoId(requireQuery(req.query.id || req.query.v, 'id'));
+  const rawOffId = requireQuery(req.query.id || req.query.v, 'id');
+  const spOffId = extractSpotifyTrackId(rawOffId);
+  const id = spOffId ? `sp_${spOffId}` : extractVideoId(rawOffId);
   if (!id) throw new HttpError('ID lagu tidak valid', 400);
   const start = Math.max(0, Number(req.query.start) || 0);
   const MAX_CHUNK = 2 * 1024 * 1024; // 2 MB per chunk (well below Vercel 4.5MB limit)
@@ -1459,7 +1630,11 @@ api.get('/music/offline-chunk', asyncHandler(async (req, res) => {
 
   let targetUrl = '';
   let fallbackMime = 'audio/mp4';
-  if (MUSIC_API_KEY) {
+  if (spOffId) {
+    const spTrack = await resolveSpotifyAudio(spOffId, req.query.refresh === '1');
+    targetUrl = spTrack.streamUrl;
+    fallbackMime = spTrack.mimeType || 'audio/mpeg';
+  } else if (MUSIC_API_KEY) {
     try {
       const track = await resolveExternalAudio(id, req.query.refresh === '1');
       targetUrl = track.streamUrl;
@@ -1559,9 +1734,16 @@ api.get('/music/offline-chunk', asyncHandler(async (req, res) => {
 
 /* Multi-engine verified Range-aware audio proxy (or 302 redirect to VPS music API to bypass Vercel 4.5MB limit) */
 api.get('/music/play', asyncHandler(async (req, res) => {
-  const id = extractVideoId(requireQuery(req.query.id || req.query.v, 'id'));
-  if (!id) throw new HttpError('ID lagu tidak valid', 400);
+  const rawPlayId = requireQuery(req.query.id || req.query.v, 'id');
   const refresh = req.query.refresh === '1';
+  const spPlayId = extractSpotifyTrackId(rawPlayId);
+  if (spPlayId) {
+    const spTrack = await resolveSpotifyAudio(spPlayId, refresh);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.redirect(302, spTrack.streamUrl);
+  }
+  const id = extractVideoId(rawPlayId);
+  if (!id) throw new HttpError('ID lagu tidak valid', 400);
   const playDeadlineAt = Date.now() + AUDIO_TOTAL_BUDGET_MS; // F3: batasi juga fase resolve di /music/play
 
   if (MUSIC_API_KEY) {

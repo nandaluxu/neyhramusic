@@ -844,7 +844,8 @@
             (taste.topArtists || []).forEach((a) => {
               if (a && a.name && a.id) artistIdMap[a.name] = a.id;
             });
-            const [homeRes, exploreRes, chartsRes, forYouRes, publicPlRes, moodsRes] = await Promise.allSettled([
+            const spSeedQ = taste.hasTaste && taste.topArtists[0]?.name ? taste.topArtists[0].name : '';
+            const [homeRes, exploreRes, chartsRes, forYouRes, publicPlRes, moodsRes, spotifyRes] = await Promise.allSettled([
               NM_API.home(),
               NM_API.explore(),
               NM_API.charts(),
@@ -852,7 +853,8 @@
                 ? NM_API.forYou(taste.seedIds, taste.topArtists.map((a) => a.name), artistIdMap)
                 : Promise.resolve(null),
               NM_API.publicPlaylists(),
-              moodsCache.length ? Promise.resolve({ moods: moodsCache }) : NM_API.moods()
+              moodsCache.length ? Promise.resolve({ moods: moodsCache }) : NM_API.moods(),
+              NM.spotifyFeed ? NM.spotifyFeed(spSeedQ).catch(() => null) : Promise.resolve(null)
             ]);
             if (homeRes.status !== 'fulfilled') throw homeRes.reason;
             hideOfflineBanner();
@@ -1207,9 +1209,37 @@
               }
             }
 
+            const spRawTracks = spotifyRes.status === 'fulfilled' && Array.isArray(spotifyRes.value?.tracks)
+              ? spotifyRes.value.tracks
+              : [];
+            if (spRawTracks.length >= 2 && songs.length >= 4) {
+              const spMix = spRawTracks.slice(0, 2).filter((st) => !songs.some((x) => x.id === st.id));
+              if (spMix[0]) songs.splice(2, 0, spMix[0]);
+              if (spMix[1]) songs.splice(6, 0, spMix[1]);
+              songs = songs.slice(0, 16);
+            }
+            const spotifyShelf = spRawTracks.length >= 2
+              ? {
+                  title: spSeedQ ? `Pilihan Spotify · ${spSeedQ}` : 'Pilihan dari Spotify',
+                  sub: `${spRawTracks.length} lagu langsung dari katalog Spotify`,
+                  cards: spRawTracks.slice(0, 12).map((tr) => ({
+                    id: tr.id,
+                    kind: 'track',
+                    source: 'spotify',
+                    track: tr,
+                    t: tr.t,
+                    d: tr.a,
+                    img: tr.img,
+                    slotLabel: 'Spotify'
+                  })),
+                  variant: { carousel: true, frameless: false }
+                }
+              : null;
+
             // Susun urutan rak Beranda secara seimbang (personal + eksplorasi berselang-seling)
             const extraShelves = [
               publicPlShelf,
+              spotifyShelf,
               moodsShelf,
               artistShowcaseShelves[0],
               recentShelf,

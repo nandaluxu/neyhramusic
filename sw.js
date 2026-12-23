@@ -1,5 +1,5 @@
 /* NeyhraMusic Service Worker — App Shell Offline + Cover Cache (Audio-Safe) */
-const SHELL_CACHE = 'neyhra-shell-v115';
+const SHELL_CACHE = 'neyhra-shell-v116';
 const COVER_CACHE = 'neyhra-offline-covers-v1';
 
 const SHELL_URLS = [
@@ -26,7 +26,9 @@ const SHELL_URLS = [
   '/extras.js',
   '/mp4-muxer.min.js',
   '/manifest.webmanifest',
-  '/assets/logo.png'
+  '/assets/logo.png',
+  '/assets/icons/spotify.svg',
+  '/assets/icons/youtube.svg'
 ];
 
 self.addEventListener('install', (event) => {
